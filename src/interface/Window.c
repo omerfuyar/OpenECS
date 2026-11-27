@@ -943,6 +943,48 @@ static f32 ECSIWindow_GetMarksWidth(const ECSINode *group, const ECSIRoot *root)
     return (f32)marks * (SDL_roundf(WINDOW.fontSize * OPENECS_ICON_SCALE) + ECSIWindow_Px(OPENECS_MENU_ITEM_PADDING));
 }
 
+/// @brief The padding of a badge at each side, and the gap between it and the title, in layout units.
+#define OPENECS_BADGE_PADDING 5.0f
+#define OPENECS_BADGE_GAP 6.0f
+
+/// @brief Gets the width that a panel's badge takes after its title, with the gap before it; 0 without a badge.
+static f32 ECSIWindow_GetBadgeWidth(ECSPanel panel)
+{
+    if (panel->badge == nullptr)
+    {
+        return 0.0f;
+    }
+
+    int textWidth = 0;
+    TTF_SetFontSize(WINDOW.font, WINDOW.fontSize);
+    TTF_GetStringSize(WINDOW.font, panel->badge, 0, &textWidth, nullptr);
+    return (f32)textWidth + 2.0f * ECSIWindow_Px(OPENECS_BADGE_PADDING) + ECSIWindow_Px(OPENECS_BADGE_GAP) + 2.0f;
+}
+
+/// @brief Declares a panel's badge after its title, inside the open element: its text in its colour, framed in it, with rounded corners.
+static void ECSIWindow_DeclareBadge(ECSPanel panel)
+{
+    if (panel->badge == nullptr)
+    {
+        return;
+    }
+
+    ECSColor argb = panel->badgeColor;
+    Clay_Color color = argb == 0 ? WINDOW.colors[ECSIColor_Text] : (Clay_Color){(f32)((argb >> 16) & 0xFF), (f32)((argb >> 8) & 0xFF), (f32)(argb & 0xFF), (f32)(argb >> 24)};
+
+    CLAY_AUTO_ID({.layout = {.padding = {ECSIWindow_Spacing(OPENECS_BADGE_GAP), 0, 0, 0}}})
+    {
+        CLAY_AUTO_ID({
+            .layout = {.padding = {ECSIWindow_Spacing(OPENECS_BADGE_PADDING), ECSIWindow_Spacing(OPENECS_BADGE_PADDING), 0, 0}},
+            .cornerRadius = CLAY_CORNER_RADIUS(ECSIWindow_Spacing(3)),
+            .border = {.color = color, .width = {1, 1, 1, 1, 0}},
+        })
+        {
+            CLAY_TEXT(ECSIWindow_ClayText(panel->badge), CLAY_TEXT_CONFIG({.textColor = color, .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+        }
+    }
+}
+
 /// @brief Gets the width of the end of a group's tab row: its marks, then the button that opens the shown panel's menu.
 static f32 ECSIWindow_GetTabEndWidth(const ECSINode *group, const ECSIRoot *root)
 {
@@ -1278,6 +1320,8 @@ static void ECSIWindow_DeclareGroup(ECSINode *group, void *userData)
                                   .wrapMode = CLAY_TEXT_WRAP_NONE,
                               }));
 
+                    ECSIWindow_DeclareBadge(group->panels[i]);
+
                     // the mark of unsaved work
                     if (group->panels[i]->unsaved)
                     {
@@ -1517,32 +1561,45 @@ static void ECSIWindow_DeclareFocusBorder(ECSPanel focus)
     }
 }
 
-/// @brief Declares the grip of a lone group: the panel's title, centred on its top edge, and whether its group is locked or maximized.
-static void ECSIWindow_DeclareGrip(ECSINode *group, const ECSIRoot *root)
+/// @brief Declares the grip of a lone group: the panel's title and badge, centred on its top edge, and whether its group is locked or maximized. The grip
+/// under the pointer takes its events; another, which shows a panel's badge all the time, lets them through to the panel.
+static void ECSIWindow_DeclareGrip(ECSINode *group, const ECSIRoot *root, bool takesPointer)
 {
     const char *title = group->panels[0]->title;
     int titleWidth = 0;
     TTF_SetFontSize(WINDOW.font, WINDOW.fontSize);
     TTF_GetStringSize(WINDOW.font, title, 0, &titleWidth, nullptr);
-    f32 width = SDL_min((f32)titleWidth + ECSIWindow_GetMarksWidth(group, root) + 2.0f * ECSIWindow_Px(OPENECS_MENU_ITEM_PADDING), group->width);
+    f32 width = SDL_min((f32)titleWidth + ECSIWindow_GetBadgeWidth(group->panels[0]) + ECSIWindow_GetMarksWidth(group, root) + 2.0f * ECSIWindow_Px(OPENECS_MENU_ITEM_PADDING),
+                        group->width);
 
-    CLAY(CLAY_ID("Grip"), {
-                              .layout = {
-                                  .sizing = {CLAY_SIZING_FIXED(width), CLAY_SIZING_FIXED(WINDOW.gripHeight)},
-                                  .padding = {ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING), ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING), 0, 0},
-                                  .childGap = ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING),
-                                  .childAlignment = {.x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER},
-                              },
-                              .backgroundColor = WINDOW.colors[ECSIColor_Overlay],
-                              .cornerRadius = {0, 0, ECSIWindow_Spacing(4), ECSIWindow_Spacing(4)},
-                              .border = {.color = WINDOW.colors[ECSIColor_Frame], .width = {1, 1, 0, 1, 0}},
-                              .clip = {.horizontal = true},
-                              .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {group->x + (group->width - width) / 2.0f, group->y}, .zIndex = 2},
-                          })
+    CLAY(takesPointer ? CLAY_ID("Grip") : CLAY_IDI("BadgeGrip", group->panels[0]->id), {
+                                                                                           .layout = {
+                                                                                               .sizing = {CLAY_SIZING_FIXED(width), CLAY_SIZING_FIXED(WINDOW.gripHeight)},
+                                                                                               .padding = {ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING), ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING), 0, 0},
+                                                                                               .childGap = ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING),
+                                                                                               .childAlignment = {.x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER},
+                                                                                           },
+                                                                                           .backgroundColor = WINDOW.colors[ECSIColor_Overlay],
+                                                                                           .cornerRadius = {0, 0, ECSIWindow_Spacing(4), ECSIWindow_Spacing(4)},
+                                                                                           .border = {.color = WINDOW.colors[ECSIColor_Frame], .width = {1, 1, 0, 1, 0}},
+                                                                                           .clip = {.horizontal = true},
+                                                                                           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {group->x + (group->width - width) / 2.0f, group->y}, .zIndex = 2, .pointerCaptureMode = takesPointer ? CLAY_POINTER_CAPTURE_MODE_CAPTURE : CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH},
+                                                                                       })
     {
         CLAY_TEXT(ECSIWindow_ClayText(title), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
-
+        ECSIWindow_DeclareBadge(group->panels[0]);
         ECSIWindow_DeclareMarks(group, root);
+    }
+}
+
+/// @brief Declares the grip of a lone group whose panel has a badge, so the badge shows, unless the grip under the pointer shows there. userData is the OS window.
+static void ECSIWindow_DeclareBadgeGrip(ECSINode *group, void *userData)
+{
+    ECSIOSWindow *osWindow = userData;
+
+    if (arrlenu(group->panels) == 1 && group->panels[0]->badge != nullptr && !(WINDOW.gripGroup == group && WINDOW.gripWindow == osWindow))
+    {
+        ECSIWindow_DeclareGrip(group, ECSIWindow_RootOf(osWindow), false);
     }
 }
 
@@ -1649,9 +1706,11 @@ static Clay_RenderCommandArray ECSIWindow_DeclareInterface(ECSIOSWindow *osWindo
             ECSIWindow_DeclareFocusBorder(focus);
         }
 
+        ECSILayout_ForEachGroup(root, ECSIWindow_DeclareBadgeGrip, osWindow);
+
         if (WINDOW.gripGroup != nullptr && WINDOW.gripWindow == osWindow)
         {
-            ECSIWindow_DeclareGrip(WINDOW.gripGroup, root);
+            ECSIWindow_DeclareGrip(WINDOW.gripGroup, root, true);
         }
 
         if (WINDOW.dragging && WINDOW.drop.zone != ECSIZone_None && WINDOW.dropWindow == osWindow)

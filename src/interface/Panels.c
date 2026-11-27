@@ -445,6 +445,7 @@ void ECSIPanel_Destroy(ECSPanel *panel)
     SDL_free(target->fault);
     SDL_free(target->typeName);
     SDL_free(target->title);
+    SDL_free(target->badge);
     SDL_free(target);
 
     *panel = nullptr;
@@ -1496,6 +1497,35 @@ void ECSPanel_SetTitle(ECSPanel panel, const char *title)
         panel->title = copy;
         PANELS.tabsChanged = true;
     }
+}
+
+void ECSPanel_SetBadge(ECSPanel panel, const char *text, ECSColor color)
+{
+    ECSILog_Check(panel != nullptr);
+
+    char *copy = text == nullptr || text[0] == '\0' ? nullptr : SDL_strdup(text);
+
+    if (copy == nullptr && text != nullptr && text[0] != '\0')
+    {
+        return;
+    }
+
+    SDL_free(panel->badge);
+    panel->badge = copy;
+    panel->badgeColor = color;
+    PANELS.tabsChanged = true;
+}
+
+const char *ECSPanel_GetBadge(ECSPanel panel, ECSColor *retColor)
+{
+    ECSILog_Check(panel != nullptr, nullptr);
+
+    if (retColor != nullptr)
+    {
+        *retColor = panel->badgeColor;
+    }
+
+    return panel->badge;
 }
 
 bool ECSIPanels_TabsChanged(void)

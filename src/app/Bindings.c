@@ -1769,6 +1769,22 @@ static int ECSIBindings_PanelSetTextInput(lua_State *state)
     return 0;
 }
 
+/// @brief panel:setBadge(text, color): the badge after the panel's title; a colour text, such as "error", or nil for the text colour.
+static int ECSIBindings_PanelSetBadge(lua_State *state)
+{
+    ECSPanel panel = ECSIBindings_CheckPanel(1);
+    const char *text = lua_isnoneornil(state, 2) ? nullptr : ECSILua_CheckString(state, 2);
+    ECSColor color = 0;
+
+    if (!lua_isnoneornil(state, 3))
+    {
+        ECSILua_ArgCheck(state, ECSColor_Parse(ECSILua_CheckString(state, 3), &color), 3, "the colour must be \"#RRGGBB\", \"#RRGGBBAA\" or a colour of the theme");
+    }
+
+    ECSPanel_SetBadge(panel, text, color);
+    return 0;
+}
+
 static int ECSIBindings_PanelStartDrag(lua_State *state)
 {
     ECSPanel panel = ECSIBindings_CheckPanel(1);
@@ -2039,6 +2055,7 @@ static const luaL_Reg OPENECS_BINDINGS_PANEL_TABLE_FIELDS[] = {
 static const luaL_Reg OPENECS_BINDINGS_PANEL_METHODS[] = {
     {"openPopup", ECSIBindings_PanelOpenPopup},
     {"setTextInput", ECSIBindings_PanelSetTextInput},
+    {"setBadge", ECSIBindings_PanelSetBadge},
     {"acceptDrops", ECSIBindings_PanelAcceptDrops},
     {"startDrag", ECSIBindings_PanelStartDrag},
     {nullptr, nullptr},
@@ -2219,6 +2236,26 @@ static const char *ECSIBindings_PanelTitle(void *panel)
     return ECSPanel_GetTitle(panel);
 }
 
+static const char *ECSIBindings_PanelBadge(void *panel)
+{
+    return ECSPanel_GetBadge(panel, nullptr);
+}
+
+static const char *ECSIBindings_PanelBadgeColor(void *panel)
+{
+    // the text lives until the next call, and Lua copies it at once
+    static char text[OPENECS_COLOR_TEXT_SIZE];
+    ECSColor color = 0;
+
+    if (ECSPanel_GetBadge(panel, &color) == nullptr || color == 0)
+    {
+        return nullptr;
+    }
+
+    ECSIColor_Format(color, text);
+    return text;
+}
+
 static const char *ECSIBindings_PanelType(void *panel)
 {
     return ECSPanel_GetType(panel);
@@ -2281,6 +2318,8 @@ static const ECSIBindingsMember OPENECS_BINDINGS_PANEL_FIELDS[] = {
     {"title", "ecs.panel.title", (ECSFunction)ECSIBindings_PanelTitle, "string(handle<ecs.panel> panel)"},
     {"type", "ecs.panel.type", (ECSFunction)ECSIBindings_PanelType, "string(handle<ecs.panel> panel)"},
     {"unsaved", "ecs.panel.unsaved", (ECSFunction)ECSIBindings_PanelUnsaved, "bool(handle<ecs.panel> panel)"},
+    {"badge", "ecs.panel.badge", (ECSFunction)ECSIBindings_PanelBadge, "string(handle<ecs.panel> panel)"},
+    {"badgeColor", "ecs.panel.badgeColor", (ECSFunction)ECSIBindings_PanelBadgeColor, "string(handle<ecs.panel> panel)"},
     {nullptr, nullptr, nullptr, nullptr},
 };
 

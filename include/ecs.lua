@@ -201,7 +201,15 @@ function ecs.worker.send(value) end
 ---@field type string Read only: the name of the panel's type, such as "canvas.view".
 ---@field unsaved boolean Whether the panel has unsaved work, which shows a mark on its tab; before it closes, the user is asked to save it.
 ---@field place ecs.PanelPlace Read only: where the panel is in its OS window, and the window's size, in its surface pixels, so a popup's anchor can be anywhere in the window; zeros while it is not shown.
+---@field badge string? Read only: the badge after the title, which setBadge sets, or nil.
+---@field badgeColor string? Read only: the badge's colour, "#RRGGBBAA", or nil for the theme's text colour or no badge.
 local Panel = {}
+
+---Sets a badge after the panel's title, in its tab and its grip, such as how many messages came while the panel was not shown: a short text,
+---framed in its colour. A lone panel's grip shows all the time while the panel has a badge, so the badge is seen.
+---@param text? string The badge, such as "3"; nil or "" takes it away.
+---@param color? ecs.Color Its colour, such as "error"; the theme's text colour if nil. The core keeps the colour, so a badge in a colour of the theme is set again when the theme changes.
+function Panel:setBadge(text, color) end
 
 ---Asks for the panel to be drawn again.
 function Panel:redraw() end

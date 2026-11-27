@@ -27,6 +27,8 @@ struct ECSIPanel
     ECSIPanelType *type; // nullptr for a placeholder whose type is missing
     char *typeName;
     char *title;
+    char *badge;         // a short mark after the title, such as a count, or nullptr
+    ECSColor badgeColor; // its colour; 0 for the theme's text colour
     void *state;
     ECSValue *savedState; // the saved state the panel was created with; a placeholder keeps it to save it again
     u32 stateVersion;     // version of savedState

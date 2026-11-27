@@ -421,7 +421,8 @@ typedef struct ECSPanelTypeDesc
 
 ### 4.2 Panels
 
-- A panel has a stable id, its type, the state its type created, a title, a size, a scale, a visibility and an unsaved-work flag.
+- A panel has a stable id, its type, the state its type created, a title, a badge, a size, a scale, a visibility and an unsaved-work flag.
+- A **badge** is a short text after the title, in the panel's tab and grip, framed in its colour, such as how many messages came while the panel was not shown: `ECSPanel_SetBadge(panel, text, color)`, in Lua `panel:setBadge(text, color)`, where a colour of 0, or nil, is the theme's `text` colour, and an empty text or nil takes it away. `ECSPanel_GetBadge` reads it, and Lua's `panel.badge` and `panel.badgeColor`. The core keeps the colour, not the name of a colour of the theme, so a plugin whose badge has a colour of the theme sets it again on `ecs.settingChanged`. A lone panel's grip shows all the time while the panel has a badge (6.4).
 - Lifecycle: `Create` (with saved state when restoring), then `Draw` and `Event` calls, then `Destroy`.
 - Functions a panel calls about itself (illustrative): `ECSPanel_Redraw`, `ECSPanel_SetTitle`, `ECSPanel_SetUnsaved`, `ECSPanel_SetCursor`, `ECSPanel_LockPointer`, `ECSPanel_SetTextInput`, `ECSPanel_AcceptDrops`, `ECSPopup_Open`.
 
@@ -524,7 +525,7 @@ typedef struct ECSSurface
 ## 6. Layout
 
 - Every OS window holds one **layout tree** of splits, groups and panels. A split divides an area horizontally or vertically, each part with a fixed size, such as a toolbar, or a share of the rest, so resizing keeps proportions. A group holds one or more panels in one place, one shown at a time. A panel type can declare a minimum size, which splits respect.
-- A group with two or more panels shows a **tab row**. The user drags a tab to move its panel, right-clicks it for the panel's menu, and middle-clicks it to close the panel; a right click on the rest of the row opens the shown panel's menu, and dragging the rest of the row moves the whole group. Tabs reorder by dragging, and the mouse wheel over the row shows the next or the previous tab. A tab shows the panel's title, a mark for unsaved work and a close button.
+- A group with two or more panels shows a **tab row**. The user drags a tab to move its panel, right-clicks it for the panel's menu, and middle-clicks it to close the panel; a right click on the rest of the row opens the shown panel's menu, and dragging the rest of the row moves the whole group. Tabs reorder by dragging, and the mouse wheel over the row shows the next or the previous tab. A tab shows the panel's title, its badge (4.2), a mark for unsaved work and a close button.
 - A group with one panel shows no tab row. Near the panel's top edge, the core shows a small **grip** with its title, which drags the panel and opens its menu (6.4).
 - Every layout change is a plain function: open, split, move, group, close, pop out, swap, resize a divider, move focus, maximize, switch workspace. The mouse only works out the arguments and calls the same function that a script would call, so a menu entry or a key can always do what dragging does (6.5).
 - While a panel or a group is dragged, the core highlights where it will land: the centre of a panel groups with it, near an edge splits, over a tab row inserts between tabs, near an edge of the OS window docks along that edge, and outside every OS window moves into a new one (6.7). On Wayland, the display system decides where a new OS window appears.
@@ -565,7 +566,8 @@ After every operation:
 
 ### 6.4 Grips and locked groups
 
-- A grip appears when the pointer is within `ecs.gripZone` layout units of a panel's top edge. It shows the panel's title. While it is shown, pointer events over it go to the core.
+- A grip appears when the pointer is within `ecs.gripZone` layout units of a panel's top edge. It shows the panel's title and badge (4.2). While it is shown, pointer events over it go to the core.
+- A lone panel with a badge shows its grip all the time, so the badge is seen. Until the pointer comes near, that grip lets the pointer's events through to the panel.
 - A locked group shows a lock mark at the end of its tab row and in its grip. Its grip opens the panel's menu, but it cannot be dragged, and pulling it is not a click.
 - A maximized group shows a maximize mark the same way.
 - No dropped panel joins a locked group; a panel can split beside it, which changes nothing inside it. Its panels cannot be dragged, moved with keys or closed by the user.
@@ -1548,7 +1550,7 @@ OpenECS follows the XDG Base Directory specification:
   | `wait(seconds)`                                                      | Lets the program run, for timers. Without seconds, it waits one pass of the loop.                                                                                                                                                                  |
   | `session()`                                                          | The session that quitting would save now, as a Lua table (13.2).                                                                                                                                                                                   |
   | `rect(id)`                                                           | The rectangle of the shown panel with that id: `x`, `y`, `width` and `height`, and `window`, the number of its OS window.                                                                                                                          |
-  | `panel(id)`                                                          | The panel with that id: its `title`, `type`, `unsaved` mark, `state`, its saved state as the session would save it, and `fault`, the error that stopped it or a missing type.                                                                      |
+  | `panel(id)`                                                          | The panel with that id: its `title`, `type`, `unsaved` mark, `badge` and `badgeColor`, `"text"` or `"#RRGGBBAA"`, when it has one (4.2), `state`, its saved state as the session would save it, and `fault`, the error that stopped it or a missing type. |
   | `panels()`                                                           | Every panel, by workspace, OS window and place in the layout tree: its `id`, `type` and `title`, and the numbers of its `workspace` and `window`.                                                                                                  |
   | `setting(name)`                                                      | A setting's value in effect (12), such as a colour of the theme.                                                                                                                                                                                   |
   | `setSetting(name, value)`                                            | Changes a setting as the user's settings file does (12.2), and goes on once its owner has heard of it; nil takes the user's value away.                                                                                                           |

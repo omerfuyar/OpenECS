@@ -1172,6 +1172,21 @@ OPENECS_EXPORT const char *ECSPanel_GetTitle(ECSPanel panel);
 /// @lua panel.title
 OPENECS_EXPORT void ECSPanel_SetTitle(ECSPanel panel, const char *title);
 
+/// @brief Sets a badge after the panel's title, in its tab and its grip, such as how many messages came while the panel was not shown: a short text, framed in its colour. A
+/// lone panel's grip shows all the time while the panel has a badge, so the badge is seen. Main thread only.
+/// @param panel Panel to change.
+/// @param text The badge, such as "3", or nullptr or "" for none. The core copies it.
+/// @param color Its colour, or 0 for the theme's text colour. The core keeps the colour, so a badge in a colour of the theme is set again when the theme changes.
+/// @lua panel:setBadge(text, color), with a colour text such as "error", or nil for the text colour
+OPENECS_EXPORT void ECSPanel_SetBadge(ECSPanel panel, const char *text, ECSColor color);
+
+/// @brief Gets the badge after the panel's title. Main thread only.
+/// @param panel Panel to read.
+/// @param retColor Gets its colour, 0 for the theme's text colour, or nullptr.
+/// @return The badge, or nullptr for none. Valid until the badge changes.
+/// @lua panel.badge, and panel.badgeColor, "#RRGGBBAA" or nil for the text colour
+OPENECS_EXPORT const char *ECSPanel_GetBadge(ECSPanel panel, ECSColor *retColor);
+
 /// @brief Gets a panel's id, which is unique and stable within a session. Main thread only.
 /// @param panel The panel.
 /// @return The id.
