@@ -58,6 +58,9 @@ bool ECSIMenus_PressTitle(f32 x, f32 y);
 /// @return true if a menu is open.
 bool ECSIMenus_GetItems(ECSPopupItem **retItems, SDL_FRect *retRect, usz *retWindow);
 
+/// @brief Checks whether the core's menus are open, which take every pointer event.
+bool ECSIMenus_IsOpen(void);
+
 /// @brief Gives an event to the open menus. Pointer and key events go to the menus only; keys go to the deepest one.
 /// @param event The event.
 /// @return true if the menus used the event.

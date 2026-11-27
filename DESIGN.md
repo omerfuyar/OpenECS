@@ -526,7 +526,7 @@ typedef struct ECSSurface
 
 - Every OS window holds one **layout tree** of splits, groups and panels. A split divides an area horizontally or vertically, each part with a fixed size, such as a toolbar, or a share of the rest, so resizing keeps proportions. A group holds one or more panels in one place, one shown at a time. A panel type can declare a minimum size, which splits respect.
 - A group with two or more panels shows a **tab row**. The user drags a tab to move its panel, right-clicks it for the panel's menu, and middle-clicks it to close the panel; a right click on the rest of the row opens the shown panel's menu, and dragging the rest of the row moves the whole group. Tabs reorder by dragging, and the mouse wheel over the row shows the next or the previous tab. A tab shows the panel's title, its badge (4.2), a mark for unsaved work and a close button.
-- A group with one panel shows no tab row. Near the panel's top edge, the core shows a small **grip** with its title, which drags the panel and opens its menu (6.4).
+- A group with one panel shows no tab row. Near the panel's top edge, the core shows a small **grip** with its title, which drags the panel, and a right click on it opens its menu (6.4).
 - Every layout change is a plain function: open, split, move, group, close, pop out, swap, resize a divider, move focus, maximize, switch workspace. The mouse only works out the arguments and calls the same function that a script would call, so a menu entry or a key can always do what dragging does (6.5).
 - While a panel or a group is dragged, the core highlights where it will land: the centre of a panel groups with it, near an edge splits, over a tab row inserts between tabs, near an edge of the OS window docks along that edge, and outside every OS window moves into a new one (6.7). On Wayland, the display system decides where a new OS window appears.
 - A panel that a plugin opens goes to a predictable place, unless the caller names another: the group of the most recently focused panel of its type, or the focused group (6.6).
@@ -568,7 +568,8 @@ After every operation:
 
 - A grip appears when the pointer is within `ecs.gripZone` layout units of a panel's top edge. It shows the panel's title and badge (4.2). While it is shown, pointer events over it go to the core.
 - A lone panel with a badge shows its grip all the time, so the badge is seen. Until the pointer comes near, that grip lets the pointer's events through to the panel.
-- A locked group shows a lock mark at the end of its tab row and in its grip. Its grip opens the panel's menu, but it cannot be dragged, and pulling it is not a click.
+- A press on a grip focuses its panel and starts dragging it (6.7); a right click opens the panel's menu (6.8), and a left click opens nothing.
+- A locked group shows a lock mark at the end of its tab row and in its grip. Its grip still opens the panel's menu, but it cannot be dragged.
 - A maximized group shows a maximize mark the same way.
 - No dropped panel joins a locked group; a panel can split beside it, which changes nothing inside it. Its panels cannot be dragged, moved with keys or closed by the user.
 - `ecs.layout.lock` locks or unlocks the focused group.
@@ -615,7 +616,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 
 - The core draws its menus itself, inside the OS window, with Clay. They are kept inside the OS window.
 - A menu is as wide as its widest entry: its label and keys, with an entry's padding at each end and between them, inside the menu's padding.
-- A right click on a tab or grip, or a click on a grip, opens the panel's menu. A right click on the rest of a tab row opens the shown panel's menu. Each way opens the same menu. The panel gets the focus.
+- A right click on a tab or grip opens the panel's menu; a left click on a grip does not, so a press that is meant to drag never opens a menu. A right click on the rest of a tab row opens the shown panel's menu. Each way opens the same menu. The panel gets the focus.
 - Entries are core functions that act on the focused panel. Each shows the keys that run its function after the prefix (7.5).
 - Entries are short, so menus stay narrow. Menus show only what can be done now, and say what it does now: "Lock" or "Unlock", "Maximize" or "Restore". Close and move are left out for a locked group, pop out for a locked group and for a panel alone in its OS window, restart for a panel that has not failed (14.2), reopen when nothing was closed, a new workspace when the tool has 10, and split when the panel's type is missing.
 - Entries of one kind go into a submenu. An entry with a submenu shows `›`, and pointing at it opens the submenu beside it.
@@ -689,6 +690,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 ### 7.2 Pointer routing
 
 - While a button is held, pointer events keep going to the panel where the press started, even outside its OS window (`SDL_HINT_MOUSE_AUTO_CAPTURE`). The press and the release of another button go to that panel too, and it keeps the pointer until the last of them is released.
+- A panel that got pointer events gets `PointerLeave`, in Lua `pointerLeave`, when the pointer leaves it: for another panel, for the core's interface, such as a divider, a tab row, a grip or the title bar, for a popup, or out of its OS window, and when the core's menus open, which take the pointer. So a panel forgets what was under the pointer, such as the element it highlights or the tooltip it waits to show. The event holds nothing. A panel that holds the pointer while a button is held gets it after the release, at the next move outside it. A hidden panel gets none.
 
 ### 7.3 Key combinations
 

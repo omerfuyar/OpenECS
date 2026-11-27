@@ -352,6 +352,7 @@ static void ECSIInput_MoveDataDrag(f32 x, f32 y)
     ECSIWindow_ShowDataDrag(INPUT.dragType, x, y);
 
     ECSPanel over = ECSIWindow_PanelAt(x, y, &x, &y);
+    ECSIPanels_SetPointer(over);
 
     if (over != nullptr && over != ECSIInput_PointerPanel())
     {
@@ -704,8 +705,10 @@ static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
         return;
     }
 
+    // a move that the window takes, a drag or one over a grip, leaves the panels; so does one over no panel, such as over a divider or a tab row
     if (ECSIWindow_PointerMove(motion->x, motion->y))
     {
+        ECSIPanels_SetPointer(ECSIInput_PointerPanel());
         return;
     }
 
@@ -713,6 +716,7 @@ static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
     f32 x = motion->x;
     f32 y = motion->y;
     ECSPanel panel = ECSIInput_PointerPanel() != nullptr ? INPUT.pointerPanel : ECSIWindow_PanelAt(motion->x, motion->y, &x, &y);
+    ECSIPanels_SetPointer(panel);
 
     if (panel == nullptr)
     {
@@ -728,7 +732,7 @@ static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
     ECSIInput_SendPointer(panel, ECSPanelEventType_PointerMove, x, y, 0);
 }
 
-/// @brief Handles a release of a mouse button: it drops dragged data, opens a grip's menu, and goes to the panel that got the press.
+/// @brief Handles a release of a mouse button: it drops dragged data, ends what the window drags, and goes to the panel that got the press.
 static void ECSIInput_ReleasePointer(const SDL_MouseButtonEvent *button)
 {
     // dragged data lands on the panel under the pointer, after its DragLeave; the panel it came from still gets its release
@@ -739,12 +743,9 @@ static void ECSIInput_ReleasePointer(const SDL_MouseButtonEvent *button)
         ECSIInput_EndDataDrag();
     }
 
-    // a click on a grip opens the panel's menu
-    ECSPanel clicked = button->button == SDL_BUTTON_LEFT ? ECSIWindow_PointerUp() : nullptr;
-
-    if (clicked != nullptr)
+    if (button->button == SDL_BUTTON_LEFT)
     {
-        ECSIMenus_OpenPanelMenu(clicked, button->x, button->y);
+        ECSIWindow_PointerUp();
     }
 
     // the panel keeps the pointer until the last button it got is released
@@ -885,90 +886,19 @@ static void ECSIInput_AddDroppedFile(const char *path)
     }
 }
 
-#pragma endregion Source Only
-
-SHUResult ECSIInput_Initialize(void)
+/// @brief Tells the panel that had the pointer that it left, when the pointer left the panels or the core's menus take it.
+static void ECSIInput_LeavePanels(bool left)
 {
-    // a handle in the dragged data gives no object once its object is freed
-    ECSIEvents_WatchValue(&INPUT.dragValue);
-
-    ECSSettingDesc focus = {
-        .name = "ecs.focus",
-        .type = ECSSettingType_Choice,
-        .description = "How focus follows the pointer: click or hover",
-        .choices = OPENECS_FOCUS_CHOICES,
-    };
-
-    return ECSISettings_DeclareCore(&focus);
+    if (ECSIMenus_IsOpen() || (left && ECSIInput_PointerPanel() == nullptr))
+    {
+        ECSIPanels_SetPointer(nullptr);
+    }
 }
 
-void ECSIInput_Terminate(void)
+/// @brief Handles an event that neither the menus nor a popup took.
+/// @return false if the event asked to close a window or quit, and that was cancelled.
+static bool ECSIInput_HandleEvent(const SDL_Event *event)
 {
-    // no panel is left to tell that the drag ends
-    INPUT.dragOverPanel = nullptr;
-    ECSIInput_EndDataDrag();
-    ECSIInput_ForgetDropped();
-
-    for (usz i = 0; i < hmlenu(INPUT.keyNames); i++)
-    {
-        SDL_free(INPUT.keyNames[i].value);
-    }
-
-    hmfree(INPUT.keyNames);
-    SDL_zero(INPUT);
-}
-
-/// @brief Tells whether a key event is SDL's own repeat of a key that an input method repeats too, which would type the key twice.
-/// SDL keeps the stale time of the input method's presses, so when the key is released it sends at once every repeat it thinks it missed.
-static bool ECSIInput_IsDoubledRepeat(const SDL_Event *event)
-{
-    if (event->type == SDL_EVENT_KEY_UP)
-    {
-        INPUT.releasedKey = event->key.key;
-        INPUT.releasedAt = event->key.timestamp;
-        INPUT.inputMethodRepeatKey = SDLK_UNKNOWN;
-        return false;
-    }
-
-    if (event->type != SDL_EVENT_KEY_DOWN)
-    {
-        return false;
-    }
-
-    // a press of the key just released, with the release's own time, is the input method's repeat; a person's new press comes later
-    if (!event->key.repeat)
-    {
-        INPUT.inputMethodRepeatKey = event->key.key == INPUT.releasedKey && event->key.timestamp == INPUT.releasedAt ? event->key.key : SDLK_UNKNOWN;
-        return false;
-    }
-
-    return INPUT.inputMethodRepeatKey != SDLK_UNKNOWN && event->key.key == INPUT.inputMethodRepeatKey;
-}
-
-bool ECSIInput_Handle(const SDL_Event *event)
-{
-    SDL_assert(event != nullptr);
-
-    // the doubled repeat goes nowhere, and neither does the text that SDL sends with it
-    if (ECSIInput_IsDoubledRepeat(event))
-    {
-        INPUT.swallowText = true;
-        return true;
-    }
-
-    // pointer positions are in the layout units of the event's OS window
-    SDL_Window *window = SDL_GetWindowFromEvent(event);
-
-    if (window != nullptr)
-    {
-        ECSIWindow_SetEventWindow(SDL_GetWindowID(window));
-    }
-
-    if (ECSIMenus_Handle(event) || ECSIInput_HandlePopups(event))
-    {
-        return true;
-    }
-
     switch (event->type)
     {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -1048,6 +978,97 @@ bool ECSIInput_Handle(const SDL_Event *event)
     }
 
     return true;
+}
+
+#pragma endregion Source Only
+
+SHUResult ECSIInput_Initialize(void)
+{
+    // a handle in the dragged data gives no object once its object is freed
+    ECSIEvents_WatchValue(&INPUT.dragValue);
+
+    ECSSettingDesc focus = {
+        .name = "ecs.focus",
+        .type = ECSSettingType_Choice,
+        .description = "How focus follows the pointer: click or hover",
+        .choices = OPENECS_FOCUS_CHOICES,
+    };
+
+    return ECSISettings_DeclareCore(&focus);
+}
+
+void ECSIInput_Terminate(void)
+{
+    // no panel is left to tell that the drag ends
+    INPUT.dragOverPanel = nullptr;
+    ECSIInput_EndDataDrag();
+    ECSIInput_ForgetDropped();
+
+    for (usz i = 0; i < hmlenu(INPUT.keyNames); i++)
+    {
+        SDL_free(INPUT.keyNames[i].value);
+    }
+
+    hmfree(INPUT.keyNames);
+    SDL_zero(INPUT);
+}
+
+/// @brief Tells whether a key event is SDL's own repeat of a key that an input method repeats too, which would type the key twice.
+/// SDL keeps the stale time of the input method's presses, so when the key is released it sends at once every repeat it thinks it missed.
+static bool ECSIInput_IsDoubledRepeat(const SDL_Event *event)
+{
+    if (event->type == SDL_EVENT_KEY_UP)
+    {
+        INPUT.releasedKey = event->key.key;
+        INPUT.releasedAt = event->key.timestamp;
+        INPUT.inputMethodRepeatKey = SDLK_UNKNOWN;
+        return false;
+    }
+
+    if (event->type != SDL_EVENT_KEY_DOWN)
+    {
+        return false;
+    }
+
+    // a press of the key just released, with the release's own time, is the input method's repeat; a person's new press comes later
+    if (!event->key.repeat)
+    {
+        INPUT.inputMethodRepeatKey = event->key.key == INPUT.releasedKey && event->key.timestamp == INPUT.releasedAt ? event->key.key : SDLK_UNKNOWN;
+        return false;
+    }
+
+    return INPUT.inputMethodRepeatKey != SDLK_UNKNOWN && event->key.key == INPUT.inputMethodRepeatKey;
+}
+
+bool ECSIInput_Handle(const SDL_Event *event)
+{
+    SDL_assert(event != nullptr);
+
+    // the doubled repeat goes nowhere, and neither does the text that SDL sends with it
+    if (ECSIInput_IsDoubledRepeat(event))
+    {
+        INPUT.swallowText = true;
+        return true;
+    }
+
+    // pointer positions are in the layout units of the event's OS window
+    SDL_Window *window = SDL_GetWindowFromEvent(event);
+
+    if (window != nullptr)
+    {
+        ECSIWindow_SetEventWindow(SDL_GetWindowID(window));
+    }
+
+    // a move that the menus or a popup take leaves the panels
+    if (ECSIMenus_Handle(event) || ECSIInput_HandlePopups(event))
+    {
+        ECSIInput_LeavePanels(event->type == SDL_EVENT_MOUSE_MOTION);
+        return true;
+    }
+
+    bool result = ECSIInput_HandleEvent(event);
+    ECSIInput_LeavePanels(event->type == SDL_EVENT_WINDOW_MOUSE_LEAVE);
+    return result;
 }
 
 void ECSIInput_UpdateTextInput(void)

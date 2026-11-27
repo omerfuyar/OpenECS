@@ -1061,6 +1061,11 @@ static usz ECSIMenus_Step(usz level, usz from, usz step)
     return index;
 }
 
+bool ECSIMenus_IsOpen(void)
+{
+    return arrlenu(MENUS.levels) > 0;
+}
+
 bool ECSIMenus_Handle(const SDL_Event *event)
 {
     if (arrlenu(MENUS.levels) == 0)

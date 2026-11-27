@@ -214,6 +214,11 @@ void ECSIPanel_Emit(const char *name, ECSPanel panel);
 /// @param event The event.
 void ECSIPanel_PostEvent(ECSPanel panel, const ECSPanelEvent *event);
 
+/// @brief Says which panel the pointer is over now, as the panel gets its events, or nullptr when it is over none of them: over the core's interface,
+/// a popup, another application or nothing, or while a menu takes the pointer. The panel it left, if shown, gets PointerLeave.
+/// @param panel The panel, or nullptr.
+void ECSIPanels_SetPointer(ECSPanel panel);
+
 /// @brief Checks whether a panel accepts dropped data of a type. A faulted or closed panel accepts nothing.
 /// @param panel The panel.
 /// @param type The data's type.

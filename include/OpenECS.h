@@ -152,13 +152,14 @@ typedef enum ECSPanelEventType
     ECSPanelEventType_KeyUp,
     ECSPanelEventType_Focused,
     ECSPanelEventType_Unfocused,
-    ECSPanelEventType_Shown,     // the panel became visible
-    ECSPanelEventType_Hidden,    // the panel is no longer visible: another tab, workspace or maximized group is shown
-    ECSPanelEventType_Resized,   // the panel's size changed while it is visible
-    ECSPanelEventType_Drop,      // data of a type the panel accepts was dropped on it
-    ECSPanelEventType_Text,      // text typed while the panel has focus and accepts text
-    ECSPanelEventType_DragOver,  // data of a type the panel accepts is dragged over it, also by the panel itself; sent at each move
-    ECSPanelEventType_DragLeave, // the data that DragOver told of left the panel, or its drag was dropped or cancelled
+    ECSPanelEventType_Shown,        // the panel became visible
+    ECSPanelEventType_Hidden,       // the panel is no longer visible: another tab, workspace or maximized group is shown
+    ECSPanelEventType_Resized,      // the panel's size changed while it is visible
+    ECSPanelEventType_Drop,         // data of a type the panel accepts was dropped on it
+    ECSPanelEventType_Text,         // text typed while the panel has focus and accepts text
+    ECSPanelEventType_DragOver,     // data of a type the panel accepts is dragged over it, also by the panel itself; sent at each move
+    ECSPanelEventType_DragLeave,    // the data that DragOver told of left the panel, or its drag was dropped or cancelled
+    ECSPanelEventType_PointerLeave, // the pointer left the panel: to another panel, the core's interface, a popup or out of the OS window, or a menu opened
 } ECSPanelEventType;
 
 /// @brief Handle of dragged or dropped data, valid only during the DragOver or Drop event that carries it. ECSDropData_GetType and ECSDropData_GetValue read it.

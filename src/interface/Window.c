@@ -237,8 +237,6 @@ static struct
 
     ECSPanel dragPanel; // panel pressed on its tab or grip, or nullptr; it is dragged once the pointer moves far enough
     bool dragGroup;     // the whole group of dragPanel is dragged, pressed on its tab row
-    bool dragFromGrip;  // the press was on a grip; a click without dragging opens the panel's menu
-    bool dragLocked;    // the pressed grip is a locked group's, so it is never dragged
     bool dragging;
     f32 dragStartX;
     f32 dragStartY;
@@ -3353,12 +3351,16 @@ bool ECSIWindow_PointerDown(f32 x, f32 y)
         return true;
     }
 
-    // a locked group's grip only opens the menu
+    // a press on a grip focuses its panel, and drags it unless its group is locked; only a right click opens its menu
     if (WINDOW.gripGroup != nullptr && WINDOW.gripWindow == osWindow && ECSIWindow_OnElement(osWindow, CLAY_ID("Grip"), x, y))
     {
-        ECSIWindow_ArmDrag(WINDOW.gripGroup->panels[0], x, y);
-        WINDOW.dragFromGrip = true;
-        WINDOW.dragLocked = WINDOW.gripGroup->locked;
+        ECSILayout_SetFocus(WINDOW.gripGroup->panels[0]);
+
+        if (!WINDOW.gripGroup->locked)
+        {
+            ECSIWindow_ArmDrag(WINDOW.gripGroup->panels[0], x, y);
+        }
+
         return true;
     }
 
@@ -3428,15 +3430,9 @@ bool ECSIWindow_PointerMove(f32 x, f32 y)
         return true;
     }
 
-    // a press on a tab or grip becomes a drag once the pointer moves far enough; a locked grip is never dragged, and pulling it is not a click
+    // a press on a tab or grip becomes a drag once the pointer moves far enough
     if (WINDOW.dragPanel != nullptr && !WINDOW.dragging && SDL_fabsf(x - WINDOW.dragStartX) + SDL_fabsf(y - WINDOW.dragStartY) >= WINDOW.dragThreshold)
     {
-        if (WINDOW.dragLocked)
-        {
-            ECSIWindow_CancelDrag();
-            return true;
-        }
-
         WINDOW.dragging = true;
     }
 
@@ -3484,13 +3480,12 @@ bool ECSIWindow_PointerMove(f32 x, f32 y)
         ECSILayout_RequestFrame();
     }
 
-    return false;
+    // the grip is the core's, so the panel below it does not get the move
+    return WINDOW.gripGroup != nullptr && ECSIWindow_OnElement(WINDOW.eventWindow, CLAY_ID("Grip"), x, y);
 }
 
-ECSPanel ECSIWindow_PointerUp(void)
+void ECSIWindow_PointerUp(void)
 {
-    ECSPanel clicked = WINDOW.dragFromGrip && !WINDOW.dragging ? WINDOW.dragPanel : nullptr;
-
     // on Wayland, a panel released outside the OS window it was dragged from waits briefly for the pointer to enter another one
     if (WINDOW.dragging && WINDOW.dropOutside && ECSIWindow_OnWayland())
     {
@@ -3508,7 +3503,6 @@ ECSPanel ECSIWindow_PointerUp(void)
     ECSIWindow_CancelDrag();
     WINDOW.dragDividerCount = 0;
     ECSIWindow_SetCursor(SDL_SYSTEM_CURSOR_DEFAULT);
-    return clicked;
 }
 
 bool ECSIWindow_CancelDrag(void)
@@ -3516,8 +3510,6 @@ bool ECSIWindow_CancelDrag(void)
     bool dragging = WINDOW.dragging;
     WINDOW.dragPanel = nullptr;
     WINDOW.dragGroup = false;
-    WINDOW.dragFromGrip = false;
-    WINDOW.dragLocked = false;
     WINDOW.dragging = false;
     WINDOW.drop = (ECSIDrop){0};
     WINDOW.dropOutside = false;
