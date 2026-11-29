@@ -135,12 +135,12 @@ cd OpenECS/
 [Shuild](https://github.com/omerfuyar/shuild) builds the program. Compile the build script and rest will be handled by it on every platform:
 
 ``` shell
-gcc shuild.c -o shuild.ignore -O3
-./shuild.ignore -h # '.\shuild.ignore -h' for windows
+gcc shuild.c -o shuild.exe -O3
+./shuild.exe -h
 ```
 
 ``` text
-Usage: ./shuild.ignore [FLAG...]
+Usage: ./shuild.exe [FLAG...]
 
 Flags:
   -b, --build TYPE         Build type:
@@ -162,7 +162,7 @@ Flags:
 So we can build the program in release mode together with examples like this:
 
 ``` shell
-./shuild.ignore -e -b release
+./shuild.exe -e -b release
 ```
 
 After that, build output files are written in `build/Release/bin/`. And interface files are in `build/Release/include/`.
@@ -180,9 +180,9 @@ The examples are the tests. Each example has tests, which any build runs with `-
 GitHub CI/CD checks every pull request. These commands run the same builds and tests on your computer:
 
 ``` shell
-./shuild.ignore -t
-SDL_VIDEO_DRIVER=wayland ./shuild.ignore -t
-./shuild.ignore -b release -e
+./shuild.exe -t
+SDL_VIDEO_DRIVER=wayland ./shuild.exe -t
+./shuild.exe -b release -e
 ```
 
 The checks also format the C files with clang-format 18, as `.clang-format` says.
