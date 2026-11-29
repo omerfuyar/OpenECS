@@ -1,6 +1,6 @@
 # Using OpenECS
 
-This guide is for people who use a tool made with OpenECS: how to start it, where its files are, and the first keys to learn. How OpenECS works, and every detail this guide leaves out, is in [DESIGN.md](DESIGN.md).
+This guide is for people who use a preset made with OpenECS: how to start it, where its files are, and the first keys to learn. How OpenECS works, and every detail this guide leaves out, is in [DESIGN.md](DESIGN.md).
 
 ## Contents
 
@@ -18,11 +18,11 @@ A tool made with OpenECS, such as a paint program or a log viewer, is OpenECS wi
 
 ## 2. Starting a tool
 
-- From the desktop's application menu, if the tool was added there (`OpenECS --preset NAME --install`).
-- From a terminal: `OpenECS --preset NAME`, with the name of a preset or the path of a preset file. `OpenECS --preset NAME FILE...` also opens the files in the tool.
+- From the desktop's application menu, if the tool was added there (`OpenECS --preset PRESET --install`).
+- From a terminal: `OpenECS --preset PRESET`, with the name of a preset or the path of a preset file.
 - Started without a preset, OpenECS shows the **launcher**, which lists the presets and the saved sessions, and opens the one you choose.
 
-A tool starts as its preset arranges it. With the setting `ecs.keepSession` on, it saves its arrangement when you quit and comes back to it next time; `--fresh` starts from the preset all the same. `OpenECS --help` lists every option.
+A tool starts as its preset arranges it. With the setting `ecs.keepSession` on, it saves its arrangement when you quit and comes back to it next time; `--fresh` starts from the preset all the same. See `OpenECS --help`.
 
 ## 3. Panels and workspaces
 
@@ -41,26 +41,27 @@ A tool starts as its preset arranges it. With the setting `ecs.keepSession` on, 
 
 OpenECS's own keys come after one key combination, the **prefix**: Alt+W unless the tool or you change it. Press the prefix, then one more key. While OpenECS waits for that key, it shows the keys you can press now; Escape cancels.
 
-| After the prefix  | Does                                  |
-| ----------------- | ------------------------------------- |
-| Arrows            | Move the focus to a neighbouring panel |
-| Shift+Arrows      | Move the focused panel                |
-| Tab               | Show the next tab                     |
-| M                 | Maximize the panel, or restore it     |
-| P                 | Pop the panel out into its own window |
-| X                 | Close the panel                       |
-| T                 | Reopen the last closed panel          |
-| 1 to 0            | Switch to workspace 1 to 10           |
-| Shift+1 to 0      | Move the panel to workspace 1 to 10   |
-| Shift+N           | Move the panel to a new workspace     |
-| ,                 | The settings                          |
-| K                 | The list of every key, to change them |
-| .                 | The list of panels, to open one       |
-| ;                 | The list of plugins                   |
-| /                 | The launcher                          |
-| S, O              | Save the session, open one            |
-| Q                 | Quit                                  |
+| After the prefix | Does                                   |
+| ---------------- | -------------------------------------- |
+| Arrows           | Move the focus to a neighbouring panel |
+| Shift+Arrows     | Move the focused panel                 |
+| Tab              | Show the next tab                      |
+| M                | Maximize the panel, or restore it      |
+| P                | Pop the panel out into its own window  |
+| X                | Close the panel                        |
+| T                | Reopen the last closed panel           |
+| 1 to 0           | Switch to workspace 1 to 10            |
+| Shift+1 to 0     | Move the panel to workspace 1 to 10    |
+| Shift+N          | Move the panel to a new workspace      |
+| ,                | The settings                           |
+| K                | The list of every key, to change them  |
+| .                | The list of panels, to open one        |
+| ;                | The list of plugins                    |
+| /                | The launcher                           |
+| S, O             | Save the session, open one             |
+| Q                | Quit                                   |
 
+!!! outdated
 Other keys belong to the panels: each panel's keys work while it has the focus. Click a panel to focus it. The key list (the prefix, then K) shows every key by where it works, and changes, removes or adds one.
 
 ## 5. Settings
@@ -83,16 +84,20 @@ What you set wins over the tool's preset and over the defaults. A setting for on
 
 On Linux:
 
-| What                    | Where                                          |
-| ----------------------- | ---------------------------------------------- |
-| Your settings           | `~/.config/OpenECS/settings.lua`               |
-| Your presets            | `~/.config/OpenECS/presets/`                   |
-| Your plugins            | `~/.local/share/OpenECS/plugins/`              |
-| Saved sessions          | `~/.local/share/OpenECS/sessions/`             |
-| A tool's last session   | `~/.local/state/OpenECS/<tool id>/session.lua` |
-| The log                 | `~/.local/state/OpenECS/OpenECS.log`           |
+!!! include more special folders, files like plugins should be here to be usable etc.
+
+| What                  | Where                                          |
+| --------------------- | ---------------------------------------------- |
+| Your settings         | `~/.config/OpenECS/settings.lua`               |
+| Your presets          | `~/.config/OpenECS/presets/`                   |
+| Your plugins          | `~/.local/share/OpenECS/plugins/`              |
+| Saved sessions        | `~/.local/share/OpenECS/sessions/`             |
+| A tool's last session | `~/.local/state/OpenECS/<tool id>/session.lua` |
+| The log               | `~/.local/state/OpenECS/OpenECS.log`           |
 
 The `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` variables move them, as for other Linux programs. On Windows, they are all in `%APPDATA%\OpenECS\`. The plugins and presets that come with OpenECS are in `plugins/` and `presets/` next to the program.
+
+!!! add another table for windows too.
 
 ## 7. Adding plugins
 

@@ -1,20 +1,20 @@
 # OpenECS
 
-OpenECS (Editor Composition System, I started it as an Entity Component System engine and somehow got here) is the empty shell of an editor style application, written in C. It may also be considered as an application development platform.
+OpenECS (Editor Composition System, started it as an Entity Component System engine and somehow got here) is the empty shell of an editor style application, written in C. It may also be considered as an application development platform since it carries a lot of features.
 
-It provides panels that can be split, grouped into tabs, docked, maximized, pop out to their own windows and workspaces that hold them. It also provides plugins in C and Lua, keybindings, settings, saving and restoring sessions, and operating-system features such as the clipboard, drag and drop and dialogs. It builds and runs on Linux & Windows, I don't have a Mac, so MacOS support will not be soon for sure.
+It provides panels that can be split, grouped into tabs, docked, maximized, pop out to their own windows and workspaces that hold them. It also provides plugins in C and Lua, keybindings, settings, saving and restoring sessions, and operating-system features such as the clipboard, drag and drop, notifications, dialogs etc. It builds and runs on Linux & Windows, I don't have a Mac, so MacOS support will not be soon for sure.
 
-OpenECS does nothing domain specific. `Plugins` decide what each panel shows and does. `Preset` names plugins to be used and arrangement of panels to define a tool. So the same executable becomes a text editor, a paint program, a log viewer etc.
+OpenECS does nothing domain specific. `Plugins` decide what each panel shows and does. A `preset` names plugins to be used and arrangement of panels to define a tool. So the same executable becomes a text editor, a paint program, a log viewer etc.
 
 Anyone who needs a frontend for their backend application (like a game engine) or wants to build cross platform tools (like a media player, 3D modeller or something) can use OpenECS.
 
-The [standard plugins](https://github.com/omerfuyar/OpenECS-std) give plugins for UI, networking, maths, etc. So a panel starts from more than just a frame buffer.
+The [standard plugins repo](https://github.com/omerfuyar/OpenECS-std) give plugins for UI, networking, maths, etc. So a preset starts with more than just a frame buffer.
 
 The [examples repo](https://github.com/omerfuyar/OpenECS-examples) shows capabilities of OpenECS and its std plugins one by one while explaining how to use them as well.
 
-The [template repo](https://github.com/omerfuyar/OpenECS-template) provides a blank preset to build your own application on top of OpenECS.
+The [template repo](https://github.com/omerfuyar/OpenECS-template) provides a blank preset + a guide to build your own application on top of OpenECS.
 
-See the [guide](GUIDE.md) to learn more about how to use OpenECS.
+See the [guide file](GUIDE.md) to learn more about how to use OpenECS editor.
 
 ## Documents
 
@@ -23,7 +23,7 @@ See the [guide](GUIDE.md) to learn more about how to use OpenECS.
 - [TODO.md](TODO.md): open questions and pending work.
 - [CLAUDE.md](CLAUDE.md): instructions for AI agents working in this repository.
 
-## Usage
+## Starting up
 
 Download the archive for your system from [Releases](https://github.com/omerfuyar/OpenECS/releases), unpack it and run `OpenECS` in it. The Linux build needs glibc 2.38 or later, such as Ubuntu 24.04 or Fedora 39. The Windows build needs Windows 10 or later.
 
@@ -49,39 +49,21 @@ Options:
 
 ### Writing plugins
 
-The archive holds `include/`, the plugin interface: `OpenECS.h` and `shu.h`, which it includes, for plugins in C, and `ecs.lua`, which tells editors such as VS Code what the `ecs` module of Lua plugins holds. Add that folder to `workspace.library` in your plugin's `.luarc.json`. `ecs.lua` also describes manifests, presets and settings files: write `---@type ecs.Manifest` or `---@type ecs.Preset` above the file's `return` to get completion and checks, as the examples do.
+The archive holds `include/`, all the interface + information needed to write a plugin, and formats needed to define one, like ecs.Manifest and ecs.Preset. These files are just interface files and do not carry any source:
 
-Plugins offer functions to each other. In Lua, `local draw = require("draw")` gives the functions of the plugin `draw`, if your manifest depends on it. The archive's `include/` also holds the definition files of the standard plugins, so with that folder in `workspace.library` your editor completes and checks their functions with no more setup; a C plugin includes the header of the same name, such as `draw.h`. `--definitions` writes the same folder again, with the definition files of every plugin it finds, your own and those you installed among them, or of a preset's plugins with `--preset`:
+Core gives `OpenECS.h` for plugins in C and `ecs.lua` for Lua. Which provides core's own functionalities.
+
+Core generates interface files of plugins because plugins offer functions to each other as well. Both `plugin.h` and `plugin.lua` is generated from registered items automatically in a plugin. But you need to define it in your plugin's manifest under `depends`.
+
+So this folder is regeneratable like this:
 
 ``` shell
-./OpenECS --definitions include/
+./OpenECS --definitions path/to/dest/
 ```
 
 ## Development
 
-### Repositories
-
-OpenECS holds the core. Two more repositories are its submodules, so a clone with its submodules builds and ships all three:
-
-- [OpenECS-std](https://github.com/omerfuyar/OpenECS-std), in `std/`: the standard plugins, the settings window and the launcher.
-- [OpenECS-examples](https://github.com/omerfuyar/OpenECS-examples), in `examples/`: the examples.
-
-[OpenECS-template](https://github.com/omerfuyar/OpenECS-template) is the starting point for a new tool: a preset with its plugins. It is not a submodule.
-
-### To clone the repository
-
-``` shell
-git clone --recurse-submodules https://github.com/omerfuyar/OpenECS
-```
-
-or
-
-``` shell
-git clone https://github.com/omerfuyar/OpenECS
-git submodule update --init --recursive
-```
-
-### Development Dependencies
+### Dependencies
 
 #### Linux
 
@@ -124,8 +106,6 @@ sudo pacman -S git alsa-lib cmake hidapi ibus jack libdecor libthai fribidi libg
 
 #### Windows
 
-Git clones the repository and its submodules. LLVM-MinGW with the UCRT runtime gives the compiler, clang, and CMake and Ninja build SDL. In PowerShell:
-
 ``` shell
 winget install --exact --id Git.Git
 winget install --exact --id MartinStorsjo.LLVM-MinGW.UCRT
@@ -135,22 +115,28 @@ winget install --exact --id Ninja-build.Ninja
 
 Open a new terminal afterwards, so the tools are on its PATH. Debug builds have no static analyzer or sanitizers on Windows, as MinGW has neither. HTTPS and TLS connections check servers against Windows' trusted root certificates, or a file of them that `SSL_CERT_FILE` names.
 
-### Building
-
-Shuild builds the program. Compile the build script once; it compiles itself again when `shuild.c` changes:
+### Cloning
 
 ``` shell
+git clone --recurse-submodules https://github.com/omerfuyar/OpenECS
 cd OpenECS/
-gcc shuild.c -o shuild.ignore -O3
-./shuild.ignore -b release -e
 ```
 
-On Windows, compile it with clang into `shuild.ignore.exe`, which builds with clang too:
+or
 
 ``` shell
+git clone https://github.com/omerfuyar/OpenECS
+git submodule update --init --recursive
 cd OpenECS/
-clang shuild.c -o shuild.ignore.exe -O3
-.\shuild.ignore.exe -b release -e
+```
+
+### Building
+
+[Shuild](https://github.com/omerfuyar/shuild) builds the program. Compile the build script and rest will be handled by it on every platform:
+
+``` shell
+gcc shuild.c -o shuild.ignore -O3
+./shuild.ignore -h # '.\shuild.ignore -h' for windows
 ```
 
 ``` text
@@ -166,46 +152,32 @@ Flags:
   -e, --examples           Also build the examples of examples/, into bin/examples/
   -t, --test [EXAMPLE...]  Build with the examples, then run the tests of the examples named, such as c12_sketch,
                            or of every example. Prints pass or FAIL for each, and fails when a test fails or its output has a sanitizer's report
+  -j, --jobs N             How many tests run at once, up to 64; 0, the default, runs as many as the computer has processors.
+                           The tests of one example run one after another
   -c, --compiler CC        The compiler: gcc (default for linux), clang, or on Windows LLVM-MinGW's clang (default for windows).
                            A cross compiler, such as x86_64-w64-mingw32-gcc, builds for its system into build/TYPE-SYSTEM/
   -h, --help               Show this help
 ```
 
-A cross compiler builds for Windows on Linux, into `build/Debug-Windows/`, for example. A program built for another system cannot run where it was built, so that build writes no definition files, and its examples' C plugins, which include the standard plugins' headers, need them written there first: run that build's `OpenECS.exe --definitions build/Debug-Windows/include/`, with Wine on Linux.
+So we can build the program in release mode together with examples like this:
 
-The build puts the executable, SDL's shared libraries, the standard plugins, the first-party presets and the examples in `build/<TYPE>/bin/`, such as `build/Release/bin/`, and the plugin interface with every plugin's definition files in `build/<TYPE>/include/`: what plugin authors use. SDL and SDL_ttf are shared libraries; Lua, Clay, libffi and stb are linked into the executable. What only the build uses, such as the dependencies' headers and libraries, stays in `.shu/<TYPE>/`.
+``` shell
+./shuild.ignore -e -b release
+```
 
-The standard plugins and the examples are in their own repositories, checked out in `std/` and `examples/`. Each has its own `shuild.c`, which this build compiles into `shuild.ignore` in that folder and runs, so they build with the same type into the same folder. `-n` leaves the standard plugins out, and `-e` adds the examples.
+After that, build output files are written in `build/Release/bin/`. And interface files are in `build/Release/include/`.
 
-Dependencies are built the first time only. To build one again, delete its library from `.shu/<TYPE>/dependencies/lib/`; shuild does not make a library again while its compiled files are unchanged.
+Shuild builds dependencies only once. And compiles again only the files that changed in its source code. Everything is recompiled when the flags in `shuild.c` or the compiler change. To compile everything anyway, delete `.shu/` which holds all cache files.
 
-Shuild compiles again only the files that changed, and everything when the flags in `shuild.c` or the compiler change. To compile everything anyway, delete `.shu/` (or run `sudo git clean -Xfd` to delete all ignored files).
-
-The build also writes the definition files of the plugins it built into `build/<TYPE>/include/`, and a `.luarc.json` in this folder, `std/` and `examples/` that names that folder. So an editor with LuaLS, such as VS Code with the Lua extension, completes and checks the `ecs` module and `require("ui")` in every Lua file of the three repositories.
-
-Debug builds run the static analyzer while compiling, and the sanitizers while the program runs. A sanitizer prints its report to standard error, and the program exits with an error.
+Shuild also writes the editor helper files (`.luarc.json` & `compile_commands.json`) in its folder.
 
 ### Testing
 
-The examples are the tests. Each example has a test, which any build runs with `--test`. A test needs no display, and prints "The test passed." or the reason it failed. `-t` builds with the examples, in Debug unless `-b` names another type, runs every test, and names the ones that fail; named examples, such as `-t c12_sketch`, run their tests alone:
-
-``` shell
-./shuild.ignore -t
-```
-
-A test needs a Vulkan driver too, for the GPU panels of s8_gpu: one for your graphics card, or Mesa's software one, which Debian and Ubuntu install with `sudo apt-get install mesa-vulkan-drivers`.
-
-To see why a test fails, run it alone: `./build/Debug/bin/OpenECS --test build/Debug/bin/examples/c3_ui/test.lua`. DESIGN.md section 17.5 explains how to write one.
-
-On Wayland, popups and pop-out windows are windows of their own. To test them there, run the tests from a Wayland session:
-
-``` shell
-SDL_VIDEO_DRIVER=wayland ./shuild.ignore -t
-```
+The examples are the tests. Each example has tests, which any build runs with `--test`. You can run specific tests by giving a list of them.
 
 ### Checks
 
-GitHub checks every pull request (DESIGN.md section 19.3). These commands run the same builds and tests on your computer:
+GitHub CI/CD checks every pull request. These commands run the same builds and tests on your computer:
 
 ``` shell
 ./shuild.ignore -t
@@ -214,11 +186,3 @@ SDL_VIDEO_DRIVER=wayland ./shuild.ignore -t
 ```
 
 The checks also format the C files with clang-format 18, as `.clang-format` says.
-
-## Questions and bugs
-
-Ask questions and show what you build in [Discussions](https://github.com/omerfuyar/OpenECS/discussions). Report bugs in [Issues](https://github.com/omerfuyar/OpenECS/issues).
-
-## License
-
-OpenECS is under the 0BSD license; see [LICENSE.md](LICENSE.md). The release archives hold the licenses of the libraries and the font that OpenECS includes, in `licenses/`.
