@@ -1647,8 +1647,6 @@ static int ECSIBindings_PanelRegisterType(lua_State *state)
     lua_getfield(state, 1, "surface");
     lua_getfield(state, 1, "stateVersion");
     lua_getfield(state, 1, "continuous");
-    lua_getfield(state, 1, "minWidth");
-    lua_getfield(state, 1, "minHeight");
 
     // the event names stay alive in their table while the type is registered, which copies them
     const char **redrawOn = nullptr;
@@ -1678,13 +1676,11 @@ static int ECSIBindings_PanelRegisterType(lua_State *state)
     lua_pop(state, 1);
 
     ECSPanelTypeDesc desc = {
-        .name = ECSILua_CheckString(state, -7),
-        .title = ECSILua_OptString(state, -6, nullptr),
-        .surface = SDL_strcmp(ECSILua_OptString(state, -5, "pixels"), "gpu") == 0 ? ECSSurfaceType_Gpu : ECSSurfaceType_Pixels,
-        .stateVersion = (u32)ECSILua_OptInteger(state, -4, 0),
-        .continuous = lua_toboolean(state, -3),
-        .minWidth = (f32)ECSILua_OptNumber(state, -2, 0.0),
-        .minHeight = (f32)ECSILua_OptNumber(state, -1, 0.0),
+        .name = ECSILua_CheckString(state, -5),
+        .title = ECSILua_OptString(state, -4, nullptr),
+        .surface = SDL_strcmp(ECSILua_OptString(state, -3, "pixels"), "gpu") == 0 ? ECSSurfaceType_Gpu : ECSSurfaceType_Pixels,
+        .stateVersion = (u32)ECSILua_OptInteger(state, -2, 0),
+        .continuous = lua_toboolean(state, -1),
         .redrawOn = redrawOn,
         .redrawOnCount = arrlenu(redrawOn),
         .Create = ECSIBindings_PanelCreate,
@@ -1897,7 +1893,6 @@ static int ECSIBindings_PanelOpenPopup(lua_State *state)
         int anchor = lua_gettop(state);
         desc.anchorX = ECSIBindings_GetOptionalNumberField(state, anchor, "x", 0.0f);
         desc.anchorY = ECSIBindings_GetOptionalNumberField(state, anchor, "y", 0.0f);
-        desc.anchorWidth = ECSIBindings_GetOptionalNumberField(state, anchor, "width", 0.0f);
         desc.anchorHeight = ECSIBindings_GetOptionalNumberField(state, anchor, "height", 0.0f);
     }
 

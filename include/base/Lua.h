@@ -131,7 +131,6 @@ const char *ECSILua_ToBytes(lua_State *state, int index, usz *retLength, bool *r
 const char *ECSILua_CheckBytes(lua_State *state, int argument, usz *retLength, bool *retText);
 
 /// @brief The checks of luaL_check..., luaL_opt... and luaL_argcheck, which note the misuse before they raise an error.
-const char *ECSILua_CheckLString(lua_State *state, int argument, usz *retLength);
 const char *ECSILua_CheckString(lua_State *state, int argument);
 const char *ECSILua_OptString(lua_State *state, int argument, const char *fallback);
 i64 ECSILua_CheckInteger(lua_State *state, int argument);

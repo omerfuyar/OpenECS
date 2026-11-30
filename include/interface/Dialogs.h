@@ -40,12 +40,6 @@ typedef i32 (*ECSIDialogWaitFunction)(void);
 /// @brief Lets a running test go on while a message dialog waits. A test calls it as it starts.
 void ECSIDialogs_SetTest(ECSIDialogStepFunction Step, ECSIDialogWaitFunction Wait);
 
-/// @brief Asks the user with a message dialog that the core draws over an OS window, and waits for a button (DESIGN 7.7). No plugin code runs while it waits, as with a system dialog.
-/// @param buttons Texts of the buttons, from left to right; Return presses the chosen one, at first the first, and Escape the last.
-/// @param count Number of buttons, at least 1.
-/// @return The index of the pressed button, or -1 if no dialog can be shown, such as when one is shown already.
-i32 ECSIDialogs_Ask(const char *title, const char *message, const char *const *buttons, usz count);
-
 /// @brief Gives the message dialog that waits for an answer, or nullptr; for tests.
 const ECSIDialogView *ECSIDialogs_Get(void);
 
