@@ -287,9 +287,8 @@ typedef struct ECSPanelPlace
 typedef struct ECSPopupDesc
 {
     ECSPopupType type;
-    f32 anchorX; // the rectangle of the panel the popup opens next to, in the panel's surface pixels
+    f32 anchorX; // the left edge, the top and the height of what the popup opens next to, in the panel's surface pixels
     f32 anchorY;
-    f32 anchorWidth;
     f32 anchorHeight;
     f32 width; // the popup's size, in layout units
     f32 height;
@@ -321,8 +320,6 @@ typedef struct ECSPanelTypeDesc
     u32 stateVersion;            // version of the saved state
     ECSSurfaceType surface;      // ECSSurfaceType_Pixels, or ECSSurfaceType_Gpu to draw with SDL's GPU API
     bool continuous;             // true: Draw runs every frame while the panel is shown, for animation; false: only when it is shown, resized or asks with ECSPanel_Redraw
-    f32 minWidth;                // in layout units, 0 for none
-    f32 minHeight;               // in layout units, 0 for none
     const char *const *redrawOn; // names of events, such as "files.changed": each one emitted draws every panel of the type again; nullptr for none
     usz redrawOnCount;           // number of names in redrawOn
 

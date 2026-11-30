@@ -284,7 +284,7 @@ function Surface:setRow(y, bytes, x) end
 
 ---@class ecs.PopupDesc
 ---@field type? "menu"|"tooltip" A menu takes the key presses while it is open, and Escape closes it; a tooltip takes no key presses and no pointer events, which go to what is under it. "menu" if missing.
----@field anchor? { x: number, y: number, width: number, height: number } The rectangle of the panel it opens next to, in the panel's surface pixels.
+---@field anchor? { x: number, y: number, height: number } The left edge, the top and the height of what it opens next to, in the panel's surface pixels.
 ---@field width number In layout units.
 ---@field height number In layout units.
 ---@field draw fun(surface: ecs.Surface) Draws the popup; what it leaves out is transparent.
@@ -340,8 +340,6 @@ function Popup:setItems(items) end
 ---@field surface? "pixels"|"gpu" "pixels" if missing; "gpu" gives draw a GPU texture, which the gpu standard plugin draws into.
 ---@field stateVersion? integer The version of the saved state.
 ---@field continuous? boolean true: draw runs every frame while the panel is shown, for animation. false, or missing: draw runs only when the panel is shown, resized or asks with panel:redraw().
----@field minWidth? number In layout units.
----@field minHeight? number In layout units.
 ---@field redrawOn? string[] Names of events, such as "files.changed": each one emitted draws every panel of the type again. An event may be declared later or never.
 ---@field create? fun(panel: ecs.Panel, saved: any, version: integer): any Gives the panel's state.
 ---@field destroy? fun(state: any)
