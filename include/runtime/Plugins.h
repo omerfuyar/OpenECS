@@ -163,9 +163,6 @@ typedef SHUResult (*ECSIPluginsVisitFunction)(ECSPlugin plugin, void *data);
 /// @return SHUResult_Ok, or the first error that the function gave; every plugin is visited still.
 SHUResult ECSIPlugins_ForEach(ECSIPluginsVisitFunction Visit, void *data);
 
-/// @brief Tells whether a plugin's code runs: it loaded, did not fail and is not disabled.
-bool ECSIPlugin_IsEnabled(ECSPlugin plugin);
-
 /// @brief Marks a plugin that is about to be disabled: it takes no new background work until it is loaded again.
 void ECSIPlugin_StopWork(ECSPlugin plugin);
 
@@ -187,9 +184,6 @@ void ECSIPlugins_SetCopyLibraries(bool copy);
 
 /// @brief Marks a plugin that a reload failed to start, so ECSIPlugins_FindChanged watches its files while it is disabled; or unmarks it.
 void ECSIPlugins_SetWaiting(const char *name, bool waits);
-
-/// @brief Tells whether a reload failed to start a plugin, which waits for a change of its files.
-bool ECSIPlugins_Waits(const char *name);
 
 /// @brief Checks the files of each plugin that runs or waits, and gives those that changed since its code last started and stayed the same since the last check.
 /// @return stb_ds array of the plugins' names, or nullptr for none. Free each name with SDL_free, and the array with arrfree.
@@ -245,9 +239,6 @@ u64 ECSIPlugin_GetMisuseCount(void);
 /// @brief Gets what the last misuse on this thread said, without a stack trace, for the error that Lua raises for it.
 /// @return The message, valid until the next misuse on this thread.
 const char *ECSIPlugin_GetLastMisuse(void);
-
-/// @brief Tells whether the callback that runs on this thread misused a function, so its error is not reported twice.
-bool ECSIPlugin_IsMisusing(void);
 
 /// @brief Lists the names of the disabled plugins, for the session.
 SHUWUR SHUResult ECSIPlugins_GetDisabled(ECSValue *retList);
