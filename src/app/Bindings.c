@@ -1885,9 +1885,10 @@ static f32 ECSIBindings_GetOptionalNumberField(lua_State *state, int index, cons
     return number;
 }
 
-static int ECSIBindings_PanelOpenPopup(lua_State *state)
+/// @brief Opens a Lua popup from the description at index 2, of a panel, or from another popup when parent is not nullptr, and gives its handle, or nil
+/// and why when the panel is not shown or the parent has closed.
+static int ECSIBindings_OpenPopup(lua_State *state, ECSPanel panel, ECSPopup parent)
 {
-    ECSPanel panel = ECSIBindings_CheckPanel(1);
     ECSILua_ArgCheck(state, panel->type != nullptr, 1, "the panel has no type");
     ECSILua_CheckType(state, 2, LUA_TTABLE);
 
@@ -1928,7 +1929,7 @@ static int ECSIBindings_PanelOpenPopup(lua_State *state)
     luaPopup->description = luaL_ref(state, LUA_REGISTRYINDEX);
     luaPopup->plugin = panel->type->plugin;
     desc.data = luaPopup;
-    SHUResult result = ECSPopup_Open(panel, &luaPopup->popup, &desc);
+    SHUResult result = parent != nullptr ? ECSPopup_OpenFrom(parent, &luaPopup->popup, &desc) : ECSPopup_Open(panel, &luaPopup->popup, &desc);
 
     if (result)
     {
@@ -1948,6 +1949,18 @@ static int ECSIBindings_PanelOpenPopup(lua_State *state)
 
     ECSIServices_PushHandle(OPENECS_LUA_POPUP, luaPopup->popup);
     return 1;
+}
+
+static int ECSIBindings_PanelOpenPopup(lua_State *state)
+{
+    return ECSIBindings_OpenPopup(state, ECSIBindings_CheckPanel(1), nullptr);
+}
+
+/// @brief popup:openPopup(desc): a popup beside a rectangle of this one, such as a submenu.
+static int ECSIBindings_PopupOpenPopup(lua_State *state)
+{
+    ECSPopup parent = ECSIBindings_CheckPopup(1);
+    return ECSIBindings_OpenPopup(state, parent->panel, parent);
 }
 
 static int ECSIBindings_PopupClose(lua_State *state)
@@ -2019,6 +2032,7 @@ static const luaL_Reg OPENECS_BINDINGS_POPUP[] = {
     {"redraw", ECSIBindings_PopupRedraw},
     {"setSize", ECSIBindings_PopupSetSize},
     {"setItems", ECSIBindings_PopupSetItems},
+    {"openPopup", ECSIBindings_PopupOpenPopup},
     {nullptr, nullptr},
 };
 

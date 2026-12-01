@@ -2106,12 +2106,23 @@ static void ECSIWindow_ReleasePopup(ECSPopup popup)
     popup->view = nullptr;
 }
 
-/// @brief Finds where a popup shows in its panel's OS window: below its anchor, or above it if there is no room below.
+/// @brief Finds where a popup shows in its panel's OS window: below its anchor, or above it if there is no room below. One opened from another popup
+/// shows beside that popup, with its top at the anchor's: right of it, or left of it if there is no room on the right.
 static SDL_FRect ECSIWindow_PlacePopup(ECSPopup popup, const ECSIOSWindow *osWindow)
 {
     ECSPanel panel = popup->panel;
     const ECSPopupDesc *desc = &popup->desc;
     f32 scale = ECSIPanels_GetScale();
+    const ECSIPopupView *parent = popup->parent != nullptr ? popup->parent->view : nullptr;
+
+    if (parent != nullptr)
+    {
+        SDL_FRect beside = {parent->rect.x + parent->rect.w, parent->rect.y + desc->anchorY, desc->width * scale, desc->height * scale};
+        f32 left = parent->rect.x - beside.w;
+        beside.x = beside.x + beside.w > osWindow->width && left >= 0.0f ? left : beside.x;
+        return beside;
+    }
+
     SDL_FRect rect = {panel->x + desc->anchorX, panel->y + desc->anchorY + desc->anchorHeight, desc->width * scale, desc->height * scale};
     f32 above = panel->y + desc->anchorY - rect.h;
 

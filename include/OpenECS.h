@@ -1237,7 +1237,16 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPanel_StartDrag(ECSPanel panel, const char *t
 /// @lua panel:openPopup
 OPENECS_EXPORT SHUWUR SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc);
 
-/// @brief Closes a popup and sets the handle to nullptr. Its Closed function runs after the current callback returns. Main thread only.
+/// @brief Opens a popup from another popup, such as a submenu from its menu: beside the other popup, to its right, or to its left if there is no
+/// room on the right, with its top at the anchor's. It belongs to the other popup's panel, and closes with the other popup, before it. Main thread only.
+/// @param parent The popup it opens from.
+/// @param retPopup The new popup.
+/// @param desc Description of the popup; its anchor's top is in the parent's surface pixels, and its left edge and height are not used. The core copies it.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the description has no Draw function or no size, SHUResult_ErrNotFound if the parent has closed or its panel is not shown, or SHUResult_ErrAllocation.
+/// @lua popup:openPopup
+OPENECS_EXPORT SHUWUR SHUResult ECSPopup_OpenFrom(ECSPopup parent, ECSPopup *retPopup, const ECSPopupDesc *desc);
+
+/// @brief Closes a popup and sets the handle to nullptr, and the popups opened from it before it. Its Closed function runs after the current callback returns. Main thread only.
 /// @param popup The popup, or a handle to nullptr. A popup that has already closed is ignored.
 /// @lua popup:close
 OPENECS_EXPORT void ECSPopup_Close(ECSPopup *popup);

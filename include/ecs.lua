@@ -303,8 +303,16 @@ function Surface:setRow(y, bytes, x) end
 ---@class ecs.Popup
 local Popup = {}
 
----Closes the popup. Its closed function runs after the current callback returns.
+---Closes the popup, and the popups opened from it before it. Its closed function runs after the current callback returns.
 function Popup:close() end
+
+---Opens a popup from this one, such as a submenu from its menu: beside this popup, to its right, or to its left if there is no room on the right,
+---with its top at the anchor's. It belongs to this popup's panel, and closes with this popup, before it.
+---@param desc ecs.PopupDesc The popup's type, size and functions; its anchor's y is in this popup's surface pixels, and its x and height are not used.
+---A desc without draw or a size above 0 is a misuse (ecs.check).
+---@return ecs.Popup? popup The popup; nil if this popup has closed or its panel is not shown.
+---@return string? message Why the popup is not opened.
+function Popup:openPopup(desc) end
 
 ---Asks for the popup to be drawn again.
 function Popup:redraw() end
