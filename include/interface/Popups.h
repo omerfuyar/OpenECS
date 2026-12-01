@@ -19,6 +19,8 @@ struct ECSIPopup
     bool released;       // its Closed function has run, so ECSIPopups_DestroyClosed frees it
     void *view;          // how the window shows it, or nullptr
     ECSPopupItem *items; // stb_ds array of the entries a menu says it shows, with texts it owns, for tests
+    bool textInput;      // a menu that accepts typed text while it is the newest
+    SDL_FRect textArea;  // its text cursor's rectangle, in its surface pixels
 };
 
 /// @brief Function that frees what the window shows a popup with, before the popup is freed.
@@ -64,5 +66,11 @@ bool ECSIPopup_Draw(ECSPopup popup);
 /// @param popup The popup.
 /// @param event The event, with positions in the popup's surface pixels. The queue keeps a copy.
 void ECSIPopup_PostEvent(ECSPopup popup, const ECSPanelEvent *event);
+
+/// @brief Queues typed text for a popup, as a Text event; the queue keeps a copy of the text.
+/// @param popup The popup.
+/// @param text The text, in UTF-8.
+/// @param modifiers The modifiers held, as ECSModifier bits.
+void ECSIPopup_PostText(ECSPopup popup, const char *text, u32 modifiers);
 
 #pragma endregion Declarations

@@ -262,6 +262,50 @@ void ECSIPopup_PostEvent(ECSPopup popup, const ECSPanelEvent *event)
     ECSIEvents_Post(ECSIPopup_DeliverEvent, nullptr, popup, nullptr, event);
 }
 
+/// @brief Typed text for a popup, which the queue holds until it is delivered.
+typedef struct ECSIPopupText
+{
+    ECSPopup popup;
+    char text[];
+} ECSIPopupText;
+
+/// @brief Delivers typed text to its popup, and frees it.
+static void ECSIPopup_DeliverText(void *target, const ECSPanelEvent *event)
+{
+    ECSIPopupText *typed = target;
+    ECSIPopup_DeliverEvent(typed->popup, event);
+    SDL_free(typed);
+}
+
+void ECSIPopup_PostText(ECSPopup popup, const char *text, u32 modifiers)
+{
+    SDL_assert(popup != nullptr);
+    SDL_assert(text != nullptr);
+
+    usz size = SDL_strlen(text) + 1;
+    ECSIPopupText *typed = SDL_malloc(sizeof(ECSIPopupText) + size);
+
+    if (typed == nullptr)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Typed text is lost: out of memory.");
+        return;
+    }
+
+    typed->popup = popup;
+    SDL_memcpy(typed->text, text, size);
+
+    ECSPanelEvent event = {.type = ECSPanelEventType_Text, .modifiers = modifiers, .text = {.text = typed->text}};
+    ECSIEvents_Post(ECSIPopup_DeliverText, SDL_free, typed, nullptr, &event);
+}
+
+void ECSPopup_SetTextInput(ECSPopup popup, bool accept, f32 x, f32 y, f32 width, f32 height)
+{
+    ECSILog_Check(popup != nullptr);
+
+    popup->textInput = accept && popup->desc.type == ECSPopupType_Menu;
+    popup->textArea = (SDL_FRect){x, y, width, height};
+}
+
 /// @brief Opens a popup of a panel, from another popup or from the panel itself.
 static SHUResult ECSIPopup_Open(ECSPanel panel, ECSPopup parent, ECSPopup *retPopup, const ECSPopupDesc *desc)
 {

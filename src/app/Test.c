@@ -604,7 +604,8 @@ static int ECSITest_Call(lua_State *state)
     const char *name = luaL_checkstring(state, 1);
     int count = lua_gettop(state) - 1;
 
-    if (count == 0)
+    // a function that a key can run runs as a key would; any other, such as one that gives a value, runs as a Lua plugin calls it
+    if (count == 0 && ECSIServices_IsBindable(name))
     {
         if (ECSIServices_CallBound(name, ECSILayout_GetFocus()))
         {
@@ -1076,7 +1077,8 @@ static int ECSITest_Window(lua_State *state)
     return 2;
 }
 
-/// @brief test.titleBar(): what the chosen OS window's title bar shows, in order: each part's kind, label and rectangle, and whether it is on and enabled.
+/// @brief test.titleBar(): what the chosen OS window's title bar shows, in order: each part's kind, label and rectangle, whether it is on and
+/// enabled, and a button's side and look, with a field's keys.
 static int ECSITest_TitleBar(lua_State *state)
 {
     static const char *const kinds[] = {"name", "menu", "button", "workspace", "window"};
@@ -1097,6 +1099,22 @@ static int ECSITest_TitleBar(lua_State *state)
         lua_setfield(state, -2, "enabled");
         ECSITest_PushRect(state, items[i].rect);
         lua_setfield(state, -2, "rect");
+
+        // a button at the right, or drawn as a field with its keys, says so as its setting does
+        if (items[i].right)
+        {
+            lua_pushstring(state, "right");
+            lua_setfield(state, -2, "side");
+        }
+
+        if (items[i].field)
+        {
+            lua_pushstring(state, "field");
+            lua_setfield(state, -2, "look");
+            lua_pushstring(state, items[i].keys);
+            lua_setfield(state, -2, "keys");
+        }
+
         lua_rawseti(state, -2, (int)i + 1);
     }
 

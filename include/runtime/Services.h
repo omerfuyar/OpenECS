@@ -95,6 +95,11 @@ SHUWUR SHUResult ECSIServices_RegisterCore(const char *name, ECSFunction functio
 /// @return SHUResult_Ok, SHUResult_ErrBadData if the signature is invalid, or SHUResult_ErrAllocation; nothing is pushed when it fails.
 SHUWUR SHUResult ECSIServices_PushCoreMethod(const char *name, ECSFunction function, const char *signature);
 
+/// @brief Whether a function can be bound to keys: it is registered, and its signature is void() or void(handle<ecs.panel>).
+/// @param name Name of the function.
+/// @return True if a key can run it.
+bool ECSIServices_IsBindable(const char *name);
+
 /// @brief Calls a function that a key is bound to. It takes no arguments, or the focused panel.
 /// @param name Name of the function.
 /// @param focus The focused panel, or nullptr.

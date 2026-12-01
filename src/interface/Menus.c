@@ -64,6 +64,8 @@ typedef struct ECSIMenuSource
     const char *function; // the function it runs, registered by a plugin of the tool
     const char *label;    // its own label, or nullptr for the function's
     bool on;              // its setting is true
+    bool right;           // a button with side = "right"
+    bool field;           // a button with look = "field"
 } ECSIMenuSource;
 
 /// @brief A function that a plugin adds to the title bar's menu Tools.
@@ -81,6 +83,7 @@ static struct
     ECSIMenuLevel *levels;      // stb_ds array of the open menus, the panel menu first; while any is open, it gets the pointer and the keys
 
     ECSITitleItem *titleItems;  // stb_ds array of the title bar's menus and buttons, made again before each frame
+    char **titleKeys;           // stb_ds array of the texts of the fields' keys, freed when the items are made again
     usz *titleSources;          // stb_ds array of where each item is in its setting: a menu in ecs.titleMenus, a button in ecs.titleButtons; or the menu Tools or the workspaces' menu
     i64 titleMenu;              // the item whose menu is open, or -1
     ECSIDrawnTitleItem tooltip; // the part of the title bar whose tooltip was made last
@@ -349,6 +352,10 @@ static bool ECSIMenus_ReadSource(const ECSValue *entry, ECSIMenuSource *retSourc
     retSource->function = retSource->function != nullptr ? retSource->function : ECSValue_GetString(ECSValue_GetListItem(entry, 0), nullptr);
     retSource->label = ECSValue_GetString(ECSValue_GetTableField(entry, "label"), nullptr);
     retSource->on = setting != nullptr && ECSValue_GetBool(ECSSetting_Get(setting), false);
+    const char *side = ECSValue_GetString(ECSValue_GetTableField(entry, "side"), nullptr);
+    const char *look = ECSValue_GetString(ECSValue_GetTableField(entry, "look"), nullptr);
+    retSource->right = side != nullptr && SDL_strcmp(side, "right") == 0;
+    retSource->field = look != nullptr && SDL_strcmp(look, "field") == 0;
     return retSource->function != nullptr && ECSIServices_GetDescription(retSource->function) != nullptr;
 }
 
@@ -764,7 +771,7 @@ SHUResult ECSIMenus_Initialize(void)
 {
     const ECSSettingDesc settings[] = {
         {.name = OPENECS_TITLE_MENUS, .type = ECSSettingType_List, .description = "The menus of the title bar, such as { label = \"File\", \"ecs.session.open\" }: each entry is a function's name, or { \"name\", label = \"Label\", setting = \"bool setting that marks it on\" }"},
-        {.name = OPENECS_TITLE_BUTTONS, .type = ECSSettingType_List, .description = "The tool's buttons in the title bar, after the menus: each is a function's name, or { \"name\", label = \"Label\", setting = \"bool setting that shows it on\" }"},
+        {.name = OPENECS_TITLE_BUTTONS, .type = ECSSettingType_List, .description = "The tool's buttons in the title bar, after the menus: each is a function's name, or { \"name\", label = \"Label\", setting = \"bool setting that shows it on\", side = \"right\", look = \"field\" }"},
     };
 
     for (usz i = 0; i < SDL_arraysize(settings); i++)
@@ -787,6 +794,13 @@ void ECSIMenus_Terminate(void)
     arrfree(MENUS.titleSources);
     SDL_free(MENUS.workspaceLabel);
 
+    for (usz i = 0; i < arrlenu(MENUS.titleKeys); i++)
+    {
+        SDL_free(MENUS.titleKeys[i]);
+    }
+
+    arrfree(MENUS.titleKeys);
+
     for (usz i = 0; i < arrlenu(MENUS.toolEntries); i++)
     {
         SDL_free(MENUS.toolEntries[i].function);
@@ -802,9 +816,40 @@ void ECSIMenus_Terminate(void)
 static void ECSIMenus_PutTitleItem(const char *label, ECSITitleKind kind, usz source)
 {
     // arrput grows the list before it reads the item, so the item's place is read first
-    ECSITitleItem item = {label, kind, MENUS.titleMenu == (i64)arrlenu(MENUS.titleItems), true};
+    ECSITitleItem item = {.label = label, .kind = kind, .on = MENUS.titleMenu == (i64)arrlenu(MENUS.titleItems), .enabled = true};
     arrput(MENUS.titleItems, item);
     arrput(MENUS.titleSources, source);
+}
+
+/// @brief Adds the tool's buttons of the title bar, from the setting ecs.titleButtons.
+static void ECSIMenus_PutTitleButtons(const ECSValue *buttons, ECSPanel focus)
+{
+    // a button stays where it is while its function cannot be used, dimmed
+    for (usz i = 0; i < ECSValue_GetListCount(buttons); i++)
+    {
+        ECSIMenuSource source = {0};
+
+        if (ECSIMenus_ReadSource(ECSValue_GetListItem(buttons, i), &source))
+        {
+            const char *label = source.label != nullptr ? source.label : ECSIMenus_LabelOf(source.function, focus);
+            // a field shows the keys that run its function, as its tooltip names them: after the prefix, or bound for the focused panel's type
+            char *keys = nullptr;
+
+            if (source.field)
+            {
+                keys = ECSIKeys_PrefixTextOf(source.function);
+                keys = keys == nullptr && focus != nullptr ? ECSIKeys_BoundTextOf(focus->typeName, source.function) : keys;
+            }
+
+            if (keys != nullptr)
+            {
+                arrput(MENUS.titleKeys, keys);
+            }
+
+            arrput(MENUS.titleItems, ((ECSITitleItem){label, ECSITitleKind_Button, source.on, ECSIMenus_Offers(source.function, focus), source.right, source.field, keys}));
+            arrput(MENUS.titleSources, i);
+        }
+    }
 }
 
 void ECSIMenus_UpdateTitleBar(void)
@@ -812,6 +857,13 @@ void ECSIMenus_UpdateTitleBar(void)
     arrsetlen(MENUS.titleItems, 0);
     arrsetlen(MENUS.titleSources, 0);
     ECSPanel focus = ECSILayout_GetFocus();
+
+    for (usz i = 0; i < arrlenu(MENUS.titleKeys); i++)
+    {
+        SDL_free(MENUS.titleKeys[i]);
+    }
+
+    arrsetlen(MENUS.titleKeys, 0);
     const ECSValue *menus = ECSSetting_Get(OPENECS_TITLE_MENUS);
     const ECSValue *buttons = ECSSetting_Get(OPENECS_TITLE_BUTTONS);
 
@@ -844,18 +896,7 @@ void ECSIMenus_UpdateTitleBar(void)
 
     ECSIMenus_FreeEntries(&tools);
 
-    // a button stays where it is while its function cannot be used, dimmed
-    for (usz i = 0; i < ECSValue_GetListCount(buttons); i++)
-    {
-        ECSIMenuSource source = {0};
-
-        if (ECSIMenus_ReadSource(ECSValue_GetListItem(buttons, i), &source))
-        {
-            const char *label = source.label != nullptr ? source.label : ECSIMenus_LabelOf(source.function, focus);
-            arrput(MENUS.titleItems, ((ECSITitleItem){label, ECSITitleKind_Button, source.on, ECSIMenus_Offers(source.function, focus)}));
-            arrput(MENUS.titleSources, i);
-        }
-    }
+    ECSIMenus_PutTitleButtons(buttons, focus);
 
     // the workspaces' menu shows the current one's name, when there are two or more
     if (ECSWorkspace_GetCount() >= 2)
@@ -943,6 +984,34 @@ SHUResult ECSApp_AddMenuEntry(ECSPlugin plugin, const char *function)
 
     arrput(MENUS.toolEntries, entry);
     return SHUResult_Ok;
+}
+
+bool ECSPanel_FindTitleButton(ECSPanel panel, const char *function, f32 *retX, f32 *retY, f32 *retWidth, f32 *retHeight)
+{
+    ECSILog_Check(panel != nullptr && function != nullptr && retX != nullptr && retY != nullptr && retWidth != nullptr && retHeight != nullptr, false);
+
+    ECSPanelPlace place = {0};
+    ECSPanel_GetPlace(panel, &place);
+    usz count = 0;
+    const ECSIDrawnTitleItem *drawn = ECSIWindow_GetDrawnTitle(panel, &count);
+
+    // the panel's OS window drew the title bar in its last frame, which a hidden panel has none of
+    for (usz i = 0; place.windowWidth > 0.0f && i < count; i++)
+    {
+        ECSIMenuSource source = {0};
+
+        if (drawn[i].kind == ECSITitleKind_Button && drawn[i].index < arrlenu(MENUS.titleSources) &&
+            ECSIMenus_ReadSource(ECSValue_GetListItem(ECSSetting_Get(OPENECS_TITLE_BUTTONS), MENUS.titleSources[drawn[i].index]), &source) && SDL_strcmp(source.function, function) == 0)
+        {
+            *retX = drawn[i].rect.x - place.x;
+            *retY = drawn[i].rect.y - place.y;
+            *retWidth = drawn[i].rect.w;
+            *retHeight = drawn[i].rect.h;
+            return true;
+        }
+    }
+
+    return false;
 }
 
 bool ECSIMenus_Offers(const char *function, ECSPanel panel)

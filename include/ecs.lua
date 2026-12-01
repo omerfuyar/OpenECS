@@ -223,6 +223,12 @@ function Panel:redraw() end
 ---@param height? number The text cursor's height, in surface pixels; 0 if missing.
 function Panel:setTextInput(accept, x, y, width, height) end
 
+---Finds where the title bar of the panel's OS window shows the button of ecs.titleButtons that runs a function, as its last frame drew it,
+---from the panel's corner, in its surface pixels, so a popup can open below the button.
+---@param functionName string The function, such as "onlr.palette".
+---@return { x: number, y: number, width: number, height: number }? rect The button's rectangle, negative when it is above or to the left of the panel; nil while the panel is not shown, or the title bar does not show the button: it has no title bar, is too narrow, or has no such button.
+function Panel:findTitleButton(functionName) end
+
 ---Sets the types of data that the panel accepts when data is dropped on it, such as "color" or "file-list".
 ---Data from other applications is "file-list", a list of paths, or "text". A new call replaces the list.
 ---@param types string[] The data types the panel accepts; an empty list accepts none.
@@ -296,7 +302,7 @@ function Surface:setRow(y, bytes, x) end
 ---@field width number In layout units.
 ---@field height number In layout units.
 ---@field draw fun(surface: ecs.Surface) Draws the popup; what it leaves out is transparent.
----@field event? fun(event: ecs.PanelEvent) Gets pointer, wheel and key events, with positions in the popup's surface pixels; a tooltip gets none.
+---@field event? fun(event: ecs.PanelEvent) Gets pointer, wheel and key events, with positions in the popup's surface pixels, and text events while it accepts text (Popup:setTextInput); a tooltip gets none.
 ---@field closed? fun() Says the popup has closed; it is invalid afterwards.
 
 ---A popup of a panel: a handle of type ecs.popup.
@@ -321,6 +327,16 @@ function Popup:redraw() end
 ---@param width number The new width, in layout units.
 ---@param height number The new height, in layout units.
 function Popup:setSize(width, height) end
+
+---Says whether a menu popup accepts typed text, and where its text cursor is, as Panel:setTextInput does for a panel. While it is the newest
+---menu and accepts text, it gets text events, the keys that type text type it, and the system's input method shows its window beside the
+---cursor. A tooltip accepts none.
+---@param accept boolean true: it accepts typed text; false: it does not.
+---@param x? number The text cursor's rectangle, in the popup's surface pixels; 0 if missing.
+---@param y? number The rectangle's top; 0 if missing.
+---@param width? number The rectangle's width; 0 if missing.
+---@param height? number The rectangle's height; 0 if missing.
+function Popup:setTextInput(accept, x, y, width, height) end
 
 ---@class ecs.PopupItem
 ---@field label string

@@ -33,7 +33,7 @@ A tool starts as its preset arranges it. With the setting `ecs.keepSession` on, 
 - Scroll the wheel over a tab row to show the next or the previous tab.
 - Right-click a tab, a grip or the rest of a tab row for the panel's menu. It is the same menu from each: close the panel or all the panels of its place, maximize, pop out, show another tab, move to another workspace or a new one, and what the panel adds.
 - Middle-click a tab, or click its close button, to close its panel.
-- The window's title bar holds the menus File, Window and Tools, and the tool's own buttons; at its right, the current workspace's name opens a list of the workspaces. Rest the pointer on a button to see the keys that do the same.
+- The window's title bar holds the menus File, Window and Tools, and the tool's own buttons; at its right, the current workspace's name opens a list of the workspaces. Rest the pointer on a button to see the keys that do the same. A tool may put a box that looks like a search field at the right, with its keys inside: a click on it opens its search below it, where you type.
 - A **workspace** is an arrangement of panels for one job, such as drawing or organizing. Switching between them is instant.
 - Before a panel with unsaved work closes, OpenECS asks whether to save it, discard it or cancel.
 

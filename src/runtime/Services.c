@@ -4829,6 +4829,14 @@ SHUResult ECSIServices_PushCoreMethod(const char *name, ECSFunction function, co
     return ECSIFfi_PushWrapper(ECSILua_GetState(), made);
 }
 
+bool ECSIServices_IsBindable(const char *name)
+{
+    SDL_assert(name != nullptr);
+
+    const ECSIFunction *function = ECSIServices_FindFunction(name);
+    return function != nullptr && (SDL_strcmp(function->signature.text, "void()") == 0 || SDL_strcmp(function->signature.text, "void(handle<ecs.panel>)") == 0);
+}
+
 SHUResult ECSIServices_CallBound(const char *name, ECSPanel focus)
 {
     SDL_assert(name != nullptr);
