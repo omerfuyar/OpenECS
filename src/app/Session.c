@@ -10,6 +10,7 @@
 #include "interface/Layout.h"
 #include "interface/Panels.h"
 #include "runtime/Services.h"
+#include "runtime/Settings.h"
 
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
@@ -994,6 +995,14 @@ SHUResult ECSISession_Build(ECSValue *retSession)
     if (!result)
     {
         ECSValue_SetInteger(field, OPENECS_SESSION_FORMAT);
+    }
+
+    // a value of the wrong type for a setting, which the settings ignore, is not kept
+    ECSValue *settings = (ECSValue *)ECSValue_GetTableField(retSession, "settings");
+
+    if (!result && settings != nullptr)
+    {
+        result = ECSISettings_DropInvalid(settings);
     }
 
     // the plugins folder is written resolved, because the session lives in another folder

@@ -37,6 +37,7 @@ typedef struct ECSISetting
     char **choices;        // stb_ds array; choice settings only
     const ECSValue *value; // the value in effect: the default, or a value of a layer
     ECSISettingsLayer layer;
+    u32 reported; // bits, by layer, of the layers whose value of the wrong type was reported, so each is said once
     ECSSettingChangedFunction Changed;
     void *data;
 } ECSISetting;
@@ -171,7 +172,12 @@ static void ECSISetting_Resolve(ECSISetting *setting)
             return;
         }
 
-        ECSISetting_ReportType(setting, SETTINGS.paths[layer]);
+        // said once, as every value in effect is found again whenever a setting is set
+        if ((setting->reported & (1U << layer)) == 0)
+        {
+            setting->reported |= 1U << layer;
+            ECSISetting_ReportType(setting, SETTINGS.paths[layer]);
+        }
     }
 
     setting->value = setting->defaultValue;
@@ -566,6 +572,7 @@ SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const char *pre
     ECSValue_Destroy(&SETTINGS.layers[ECSISettingsLayer_Preset]);
     SDL_free(SETTINGS.paths[ECSISettingsLayer_Preset]);
     SETTINGS.paths[ECSISettingsLayer_Preset] = SDL_strdup(presetPath);
+
     SHU_ReturnResult(ECSValue_Create(&SETTINGS.layers[ECSISettingsLayer_Preset]));
     SHU_ReturnResult(ECSValue_Copy(SETTINGS.layers[ECSISettingsLayer_Preset], presetSettings));
     return SETTINGS.paths[ECSISettingsLayer_Preset] == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
@@ -998,6 +1005,24 @@ static SHUResult ECSISettings_RemoveField(ECSValue *table, const char *name)
     SHUResult result = copier.result ? copier.result : ECSValue_Copy(table, kept);
     ECSValue_Destroy(&kept);
     return result;
+}
+
+SHUResult ECSISettings_DropInvalid(ECSValue *settings)
+{
+    SDL_assert(settings != nullptr);
+
+    for (usz i = 0; i < shlenu(SETTINGS.settings); i++)
+    {
+        const ECSISetting *setting = SETTINGS.settings[i].value;
+        const ECSValue *value = ECSValue_GetTableField(settings, setting->name);
+
+        if (value != nullptr && !ECSISetting_Check(setting, value))
+        {
+            SHU_ReturnResult(ECSISettings_RemoveField(settings, setting->name));
+        }
+    }
+
+    return SHUResult_Ok;
 }
 
 /// @brief Writes the user's settings file after a change. Without a configuration folder, the change lasts until the program exits; so it does when
