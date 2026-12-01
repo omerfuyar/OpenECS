@@ -41,6 +41,12 @@ static struct
     usz window;                 // the OS window that input events go to, as ECSIWindow_Get counts them; 0 before test.window chooses one, which is the main window
     f32 pointerX;               // the pointer's last position
     f32 pointerY;
+    f64 clock;      // the test's own seconds, which only test.wait moves on, so its clicks count alike on every computer
+    f64 pressClock; // the clock at the last press
+    f32 pressX;     // where the last press was
+    f32 pressY;
+    u8 pressButton;                 // the last press's button, 0 before the first
+    u8 pressClicks;                 // how many presses in a row the last one made, as the system counts them
     SDL_MouseButtonFlags buttons;   // the buttons held
     SDL_MouseButtonFlags delivered; // the buttons held in the events delivered so far
     SDL_WindowID grabID;            // the window that got the press while buttons are held, as the system keeps the pointer there; 0 for the event's own
@@ -312,10 +318,27 @@ static void ECSITest_SendButton(f32 x, f32 y, u8 button, bool down)
         TEST.buttons &= ~SDL_BUTTON_MASK(button);
     }
 
+    // a press counts as the next of a row of clicks as SDL counts them, with its double click time and radius, but on the test's clock, so a
+    // slow computer makes no double click a single one
+    if (down)
+    {
+        const char *time = SDL_GetHint(SDL_HINT_MOUSE_DOUBLE_CLICK_TIME);
+        const char *radius = SDL_GetHint(SDL_HINT_MOUSE_DOUBLE_CLICK_RADIUS);
+        f64 seconds = (time != nullptr ? SDL_atoi(time) : 500) / 1000.0;
+        f32 reach = (f32)(radius != nullptr ? SDL_atoi(radius) : 32);
+        bool next = TEST.pressButton == button && TEST.clock - TEST.pressClock < seconds && SDL_fabsf(x - TEST.pressX) <= reach &&
+                    SDL_fabsf(y - TEST.pressY) <= reach;
+        TEST.pressClicks = next && TEST.pressClicks < 255 ? (u8)(TEST.pressClicks + 1) : 1;
+        TEST.pressClock = TEST.clock;
+        TEST.pressX = x;
+        TEST.pressY = y;
+        TEST.pressButton = button;
+    }
+
     SDL_Event event = ECSITest_Event(down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP);
     event.button.button = button;
     event.button.down = down;
-    event.button.clicks = 1;
+    event.button.clicks = TEST.pressButton == button ? TEST.pressClicks : 1;
     event.button.x = x;
     event.button.y = y;
     ECSITest_Send(event);
@@ -616,6 +639,7 @@ static int ECSITest_Wait(lua_State *state)
     luaL_argcheck(state, seconds >= 0.0, 1, "seconds must not be negative");
 
     TEST.resumeTicks = SDL_GetTicksNS() + (u64)(seconds * (lua_Number)SDL_NS_PER_SECOND);
+    TEST.clock += (f64)seconds;
     return lua_yield(state, 0);
 }
 

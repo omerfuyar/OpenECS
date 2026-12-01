@@ -107,12 +107,12 @@ static u32 ECSIInput_ConvertModifiers(SDL_Keymod modifiers)
 }
 
 /// @brief Sends a pointer event to a panel, with the position made relative to the panel.
-static void ECSIInput_SendPointer(ECSPanel panel, ECSPanelEventType type, f32 x, f32 y, i32 button)
+static void ECSIInput_SendPointer(ECSPanel panel, ECSPanelEventType type, f32 x, f32 y, i32 button, i32 clicks)
 {
     ECSPanelEvent event = {
         .type = type,
         .modifiers = ECSIInput_ConvertModifiers(SDL_GetModState()),
-        .pointer = {.x = x - panel->x, .y = y - panel->y, .button = button},
+        .pointer = {.x = x - panel->x, .y = y - panel->y, .button = button, .clicks = clicks},
     };
 
     ECSIPanel_PostEvent(panel, &event);
@@ -179,12 +179,12 @@ static ECSPopup ECSIInput_PointerPopup(void)
 }
 
 /// @brief Sends a pointer event to a popup, at a position in its surface.
-static void ECSIInput_SendPopupPointer(ECSPopup popup, ECSPanelEventType type, f32 x, f32 y, i32 button)
+static void ECSIInput_SendPopupPointer(ECSPopup popup, ECSPanelEventType type, f32 x, f32 y, i32 button, i32 clicks)
 {
     ECSPanelEvent event = {
         .type = type,
         .modifiers = ECSIInput_ConvertModifiers(SDL_GetModState()),
-        .pointer = {.x = x, .y = y, .button = button},
+        .pointer = {.x = x, .y = y, .button = button, .clicks = clicks},
     };
 
     ECSIPopup_PostEvent(popup, &event);
@@ -210,7 +210,7 @@ static bool ECSIInput_PressPopups(const SDL_MouseButtonEvent *button)
     {
         INPUT.pointerPopup = popup;
         INPUT.pointerPopupID = popup->id;
-        ECSIInput_SendPopupPointer(popup, ECSPanelEventType_PointerDown, x, y, button->button);
+        ECSIInput_SendPopupPointer(popup, ECSPanelEventType_PointerDown, x, y, button->button, button->clicks);
         return true;
     }
 
@@ -243,7 +243,7 @@ static bool ECSIInput_MovePopupPointer(const SDL_MouseMotionEvent *motion)
 
     if (popup != nullptr)
     {
-        ECSIInput_SendPopupPointer(popup, ECSPanelEventType_PointerMove, x, y, 0);
+        ECSIInput_SendPopupPointer(popup, ECSPanelEventType_PointerMove, x, y, 0, 0);
     }
 
     return popup != nullptr;
@@ -261,7 +261,7 @@ static bool ECSIInput_ReleasePopupPointer(const SDL_MouseButtonEvent *button)
         f32 x = 0.0f;
         f32 y = 0.0f;
         ECSIWindow_ToPopup(pressed, button->x, button->y, &x, &y);
-        ECSIInput_SendPopupPointer(pressed, ECSPanelEventType_PointerUp, x, y, button->button);
+        ECSIInput_SendPopupPointer(pressed, ECSPanelEventType_PointerUp, x, y, button->button, button->clicks);
     }
 
     return pressed != nullptr;
@@ -356,7 +356,7 @@ static void ECSIInput_MoveDataDrag(f32 x, f32 y)
 
     if (over != nullptr && over != ECSIInput_PointerPanel())
     {
-        ECSIInput_SendPointer(over, ECSPanelEventType_PointerMove, x, y, 0);
+        ECSIInput_SendPointer(over, ECSPanelEventType_PointerMove, x, y, 0, 0);
     }
 
     over = over != nullptr && ECSIPanel_Accepts(over, INPUT.dragType) ? over : nullptr;
@@ -657,7 +657,7 @@ static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
     if (ECSIInput_PointerPanel() != nullptr)
     {
         INPUT.pointerButtons |= SDL_BUTTON_MASK(button->button);
-        ECSIInput_SendPointer(INPUT.pointerPanel, ECSPanelEventType_PointerDown, button->x, button->y, button->button);
+        ECSIInput_SendPointer(INPUT.pointerPanel, ECSPanelEventType_PointerDown, button->x, button->y, button->button, button->clicks);
         return;
     }
 
@@ -689,7 +689,7 @@ static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
         INPUT.pointerPanelID = panel->id;
         INPUT.pointerButtons = SDL_BUTTON_MASK(button->button);
 
-        ECSIInput_SendPointer(panel, ECSPanelEventType_PointerDown, x, y, button->button);
+        ECSIInput_SendPointer(panel, ECSPanelEventType_PointerDown, x, y, button->button, button->clicks);
     }
 }
 
@@ -729,7 +729,7 @@ static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
         ECSILayout_SetFocus(panel);
     }
 
-    ECSIInput_SendPointer(panel, ECSPanelEventType_PointerMove, x, y, 0);
+    ECSIInput_SendPointer(panel, ECSPanelEventType_PointerMove, x, y, 0, 0);
 }
 
 /// @brief Handles a release of a mouse button: it drops dragged data, ends what the window drags, and goes to the panel that got the press.
@@ -751,7 +751,7 @@ static void ECSIInput_ReleasePointer(const SDL_MouseButtonEvent *button)
     // the panel keeps the pointer until the last button it got is released
     if (ECSIInput_PointerPanel() != nullptr && (INPUT.pointerButtons & SDL_BUTTON_MASK(button->button)) != 0)
     {
-        ECSIInput_SendPointer(INPUT.pointerPanel, ECSPanelEventType_PointerUp, button->x, button->y, button->button);
+        ECSIInput_SendPointer(INPUT.pointerPanel, ECSPanelEventType_PointerUp, button->x, button->y, button->button, button->clicks);
         INPUT.pointerButtons &= ~SDL_BUTTON_MASK(button->button);
 
         if (INPUT.pointerButtons == 0)

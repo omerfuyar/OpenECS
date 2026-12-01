@@ -1505,6 +1505,8 @@ static void ECSIBindings_PushEvent(lua_State *state, const ECSPanelEvent *event)
     case ECSPanelEventType_PointerUp:
         lua_pushinteger(state, event->pointer.button);
         lua_setfield(state, -2, "button");
+        lua_pushinteger(state, event->pointer.clicks);
+        lua_setfield(state, -2, "clicks");
         // fall through
     case ECSPanelEventType_PointerMove:
         lua_pushnumber(state, (lua_Number)event->pointer.x);

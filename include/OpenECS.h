@@ -179,6 +179,7 @@ typedef struct ECSPanelEvent
             f32 x;      // position in surface pixels
             f32 y;      // position in surface pixels
             i32 button; // PointerDown and PointerUp: 1 left, 2 middle, 3 right
+            i32 clicks; // PointerDown and PointerUp: the press's place in a row of quick presses there, as the system counts them; 2 for a double click
         } pointer;
 
         // Wheel
