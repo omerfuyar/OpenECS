@@ -588,7 +588,12 @@ SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath
     char *icon = ECSIDesktop_FindIcon(info, presetPath);
     char *entry = nullptr;
 
-    ECSIDesktop_AddText(&entry, "[Desktop Entry]\n");
+    // the group's header is no value, so its new line is written as it is, not escaped (DESIGN 13.9)
+    for (const char *character = "[Desktop Entry]\n"; *character != '\0'; character++)
+    {
+        arrput(entry, *character);
+    }
+
     ECSIDesktop_AddLine(&entry, "Type", "Application");
     ECSIDesktop_AddLine(&entry, "Name", info->appName);
     ECSIDesktop_AddLine(&entry, "Comment", ECSValue_GetString(ECSValue_GetTableField(info->file, "hint"), nullptr));
