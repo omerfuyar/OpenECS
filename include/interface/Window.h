@@ -122,12 +122,11 @@ bool ECSIWindow_PointerDown(f32 x, f32 y);
 /// @brief Handles pointer movement: dragging a divider, a panel or a group, also into other OS windows or out of them, showing grips, and the pointer's shape over dividers.
 /// @param x Horizontal position in layout units.
 /// @param y Vertical position in layout units.
-/// @return true if a divider or a panel is being dragged.
+/// @return true if a divider or a panel is being dragged, or the pointer is over a grip: the move is the core's, and no panel gets it.
 bool ECSIWindow_PointerMove(f32 x, f32 y);
 
 /// @brief Handles a release of the main pointer button: a dragged panel or group lands where the pointer is.
-/// @return The panel whose grip was clicked without dragging, for its menu, or nullptr.
-ECSPanel ECSIWindow_PointerUp(void);
+void ECSIWindow_PointerUp(void);
 
 /// @brief Finds the panel whose tab or grip is at a point, as drawn in the last frame.
 /// @param x Horizontal position in layout units.

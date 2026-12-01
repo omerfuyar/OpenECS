@@ -419,7 +419,8 @@ typedef struct ECSPanelTypeDesc
 
 ### 4.2 Panels
 
-- A panel has a stable id, its type, the state its type created, a title, a size, a scale, a visibility and an unsaved-work flag.
+- A panel has a stable id, its type, the state its type created, a title, a badge, a size, a scale, a visibility and an unsaved-work flag.
+- A **badge** is a short text after the title, in the panel's tab and grip, framed in its colour, such as how many messages came while the panel was not shown: `ECSPanel_SetBadge(panel, text, color)`, in Lua `panel:setBadge(text, color)`, where a colour of 0, or nil, is the theme's `text` colour, and an empty text or nil takes it away. `ECSPanel_GetBadge` reads it, and Lua's `panel.badge` and `panel.badgeColor`. The core keeps the colour, not the name of a colour of the theme, so a plugin whose badge has a colour of the theme sets it again on `ecs.settingChanged`. A lone panel's grip shows all the time while the panel has a badge (6.4).
 - Lifecycle: `Create` (with saved state when restoring), then `Draw` and `Event` calls, then `Destroy`.
 - Functions a panel calls about itself (illustrative): `ECSPanel_Redraw`, `ECSPanel_SetTitle`, `ECSPanel_SetUnsaved`, `ECSPanel_SetCursor`, `ECSPanel_LockPointer`, `ECSPanel_SetTextInput`, `ECSPanel_AcceptDrops`, `ECSPopup_Open`.
 
@@ -452,9 +453,10 @@ typedef struct ECSPanelTypeDesc
   - The popup's `width` and `height`, in layout units.
   - Its functions, which get the description's `data`: `Draw` draws its pixels surface, as a panel's `Draw` does; `Event` gets its pointer, wheel and key events, with positions in its surface pixels; `Closed` says it has closed. Only `Draw` is required. In Lua: `draw(surface)`, `event(event)` and `closed()`.
   - The popup opens below the anchor, with its left edge at the anchor's, or above the anchor if there is no room below.
+  - A popup opens from another popup, such as a submenu from its menu, with `ECSPopup_OpenFrom(parent, &popup, &desc)`, in Lua `parent:openPopup(desc)`. It belongs to the other popup's panel and shows beside the other popup, to its right, or to its left if there is no room on the right, with its top at the anchor's, given in the other popup's surface pixels; the anchor's left edge and height are not used. It closes with the other popup, before it, so both stay open while it is.
   - `ECSPopup_Redraw(popup)` asks for it to be drawn again, and `ECSPopup_SetSize(popup, width, height)` resizes it. In Lua: `popup:redraw()` and `popup:setSize(width, height)`.
   - A menu says which entries it shows, in order, with `ECSPopup_SetItems(popup, items, count)`, in Lua `popup:setItems(items)`: each entry's `label`, its `keys` or none, whether it is `enabled`, and whether it is `chosen`, the one that Return runs. The core copies them, and a test reads them with `test.menu` and runs one with `test.choose` (17.5). A menu calls it again when they change, such as in its `Draw`.
-  - A popup closes when code closes it (`ECSPopup_Close(&popup)`, `popup:close()`); on a press outside every popup while a menu is open, which does nothing else; on Escape, if it is a menu; and when its panel closes, fails or is hidden. Its `Closed` function runs then, and the popup is invalid afterwards.
+  - A popup closes when code closes it (`ECSPopup_Close(&popup)`, `popup:close()`); on a press outside every popup while a menu is open, which does nothing else; on Escape, if it is the newest menu, so Escape closes a submenu and leaves its menu open; with the popup it opened from; and when its panel closes, fails or is hidden. Its `Closed` function runs then, and the popup is invalid afterwards.
   - While a menu is open, key presses go to the newest menu after the core prefix, which comes first (7.4) and closes the menus. A popup's events wait, like a panel's, until the current callback returns (8.2).
   - Popups are SDL popup windows (`SDL_CreatePopupWindow`), each with its own renderer. SDL keeps them inside the display and hides them with their parent. A video driver without popup windows, such as the offscreen driver of the tests, gets them drawn inside the panel's OS window instead, above everything else. Either way a popup is kept inside its OS window, so a compositor never has to move or shrink one that sticks out, and a popup window shows its pixels at their own size, never stretched: a plugin that has more to show than the window holds scrolls it, as std's dropdown does.
 - **Pointer.** The pointer's shape is a system shape or an image. The pointer lock uses `SDL_SetWindowRelativeMouseMode`; pressing the core prefix also ends it.
@@ -522,8 +524,8 @@ typedef struct ECSSurface
 ## 6. Layout
 
 - Every OS window holds one **layout tree** of splits, groups and panels. A split divides an area horizontally or vertically, each part with a fixed size, such as a toolbar, or a share of the rest, so resizing keeps proportions. A group holds one or more panels in one place, one shown at a time.
-- A group with two or more panels shows a **tab row**. The user drags a tab to move its panel, right-clicks it for the panel's menu, and middle-clicks it to close the panel; a right click on the rest of the row opens the shown panel's menu, and dragging the rest of the row moves the whole group. Tabs reorder by dragging, and the mouse wheel over the row shows the next or the previous tab. A tab shows the panel's title, a mark for unsaved work and a close button.
-- A group with one panel shows no tab row. Near the panel's top edge, the core shows a small **grip** with its title, which drags the panel and opens its menu (6.4).
+- A group with two or more panels shows a **tab row**. The user drags a tab to move its panel, right-clicks it for the panel's menu, and middle-clicks it to close the panel; a right click on the rest of the row opens the shown panel's menu, and dragging the rest of the row moves the whole group. Tabs reorder by dragging, and the mouse wheel over the row shows the next or the previous tab. A tab shows the panel's title, its badge (4.2), a mark for unsaved work and a close button.
+- A group with one panel shows no tab row. Near the panel's top edge, the core shows a small **grip** with its title, which drags the panel, and a right click on it opens its menu (6.4).
 - Every layout change is a plain function: open, split, move, group, close, pop out, swap, resize a divider, move focus, maximize, switch workspace. The mouse only works out the arguments and calls the same function that a script would call, so a menu entry or a key can always do what dragging does (6.5).
 - While a panel or a group is dragged, the core highlights where it will land: the centre of a panel groups with it, near an edge splits, over a tab row inserts between tabs, near an edge of the OS window docks along that edge, and outside every OS window moves into a new one (6.7). On Wayland, the display system decides where a new OS window appears.
 - A panel that a plugin opens goes to a predictable place, unless the caller names another: the group of the most recently focused panel of its type, or the focused group (6.6).
@@ -559,12 +561,17 @@ After every operation:
 - The layout tree fills its OS window below the title bar, less a margin of `ecs.dividerSize` layout units at each edge, as wide as the gap between groups, so no group meets the window's edge.
 - If an OS window is too small for the fixed sizes of its children, the last children are clipped.
 - Dragging a divider next to a fixed-size child changes that child's fixed size.
-- Where splits meet, as a divider ends on a divider of the other direction, a press within `ecs.dividerSize` layout units of that end drags both dividers at once.
+- A press on a divider's gap, or within 2 layout units beside it, over the edge of a group, drags it; the divider moves with the pointer from where it was pressed, so it does not jump. Moves over a divider go to no panel.
+- Where splits meet, as a divider ends on a divider of the other direction, a press within `ecs.dividerSize` layout units of that end, and the 2 beside it, drags both dividers at once.
+- The dividers under the pointer, and those dragged, show a line of the accent colour, 2 layout units thick, along their middle. Where splits meet, a square of the accent colour marks where they cross.
+- A dragged divider lines up with a divider of the same direction anywhere in its OS window whose middle is within 6 layout units of where the pointer would put it, so the edges of groups in different splits meet. Nothing turns it off: a divider that should stay a few units away from another is dragged further first.
 
 ### 6.4 Grips and locked groups
 
-- A grip appears when the pointer is within `ecs.gripZone` layout units of a panel's top edge. It shows the panel's title. While it is shown, pointer events over it go to the core.
-- A locked group shows a lock mark at the end of its tab row and in its grip. Its grip opens the panel's menu, but it cannot be dragged, and pulling it is not a click.
+- A grip appears when the pointer is within `ecs.gripZone` layout units of a panel's top edge. It shows the panel's title and badge (4.2). While it is shown, pointer events over it go to the core.
+- A lone panel with a badge shows its grip all the time, so the badge is seen. Until the pointer comes near, that grip lets the pointer's events through to the panel.
+- A press on a grip focuses its panel and starts dragging it (6.7); a right click opens the panel's menu (6.8), and a left click opens nothing.
+- A locked group shows a lock mark at the end of its tab row and in its grip. Its grip still opens the panel's menu, but it cannot be dragged.
 - A maximized group shows a maximize mark the same way.
 - No dropped panel joins a locked group; a panel can split beside it, which changes nothing inside it. Its panels cannot be dragged, moved with keys or closed by the user.
 - `ecs.layout.lock` locks or unlocks the focused group.
@@ -611,7 +618,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 
 - The core draws its menus itself, inside the OS window, with Clay. They are kept inside the OS window.
 - A menu is as wide as its widest entry: its label and keys, with an entry's padding at each end and between them, inside the menu's padding.
-- A right click on a tab or grip, or a click on a grip, opens the panel's menu. A right click on the rest of a tab row opens the shown panel's menu. Each way opens the same menu. The panel gets the focus.
+- A right click on a tab or grip opens the panel's menu; a left click on a grip does not, so a press that is meant to drag never opens a menu. A right click on the rest of a tab row opens the shown panel's menu. Each way opens the same menu. The panel gets the focus.
 - Entries are core functions that act on the focused panel. Each shows the keys that run its function after the prefix (7.5).
 - Entries are short, so menus stay narrow. Menus show only what can be done now, and say what it does now: "Lock" or "Unlock", "Maximize" or "Restore". Close and move are left out for a locked group, pop out for a locked group and for a panel alone in its OS window, restart for a panel that has not failed (14.2), reopen when nothing was closed, a new workspace when the tool has 10, and split when the panel's type is missing.
 - Entries of one kind go into a submenu. An entry with a submenu shows `›`, and pointing at it opens the submenu beside it.
@@ -685,6 +692,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 ### 7.2 Pointer routing
 
 - While a button is held, pointer events keep going to the panel where the press started, even outside its OS window (`SDL_HINT_MOUSE_AUTO_CAPTURE`). The press and the release of another button go to that panel too, and it keeps the pointer until the last of them is released.
+- A panel that got pointer events gets `PointerLeave`, in Lua `pointerLeave`, when the pointer leaves it: for another panel, for the core's interface, such as a divider, a tab row, a grip or the title bar, for a popup, or out of its OS window, and when the core's menus open, which take the pointer. So a panel forgets what was under the pointer, such as the element it highlights or the tooltip it waits to show. The event holds nothing. A panel that holds the pointer while a button is held gets it after the release, at the next move outside it. A hidden panel gets none.
 
 ### 7.3 Key combinations
 
@@ -1179,7 +1187,7 @@ Settings come in four layers, each above the ones before it: the defaults of the
 - Types: `bool`, `integer`, `number`, `string`, `choice` (one of a list), `key` (a key combination, 7.3), `color` (`"#RRGGBB"` or `"#RRGGBBAA"`, 5.2), `list`, `table` and `path` (a text that names a file, which the settings window lets the user choose with a file dialog). A value must have its setting's type: a `key` must read as a key combination, and a `color` as a colour.
 - The core's settings hold the core's choices of look and behaviour: the prefix, focus and vsync, whether services' failures are logged, the window's size, font and colours, the title bar's menus and buttons (6.11), the sizes of tab rows, dividers and grips, the distances that start drags and drops, and the reopen limit.
 - The core's settings file is `resources/settings.lua` next to the executable, in the format of the user's file (12.3). It is part of the defaults layer (12), the only place that gives the core's settings their defaults, and holds the core's default keys (7.8). OpenECS does not start if the file cannot be read, or if it gives a core setting no value of its type. Its `ecs.prefix` must be a key combination, because a prefix that cannot be read falls back to it.
-- `ECSSetting_Get(name)` returns the value in effect as a value (10.3). It comes from the highest layer that sets the setting with a value of its type; otherwise it is the default. A value of another type is reported with its file and skipped.
+- `ECSSetting_Get(name)` returns the value in effect as a value (10.3). It comes from the highest layer that sets the setting with a value of its type; otherwise it is the default. A value of another type, such as a choice that is not among the setting's choices, is reported with its file and skipped. It is reported once for each layer, though every value in effect is found again whenever a setting is set. A session that is saved leaves such values out of its settings (13.2); a settings file keeps them until the user changes it, as the core writes the user's file only when a setting is set and keeps its other fields.
 - A name's owner is the text before its first dot: `ecs` for the core, or a plugin. Once the plugins are loaded, a setting in a file that is not declared is reported with its file if its owner runs: the core, or a plugin that loaded and did not fail. So a misspelt name is noticed. The setting is kept (0.6).
 
 ### 12.2 Interface
@@ -1252,7 +1260,7 @@ The settings window is the first-party Lua plugin `settings`, in OpenECS-std (17
 
 ### 12.6 The panel list
 
-The panel list is the first-party Lua plugin `panels`, in OpenECS-std (17.7). It lists the panel types of the tool by plugin, from `ECSPanelType_List` (`ecs.panel.listTypes` in Lua), and opens the one the user chooses. It also gives a blank panel, which holds a place in the layout. Its design is in [OpenECS-std DESIGN.md](https://github.com/omerfuyar/OpenECS-std/blob/dev/DESIGN.md), in the section The panel list.
+The panel list is the first-party Lua plugin `panels`, in OpenECS-std (17.7). It lists the panel types of the tool by plugin, from `ECSPanelType_List` (`ecs.panel.listTypes` in Lua), and opens the one the user chooses. It also gives the spacer, a plain panel that fills a place in the layout. Its design is in [OpenECS-std DESIGN.md](https://github.com/omerfuyar/OpenECS-std/blob/dev/DESIGN.md), in the section The panel list.
 
 ### 12.7 The plugin list
 
@@ -1546,7 +1554,7 @@ OpenECS follows the XDG Base Directory specification:
   | `wait(seconds)`                                                      | Lets the program run, for timers. Without seconds, it waits one pass of the loop.                                                                                                                                                                  |
   | `session()`                                                          | The session that quitting would save now, as a Lua table (13.2).                                                                                                                                                                                   |
   | `rect(id)`                                                           | The rectangle of the shown panel with that id: `x`, `y`, `width` and `height`, and `window`, the number of its OS window.                                                                                                                          |
-  | `panel(id)`                                                          | The panel with that id: its `title`, `type`, `unsaved` mark, `state`, its saved state as the session would save it, and `fault`, the error that stopped it or a missing type.                                                                      |
+  | `panel(id)`                                                          | The panel with that id: its `title`, `type`, `unsaved` mark, `badge` and `badgeColor`, `"text"` or `"#RRGGBBAA"`, when it has one (4.2), `state`, its saved state as the session would save it, and `fault`, the error that stopped it or a missing type. |
   | `panels()`                                                           | Every panel, by workspace, OS window and place in the layout tree: its `id`, `type` and `title`, and the numbers of its `workspace` and `window`.                                                                                                  |
   | `setting(name)`                                                      | A setting's value in effect (12), such as a colour of the theme.                                                                                                                                                                                   |
   | `setSetting(name, value)`                                            | Changes a setting as the user's settings file does (12.2), and goes on once its owner has heard of it; nil takes the user's value away.                                                                                                           |

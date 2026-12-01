@@ -35,6 +35,7 @@ static struct
     f32 scale;           // ecs.scale: the pixels of a layout unit of panels and popups
     u32 look;            // grows each time the settings change, so every panel draws again whole
     bool tabsChanged;    // a tab's title or unsaved mark changed, which a frame of the interface shows
+    ECSPanel pointer;    // the panel the pointer is over, which gets PointerLeave when it leaves, or nullptr
 } PANELS = {.scale = 1.0f};
 
 static void ECSIPanelType_Free(ECSIPanelType *type)
@@ -445,6 +446,7 @@ void ECSIPanel_Destroy(ECSPanel *panel)
     SDL_free(target->fault);
     SDL_free(target->typeName);
     SDL_free(target->title);
+    SDL_free(target->badge);
     SDL_free(target);
 
     *panel = nullptr;
@@ -470,6 +472,7 @@ void ECSIPanel_Close(ECSPanel *panel)
 
     // a closed panel is never shown again, and its OS window may close before it is destroyed, with the renderer its texture belongs to
     ECSIPanel_ReleaseGpuTexture(*panel);
+    PANELS.pointer = PANELS.pointer == *panel ? nullptr : PANELS.pointer;
     (*panel)->closed = true;
     arrput(PANELS.closed, *panel);
     *panel = nullptr;
@@ -851,6 +854,23 @@ void ECSIPanel_PostEvent(ECSPanel panel, const ECSPanelEvent *event)
     SDL_assert(event != nullptr);
 
     ECSIEvents_Post(ECSIPanel_DeliverEvent, nullptr, panel, nullptr, event);
+}
+
+void ECSIPanels_SetPointer(ECSPanel panel)
+{
+    if (PANELS.pointer == panel)
+    {
+        return;
+    }
+
+    // a hidden panel hears no more pointer events, so it is not told that the pointer left
+    if (PANELS.pointer != nullptr && PANELS.pointer->visible)
+    {
+        ECSPanelEvent event = {.type = ECSPanelEventType_PointerLeave};
+        ECSIPanel_PostEvent(PANELS.pointer, &event);
+    }
+
+    PANELS.pointer = panel;
 }
 
 bool ECSIPanel_Accepts(ECSPanel panel, const char *type)
@@ -1496,6 +1516,35 @@ void ECSPanel_SetTitle(ECSPanel panel, const char *title)
         panel->title = copy;
         PANELS.tabsChanged = true;
     }
+}
+
+void ECSPanel_SetBadge(ECSPanel panel, const char *text, ECSColor color)
+{
+    ECSILog_Check(panel != nullptr);
+
+    char *copy = text == nullptr || text[0] == '\0' ? nullptr : SDL_strdup(text);
+
+    if (copy == nullptr && text != nullptr && text[0] != '\0')
+    {
+        return;
+    }
+
+    SDL_free(panel->badge);
+    panel->badge = copy;
+    panel->badgeColor = color;
+    PANELS.tabsChanged = true;
+}
+
+const char *ECSPanel_GetBadge(ECSPanel panel, ECSColor *retColor)
+{
+    ECSILog_Check(panel != nullptr, nullptr);
+
+    if (retColor != nullptr)
+    {
+        *retColor = panel->badgeColor;
+    }
+
+    return panel->badge;
 }
 
 bool ECSIPanels_TabsChanged(void)

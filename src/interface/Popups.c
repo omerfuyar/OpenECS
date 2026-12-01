@@ -262,12 +262,9 @@ void ECSIPopup_PostEvent(ECSPopup popup, const ECSPanelEvent *event)
     ECSIEvents_Post(ECSIPopup_DeliverEvent, nullptr, popup, nullptr, event);
 }
 
-SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc)
+/// @brief Opens a popup of a panel, from another popup or from the panel itself.
+static SHUResult ECSIPopup_Open(ECSPanel panel, ECSPopup parent, ECSPopup *retPopup, const ECSPopupDesc *desc)
 {
-    ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
-    ECSILog_Check(retPopup != nullptr, SHUResult_ErrAssertion);
-    ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
-
     *retPopup = nullptr;
 
     if (desc->Draw == nullptr || desc->width <= 0.0f || desc->height <= 0.0f)
@@ -276,7 +273,7 @@ SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *
         return SHUResult_ErrAssertion;
     }
 
-    if (panel->closed || !panel->visible)
+    if (panel->closed || !panel->visible || (parent != nullptr && parent->closed))
     {
         return SHUResult_ErrNotFound;
     }
@@ -289,6 +286,7 @@ SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *
     }
 
     popup->panel = panel;
+    popup->parent = parent;
     popup->id = ++POPUPS.lastID;
     popup->desc = *desc;
     popup->needsDraw = true;
@@ -296,6 +294,24 @@ SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *
     ECSILayout_RequestFrame();
     *retPopup = popup;
     return SHUResult_Ok;
+}
+
+SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc)
+{
+    ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(retPopup != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
+
+    return ECSIPopup_Open(panel, nullptr, retPopup, desc);
+}
+
+SHUResult ECSPopup_OpenFrom(ECSPopup parent, ECSPopup *retPopup, const ECSPopupDesc *desc)
+{
+    ECSILog_Check(parent != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(retPopup != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
+
+    return ECSIPopup_Open(parent->panel, parent, retPopup, desc);
 }
 
 void ECSPopup_Close(ECSPopup *popup)
@@ -308,6 +324,16 @@ void ECSPopup_Close(ECSPopup *popup)
     if (closing == nullptr || closing->closed)
     {
         return;
+    }
+
+    // the popups opened from it close first, the newest first, as a submenu closes with its menu
+    for (usz i = arrlenu(POPUPS.open); i > 0; i--)
+    {
+        if (i <= arrlenu(POPUPS.open) && POPUPS.open[i - 1]->parent == closing)
+        {
+            ECSPopup child = POPUPS.open[i - 1];
+            ECSPopup_Close(&child);
+        }
     }
 
     for (usz i = 0; i < arrlenu(POPUPS.open); i++)

@@ -27,6 +27,8 @@ struct ECSIPanel
     ECSIPanelType *type; // nullptr for a placeholder whose type is missing
     char *typeName;
     char *title;
+    char *badge;         // a short mark after the title, such as a count, or nullptr
+    ECSColor badgeColor; // its colour; 0 for the theme's text colour
     void *state;
     ECSValue *savedState; // the saved state the panel was created with; a placeholder keeps it to save it again
     u32 stateVersion;     // version of savedState
@@ -211,6 +213,11 @@ void ECSIPanel_Emit(const char *name, ECSPanel panel);
 /// @param panel Panel that receives the event.
 /// @param event The event.
 void ECSIPanel_PostEvent(ECSPanel panel, const ECSPanelEvent *event);
+
+/// @brief Says which panel the pointer is over now, as the panel gets its events, or nullptr when it is over none of them: over the core's interface,
+/// a popup, another application or nothing, or while a menu takes the pointer. The panel it left, if shown, gets PointerLeave.
+/// @param panel The panel, or nullptr.
+void ECSIPanels_SetPointer(ECSPanel panel);
 
 /// @brief Checks whether a panel accepts dropped data of a type. A faulted or closed panel accepts nothing.
 /// @param panel The panel.

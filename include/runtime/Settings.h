@@ -87,6 +87,12 @@ SHUWUR SHUResult ECSISettings_DeclareCore(const ECSSettingDesc *desc);
 /// @return SHUResult_Ok, SHUResult_ErrBadData if the description or the default is invalid or the name is taken, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISettings_DeclarePlugin(ECSPlugin plugin, const ECSSettingDesc *desc, const ECSValue *defaultValue);
 
+/// @brief Removes from a table of settings the values of the wrong type for a declared setting, which the settings ignore, so a session that keeps them
+/// does not keep them: it is written without them.
+/// @param settings A table of setting names and values.
+/// @return SHUResult_Ok or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSISettings_DropInvalid(ECSValue *settings);
+
 /// @brief Gets the keys table of a settings file (DESIGN 7.8): the core's, or the user's for every tool with the tool's own keys merged in, which win.
 /// @param layer ECSISettingsLayer_Core or ECSISettingsLayer_User.
 /// @return The keys table, or nullptr. Valid until ECSISettings_Terminate.

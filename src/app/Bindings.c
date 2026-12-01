@@ -93,7 +93,7 @@ static struct
 } BINDINGS = {0};
 
 /// @brief Names of the event types in Lua, in the order of ECSPanelEventType.
-static const char *const OPENECS_BINDINGS_EVENT_TYPES[] = {"pointerDown", "pointerUp", "pointerMove", "wheel", "keyDown", "keyUp", "focused", "unfocused", "shown", "hidden", "resized", "drop", "text", "dragOver", "dragLeave"};
+static const char *const OPENECS_BINDINGS_EVENT_TYPES[] = {"pointerDown", "pointerUp", "pointerMove", "wheel", "keyDown", "keyUp", "focused", "unfocused", "shown", "hidden", "resized", "drop", "text", "dragOver", "dragLeave", "pointerLeave"};
 
 /// @brief Names of the setting types in Lua, in the order of ECSSettingType.
 static const char *const OPENECS_BINDINGS_SETTING_TYPES[] = {"bool", "integer", "number", "string", "choice", "key", "list", "table", "color", "path", nullptr};
@@ -1765,6 +1765,22 @@ static int ECSIBindings_PanelSetTextInput(lua_State *state)
     return 0;
 }
 
+/// @brief panel:setBadge(text, color): the badge after the panel's title; a colour text, such as "error", or nil for the text colour.
+static int ECSIBindings_PanelSetBadge(lua_State *state)
+{
+    ECSPanel panel = ECSIBindings_CheckPanel(1);
+    const char *text = lua_isnoneornil(state, 2) ? nullptr : ECSILua_CheckString(state, 2);
+    ECSColor color = 0;
+
+    if (!lua_isnoneornil(state, 3))
+    {
+        ECSILua_ArgCheck(state, ECSColor_Parse(ECSILua_CheckString(state, 3), &color), 3, "the colour must be \"#RRGGBB\", \"#RRGGBBAA\" or a colour of the theme");
+    }
+
+    ECSPanel_SetBadge(panel, text, color);
+    return 0;
+}
+
 static int ECSIBindings_PanelStartDrag(lua_State *state)
 {
     ECSPanel panel = ECSIBindings_CheckPanel(1);
@@ -1869,9 +1885,10 @@ static f32 ECSIBindings_GetOptionalNumberField(lua_State *state, int index, cons
     return number;
 }
 
-static int ECSIBindings_PanelOpenPopup(lua_State *state)
+/// @brief Opens a Lua popup from the description at index 2, of a panel, or from another popup when parent is not nullptr, and gives its handle, or nil
+/// and why when the panel is not shown or the parent has closed.
+static int ECSIBindings_OpenPopup(lua_State *state, ECSPanel panel, ECSPopup parent)
 {
-    ECSPanel panel = ECSIBindings_CheckPanel(1);
     ECSILua_ArgCheck(state, panel->type != nullptr, 1, "the panel has no type");
     ECSILua_CheckType(state, 2, LUA_TTABLE);
 
@@ -1912,7 +1929,7 @@ static int ECSIBindings_PanelOpenPopup(lua_State *state)
     luaPopup->description = luaL_ref(state, LUA_REGISTRYINDEX);
     luaPopup->plugin = panel->type->plugin;
     desc.data = luaPopup;
-    SHUResult result = ECSPopup_Open(panel, &luaPopup->popup, &desc);
+    SHUResult result = parent != nullptr ? ECSPopup_OpenFrom(parent, &luaPopup->popup, &desc) : ECSPopup_Open(panel, &luaPopup->popup, &desc);
 
     if (result)
     {
@@ -1932,6 +1949,18 @@ static int ECSIBindings_PanelOpenPopup(lua_State *state)
 
     ECSIServices_PushHandle(OPENECS_LUA_POPUP, luaPopup->popup);
     return 1;
+}
+
+static int ECSIBindings_PanelOpenPopup(lua_State *state)
+{
+    return ECSIBindings_OpenPopup(state, ECSIBindings_CheckPanel(1), nullptr);
+}
+
+/// @brief popup:openPopup(desc): a popup beside a rectangle of this one, such as a submenu.
+static int ECSIBindings_PopupOpenPopup(lua_State *state)
+{
+    ECSPopup parent = ECSIBindings_CheckPopup(1);
+    return ECSIBindings_OpenPopup(state, parent->panel, parent);
 }
 
 static int ECSIBindings_PopupClose(lua_State *state)
@@ -2003,6 +2032,7 @@ static const luaL_Reg OPENECS_BINDINGS_POPUP[] = {
     {"redraw", ECSIBindings_PopupRedraw},
     {"setSize", ECSIBindings_PopupSetSize},
     {"setItems", ECSIBindings_PopupSetItems},
+    {"openPopup", ECSIBindings_PopupOpenPopup},
     {nullptr, nullptr},
 };
 
@@ -2034,6 +2064,7 @@ static const luaL_Reg OPENECS_BINDINGS_PANEL_TABLE_FIELDS[] = {
 static const luaL_Reg OPENECS_BINDINGS_PANEL_METHODS[] = {
     {"openPopup", ECSIBindings_PanelOpenPopup},
     {"setTextInput", ECSIBindings_PanelSetTextInput},
+    {"setBadge", ECSIBindings_PanelSetBadge},
     {"acceptDrops", ECSIBindings_PanelAcceptDrops},
     {"startDrag", ECSIBindings_PanelStartDrag},
     {nullptr, nullptr},
@@ -2214,6 +2245,26 @@ static const char *ECSIBindings_PanelTitle(void *panel)
     return ECSPanel_GetTitle(panel);
 }
 
+static const char *ECSIBindings_PanelBadge(void *panel)
+{
+    return ECSPanel_GetBadge(panel, nullptr);
+}
+
+static const char *ECSIBindings_PanelBadgeColor(void *panel)
+{
+    // the text lives until the next call, and Lua copies it at once
+    static char text[OPENECS_COLOR_TEXT_SIZE];
+    ECSColor color = 0;
+
+    if (ECSPanel_GetBadge(panel, &color) == nullptr || color == 0)
+    {
+        return nullptr;
+    }
+
+    ECSIColor_Format(color, text);
+    return text;
+}
+
 static const char *ECSIBindings_PanelType(void *panel)
 {
     return ECSPanel_GetType(panel);
@@ -2276,6 +2327,8 @@ static const ECSIBindingsMember OPENECS_BINDINGS_PANEL_FIELDS[] = {
     {"title", "ecs.panel.title", (ECSFunction)ECSIBindings_PanelTitle, "string(handle<ecs.panel> panel)"},
     {"type", "ecs.panel.type", (ECSFunction)ECSIBindings_PanelType, "string(handle<ecs.panel> panel)"},
     {"unsaved", "ecs.panel.unsaved", (ECSFunction)ECSIBindings_PanelUnsaved, "bool(handle<ecs.panel> panel)"},
+    {"badge", "ecs.panel.badge", (ECSFunction)ECSIBindings_PanelBadge, "string(handle<ecs.panel> panel)"},
+    {"badgeColor", "ecs.panel.badgeColor", (ECSFunction)ECSIBindings_PanelBadgeColor, "string(handle<ecs.panel> panel)"},
     {nullptr, nullptr, nullptr, nullptr},
 };
 

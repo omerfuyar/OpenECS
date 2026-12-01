@@ -14,6 +14,12 @@
 /// @brief Smallest size a divider drag leaves to a child.
 #define OPENECS_MIN_CHILD_SIZE 32.0f
 
+/// @brief How far beyond each side of a divider's gap a press still grabs it, in layout units, so a thin divider is easy to hit.
+#define OPENECS_DIVIDER_REACH 2.0f
+
+/// @brief How near a dragged divider comes to a divider of the same direction before it lines up with it, in layout units.
+#define OPENECS_DIVIDER_SNAP 6.0f
+
 /// @brief Smallest size of a new pop-out window, in layout units.
 #define OPENECS_MIN_POP_OUT_SIZE 200.0f
 
@@ -1050,6 +1056,14 @@ typedef struct ECSIDividerHit
     ECSIDivider near[2]; // a divider of each direction, by vertical, whose end the point is within a divider's size of
 } ECSIDividerHit;
 
+/// @brief Gets the gap of a split's divider: between the child before it and the next one, across the whole split.
+static SDL_FRect ECSILayout_GapOf(const ECSINode *split, usz index)
+{
+    const ECSINode *child = split->children[index];
+    f32 size = ECSILayout_GetDividerSize();
+    return split->vertical ? (SDL_FRect){split->x, child->y + child->height, split->width, size} : (SDL_FRect){child->x + child->width, split->y, size, split->height};
+}
+
 /// @brief Finds the divider under a point, and the dividers whose ends are near it.
 static void ECSILayout_FindDivider(ECSINode *node, ECSIDividerHit *hit)
 {
@@ -1059,16 +1073,17 @@ static void ECSILayout_FindDivider(ECSINode *node, ECSIDividerHit *hit)
     }
 
     f32 size = ECSILayout_GetDividerSize();
+    f32 reach = OPENECS_DIVIDER_REACH * ECSIPanels_GetScale();
 
     for (usz i = 0; i + 1 < arrlenu(node->children); i++)
     {
-        ECSINode *child = node->children[i];
-        SDL_FRect rect = node->vertical ? (SDL_FRect){node->x, child->y + child->height, node->width, size}
-                                        : (SDL_FRect){child->x + child->width, node->y, size, node->height};
+        // a press a little beside the gap grabs it too
+        SDL_FRect gap = ECSILayout_GapOf(node, i);
+        SDL_FRect rect = node->vertical ? (SDL_FRect){gap.x, gap.y - reach, gap.w, gap.h + reach * 2.0f} : (SDL_FRect){gap.x - reach, gap.y, gap.w + reach * 2.0f, gap.h};
 
-        // where splits meet, a divider ends on another one, a divider's size away at most
-        SDL_FRect longer = node->vertical ? (SDL_FRect){rect.x - size, rect.y, rect.w + size * 2.0f, rect.h}
-                                          : (SDL_FRect){rect.x, rect.y - size, rect.w, rect.h + size * 2.0f};
+        // where splits meet, a divider ends on another one, a divider's size and its reach away at most
+        SDL_FRect longer = node->vertical ? (SDL_FRect){rect.x - size - reach, rect.y, rect.w + (size + reach) * 2.0f, rect.h}
+                                          : (SDL_FRect){rect.x, rect.y - size - reach, rect.w, rect.h + (size + reach) * 2.0f};
 
         if (hit->under.split == nullptr && ECSILayout_Contains(rect, hit->x, hit->y))
         {
@@ -1744,6 +1759,65 @@ usz ECSILayout_DividersAt(const ECSIRoot *root, f32 x, f32 y, ECSIDivider retDiv
     retDividers[1] = hit.under.split == nullptr ? (ECSIDivider){0} : hit.near[!hit.under.split->vertical];
     return hit.under.split == nullptr ? 0 : hit.near[!hit.under.split->vertical].split == nullptr ? 1
                                                                                                   : 2;
+}
+
+SDL_FRect ECSILayout_DividerRect(ECSIDivider divider)
+{
+    SDL_assert(divider.split != nullptr);
+
+    return ECSILayout_GapOf(divider.split, divider.index);
+}
+
+/// @brief Finds the middle of the divider of the given direction nearest to a position across it, other than the dragged ones, while the tree is walked.
+typedef struct ECSIDividerSnap
+{
+    const ECSIDivider *dragged;
+    usz draggedCount;
+    bool vertical; // the direction of the splits whose dividers it lines up with
+    f32 position;  // the position across the dividers
+    f32 best;      // the nearest middle so far
+    f32 distance;  // how far it is; it lines up only within the snap distance
+} ECSIDividerSnap;
+
+static void ECSILayout_FindSnap(const ECSINode *node, ECSIDividerSnap *snap)
+{
+    if (node == nullptr || node->type == ECSINodeType_Group)
+    {
+        return;
+    }
+
+    for (usz i = 0; node->vertical == snap->vertical && i + 1 < arrlenu(node->children); i++)
+    {
+        bool dragged = false;
+
+        for (usz j = 0; j < snap->draggedCount; j++)
+        {
+            dragged = dragged || (snap->dragged[j].split == node && snap->dragged[j].index == i);
+        }
+
+        SDL_FRect gap = ECSILayout_GapOf(node, i);
+        f32 middle = node->vertical ? gap.y + gap.h / 2.0f : gap.x + gap.w / 2.0f;
+
+        if (!dragged && SDL_fabsf(middle - snap->position) < snap->distance)
+        {
+            snap->best = middle;
+            snap->distance = SDL_fabsf(middle - snap->position);
+        }
+    }
+
+    for (usz i = 0; i < arrlenu(node->children); i++)
+    {
+        ECSILayout_FindSnap(node->children[i], snap);
+    }
+}
+
+f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz draggedCount, bool vertical, f32 position)
+{
+    SDL_assert(dragged != nullptr || draggedCount == 0);
+
+    ECSIDividerSnap snap = {dragged, draggedCount, vertical, position, position, OPENECS_DIVIDER_SNAP * ECSIPanels_GetScale()};
+    ECSILayout_FindSnap(root == nullptr || root->maximized != nullptr ? nullptr : root->tree, &snap);
+    return snap.best;
 }
 
 void ECSILayout_MoveDivider(ECSINode *split, usz divider, f32 x, f32 y)

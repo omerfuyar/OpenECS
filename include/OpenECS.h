@@ -152,13 +152,14 @@ typedef enum ECSPanelEventType
     ECSPanelEventType_KeyUp,
     ECSPanelEventType_Focused,
     ECSPanelEventType_Unfocused,
-    ECSPanelEventType_Shown,     // the panel became visible
-    ECSPanelEventType_Hidden,    // the panel is no longer visible: another tab, workspace or maximized group is shown
-    ECSPanelEventType_Resized,   // the panel's size changed while it is visible
-    ECSPanelEventType_Drop,      // data of a type the panel accepts was dropped on it
-    ECSPanelEventType_Text,      // text typed while the panel has focus and accepts text
-    ECSPanelEventType_DragOver,  // data of a type the panel accepts is dragged over it, also by the panel itself; sent at each move
-    ECSPanelEventType_DragLeave, // the data that DragOver told of left the panel, or its drag was dropped or cancelled
+    ECSPanelEventType_Shown,        // the panel became visible
+    ECSPanelEventType_Hidden,       // the panel is no longer visible: another tab, workspace or maximized group is shown
+    ECSPanelEventType_Resized,      // the panel's size changed while it is visible
+    ECSPanelEventType_Drop,         // data of a type the panel accepts was dropped on it
+    ECSPanelEventType_Text,         // text typed while the panel has focus and accepts text
+    ECSPanelEventType_DragOver,     // data of a type the panel accepts is dragged over it, also by the panel itself; sent at each move
+    ECSPanelEventType_DragLeave,    // the data that DragOver told of left the panel, or its drag was dropped or cancelled
+    ECSPanelEventType_PointerLeave, // the pointer left the panel: to another panel, the core's interface, a popup or out of the OS window, or a menu opened
 } ECSPanelEventType;
 
 /// @brief Handle of dragged or dropped data, valid only during the DragOver or Drop event that carries it. ECSDropData_GetType and ECSDropData_GetValue read it.
@@ -1169,6 +1170,21 @@ OPENECS_EXPORT const char *ECSPanel_GetTitle(ECSPanel panel);
 /// @lua panel.title
 OPENECS_EXPORT void ECSPanel_SetTitle(ECSPanel panel, const char *title);
 
+/// @brief Sets a badge after the panel's title, in its tab and its grip, such as how many messages came while the panel was not shown: a short text, framed in its colour. A
+/// lone panel's grip shows all the time while the panel has a badge, so the badge is seen. Main thread only.
+/// @param panel Panel to change.
+/// @param text The badge, such as "3", or nullptr or "" for none. The core copies it.
+/// @param color Its colour, or 0 for the theme's text colour. The core keeps the colour, so a badge in a colour of the theme is set again when the theme changes.
+/// @lua panel:setBadge(text, color), with a colour text such as "error", or nil for the text colour
+OPENECS_EXPORT void ECSPanel_SetBadge(ECSPanel panel, const char *text, ECSColor color);
+
+/// @brief Gets the badge after the panel's title. Main thread only.
+/// @param panel Panel to read.
+/// @param retColor Gets its colour, 0 for the theme's text colour, or nullptr.
+/// @return The badge, or nullptr for none. Valid until the badge changes.
+/// @lua panel.badge, and panel.badgeColor, "#RRGGBBAA" or nil for the text colour
+OPENECS_EXPORT const char *ECSPanel_GetBadge(ECSPanel panel, ECSColor *retColor);
+
 /// @brief Gets a panel's id, which is unique and stable within a session. Main thread only.
 /// @param panel The panel.
 /// @return The id.
@@ -1221,7 +1237,16 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPanel_StartDrag(ECSPanel panel, const char *t
 /// @lua panel:openPopup
 OPENECS_EXPORT SHUWUR SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc);
 
-/// @brief Closes a popup and sets the handle to nullptr. Its Closed function runs after the current callback returns. Main thread only.
+/// @brief Opens a popup from another popup, such as a submenu from its menu: beside the other popup, to its right, or to its left if there is no
+/// room on the right, with its top at the anchor's. It belongs to the other popup's panel, and closes with the other popup, before it. Main thread only.
+/// @param parent The popup it opens from.
+/// @param retPopup The new popup.
+/// @param desc Description of the popup; its anchor's top is in the parent's surface pixels, and its left edge and height are not used. The core copies it.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the description has no Draw function or no size, SHUResult_ErrNotFound if the parent has closed or its panel is not shown, or SHUResult_ErrAllocation.
+/// @lua popup:openPopup
+OPENECS_EXPORT SHUWUR SHUResult ECSPopup_OpenFrom(ECSPopup parent, ECSPopup *retPopup, const ECSPopupDesc *desc);
+
+/// @brief Closes a popup and sets the handle to nullptr, and the popups opened from it before it. Its Closed function runs after the current callback returns. Main thread only.
 /// @param popup The popup, or a handle to nullptr. A popup that has already closed is ignored.
 /// @lua popup:close
 OPENECS_EXPORT void ECSPopup_Close(ECSPopup *popup);

@@ -680,7 +680,7 @@ static int ECSITest_Rect(lua_State *state)
     return 1;
 }
 
-/// @brief test.panel(id): a panel's title and type, whether it has unsaved work, its saved state as the session would save it, and its fault: the error that stopped it, or why its type is missing.
+/// @brief test.panel(id): a panel's title and type, whether it has unsaved work, its badge and the badge's colour, its saved state as the session would save it, and its fault: the error that stopped it, or why its type is missing.
 static int ECSITest_Panel(lua_State *state)
 {
     ECSPanel panel = ECSITest_FindPanel(state, 1);
@@ -704,6 +704,17 @@ static int ECSITest_Panel(lua_State *state)
     lua_setfield(state, -2, "type");
     lua_pushboolean(state, panel->unsaved);
     lua_setfield(state, -2, "unsaved");
+
+    // the badge after its title, and the badge's colour unless it is the text colour
+    if (panel->badge != nullptr)
+    {
+        char color[OPENECS_COLOR_TEXT_SIZE];
+        ECSIColor_Format(panel->badgeColor, color);
+        lua_pushstring(state, panel->badge);
+        lua_setfield(state, -2, "badge");
+        lua_pushstring(state, panel->badgeColor == 0 ? "text" : color);
+        lua_setfield(state, -2, "badgeColor");
+    }
 
     if (panel->fault != nullptr || panel->type == nullptr)
     {

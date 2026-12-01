@@ -54,6 +54,7 @@ The implementation has started. Build it in small milestones, and keep DESIGN.md
 - Write text and code for a human reader: simple, short and easy to read. Do not bloat.
 - Keep `include/OpenECS.h` and `include/ecs.lua` in step, with every reference and document (DESIGN.md, section 11.5).
 - Every change of behaviour, however small, changes the documents that describe it in the same commit: DESIGN.md, GUIDE.md, TODO.md, `include/ecs.lua` and `include/OpenECS.h`, and std's and the examples' documents for a change there. Before each commit, search the documents for the feature's names and read what they say against the code.
+- Keep the documents and the behaviour in step, always. A comment that names a section, such as "DESIGN 12.6", is the reference between them: before each commit, search the code and the documents for the names and the sections a change touches, and update every place that describes it.
 - Check your work as [Checks](#checks) says.
 - When a new feature of the core would make older code of a plugin or an example simpler, change that code in the same piece of work, or add it to TODO.md.
 
