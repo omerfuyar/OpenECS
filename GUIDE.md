@@ -22,7 +22,7 @@ A tool made with OpenECS, such as a paint program or a log viewer, is OpenECS wi
 - From a terminal: `OpenECS --preset PRESET`, with the name of a preset or the path of a preset file.
 - Started without a preset, OpenECS shows the **launcher**, which lists the presets and the saved sessions, and opens the one you choose.
 
-A tool starts as its preset arranges it. With the setting `ecs.keepSession` on, it saves its arrangement when you quit and comes back to it next time; `--fresh` starts from the preset all the same. See `OpenECS --help`.
+A tool starts as its preset arranges it. With the setting `ecs.keepSession` on, it saves its arrangement when you quit and comes back to it next time; `--fresh` starts from the preset all the same. Your arrangement keeps your workspaces, panels and what they hold; the menus, keys and settings come from the preset, so a new version of the tool shows its changes. A saved session does the same when you open it. See `OpenECS --help`.
 
 ## 3. Panels and workspaces
 

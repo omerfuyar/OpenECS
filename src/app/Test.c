@@ -51,6 +51,7 @@ static struct
     char **keptTexts;        // stb_ds array of the files and texts the test drops or types, kept until it ends because their events point to them
     char *presets;           // the folder that the test's presets field names, ending with a separator, or nullptr
     char *sessions;          // the folder that the test's sessions field names, ending with a separator, or nullptr
+    char *session;           // the session that the test's session field names, which the test starts from in place of its preset, or nullptr
     char **misuses;          // stb_ds array of the misuses that test.misuses did not take; the test fails on them
     bool collecting;         // a test runs, so misuses are kept
     SDL_SpinLock misuseLock; // guards misuses and collecting, as a misuse comes from any thread
@@ -1233,16 +1234,16 @@ static void ECSITest_FreeMisuses(void)
     SDL_UnlockSpinlock(&TEST.misuseLock);
 }
 
-/// @brief Reads a field of the test table, at -2, that names a folder relative to the test file.
-static void ECSITest_ReadFolder(lua_State *state, const char *field, const char *path, char **retFolder)
+/// @brief Reads a field of the test table, at -2, that names a folder or a file relative to the test file, and adds an ending, such as a separator after a folder.
+static void ECSITest_ReadPath(lua_State *state, const char *field, const char *path, const char *ending, char **retPath)
 {
     if (lua_getfield(state, -2, field) == LUA_TSTRING)
     {
-        const char *folder = lua_tostring(state, -1);
+        const char *named = lua_tostring(state, -1);
 
-        if (SDL_asprintf(retFolder, "%.*s%s/", ECSIPath_GetFolderLength(path, folder), path, folder) < 0)
+        if (SDL_asprintf(retPath, "%.*s%s%s", ECSIPath_GetFolderLength(path, named), path, named, ending) < 0)
         {
-            *retFolder = nullptr;
+            *retPath = nullptr;
         }
     }
 
@@ -1329,9 +1330,10 @@ SHUResult ECSITest_Load(const char *path, char **retPreset)
     // the loop leaves the first value that is not a file on the stack, above the table
     lua_pop(state, lua_istable(state, -2) ? 2 : 1);
 
-    // the folders that stand for the user's presets and the saved sessions are relative to the test file too
-    ECSITest_ReadFolder(state, "presets", path, &TEST.presets);
-    ECSITest_ReadFolder(state, "sessions", path, &TEST.sessions);
+    // the folders that stand for the user's presets and the saved sessions, and the session to start from, are relative to the test file too
+    ECSITest_ReadPath(state, "presets", path, "/", &TEST.presets);
+    ECSITest_ReadPath(state, "sessions", path, "/", &TEST.sessions);
+    ECSITest_ReadPath(state, "session", path, "", &TEST.session);
 
     // the run function and the test table wait on the coroutine's stack until its first resume
     TEST.thread = lua_newthread(state);
@@ -1379,6 +1381,11 @@ const char *ECSITest_GetSessionsFolder(void)
     return TEST.sessions;
 }
 
+const char *ECSITest_GetSession(void)
+{
+    return TEST.session;
+}
+
 void ECSITest_Terminate(void)
 {
     ECSITest_Finish();
@@ -1400,6 +1407,7 @@ void ECSITest_Terminate(void)
     arrfree(TEST.keptTexts);
     SDL_free(TEST.presets);
     SDL_free(TEST.sessions);
+    SDL_free(TEST.session);
     SDL_zero(TEST);
 }
 

@@ -25,6 +25,10 @@ const char *ECSITest_GetPresetsFolder(void);
 /// @return The folder, ending with a separator, or nullptr if the test names none. Valid until ECSITest_Terminate.
 const char *ECSITest_GetSessionsFolder(void);
 
+/// @brief Gets the session that the test's session field names, which the test starts from in place of its preset, as --session does.
+/// @return The path, or nullptr if the test names none. Valid until ECSITest_Terminate.
+const char *ECSITest_GetSession(void);
+
 /// @brief Frees the test.
 void ECSITest_Terminate(void);
 
