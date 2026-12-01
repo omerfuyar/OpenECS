@@ -564,7 +564,11 @@ After every operation:
 - A press on a divider's gap, or within 2 layout units beside it, over the edge of a group, drags it; the divider moves with the pointer from where it was pressed, so it does not jump. Moves over a divider go to no panel.
 - Where splits meet, as a divider ends on a divider of the other direction, a press within `ecs.dividerSize` layout units of that end, and the 2 beside it, drags both dividers at once.
 - The dividers under the pointer, and those dragged, show a line of the accent colour, 2 layout units thick, along their middle. Where splits meet, a square of the accent colour marks where they cross.
-- A dragged divider lines up with a divider of the same direction anywhere in its OS window whose middle is within 6 layout units of where the pointer would put it, so the edges of groups in different splits meet. Nothing turns it off: a divider that should stay a few units away from another is dragged further first.
+- A dragged divider lines up with the nearest of these places within 6 layout units of where the pointer would put it:
+  - the middle of a divider of the same direction anywhere in its OS window, so the edges of groups in different splits meet;
+  - where its split's children would all be equal: with n children, the k-th divider of n equal sizes, such as a half with two children, or a third and two thirds with three;
+  - the middle of the two children beside it, where they are equal.
+- Lining up moves only the dragged divider, so the other children of its split keep their sizes. Nothing turns it off: a divider that should stay a few units away from such a place is dragged further first.
 
 ### 6.4 Grips and locked groups
 
@@ -579,7 +583,7 @@ After every operation:
 ### 6.5 Operations
 
 - Besides the operations in 6.5, there are cycling tabs, reopening the last closed panel, and moving a panel to another workspace or to a new one.
-- `ecs.layout.reset` builds the layout again from the preset or session the tool started from, which is read again: it asks about unsaved work, closes every panel and opens the file's panels in every workspace.
+- `ecs.layout.reset` builds the layout again from the preset or session the tool started from, which is read again, a session with the keys of its preset's workspaces (13.5): it asks about unsaved work, closes every panel and opens the file's panels in every workspace.
 - The core remembers the last `ecs.reopenLimit` closed panels with their type and saved state. `ecs.layout.reopen` opens the last one again next to a panel that stayed in its group, wherever that panel is now, or else in the focused group, and shows its workspace.
 - `ecs.layout.moveToWorkspace1` to `ecs.layout.moveToWorkspace10` move the focused panel into that workspace's focused group; the current workspace stays shown.
 - `ecs.layout.moveToNewWorkspace` moves the focused panel into a new workspace, after the last one and named after the panel's title; the current workspace stays shown. A tool has at most 10 workspaces, as their functions are numbered 1 to 10, so a tenth leaves no room for a new one.
@@ -826,7 +830,7 @@ A plugin can declare its own events, such as `canvas.selectionChanged`, and emit
 
 ### 8.4 The core's named events
 
-Panels are named by their id (`ECSPanel_GetID`, `panel:getId()`); `ECSLayout_FindPanel(id)` and `ecs.layout.findPanel(id)` find them.
+Panels are named by their id (`ECSPanel_GetID`, `panel:getId()`); `ECSLayout_FindPanel(id)` and `ecs.layout.findPanel(id)` find them. `ECSLayout_FindByType(type)` and `ecs.layout.findByType(type)` find an open panel of a type, one in the current workspace first, so a menu entry that shows a panel focuses the open one rather than opening another.
 
 | Event                   | Value                                                                                                                                     | When                                                                      |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -1269,7 +1273,7 @@ The plugin list is the first-party Lua plugin `plugins`, in OpenECS-std (17.7). 
 ## 13. Presets and sessions
 
 - A **preset** is a hand-written Lua file that describes a tool: its identity, a name, an icon and an application id, so each tool is its own application on the desktop; the plugins it needs; settings and keys; and its workspaces and panels. A preset assembles the tool, so it may do what plugins may not, such as binding keys for the whole tool. It may use loops and conditions, but cannot call the core or plugins while it is read (11.2).
-- A **session** has the format of a preset, and OpenECS writes it. A tool starts from its preset; with the setting that keeps sessions, off by default, OpenECS saves the session when the user quits and restores it the next time. Nothing is saved while OpenECS runs. The user can save a session to a file and open it later. A session is a snapshot, with no link back to its preset.
+- A **session** has the format of a preset, and OpenECS writes it. A tool starts from its preset; with the setting that keeps sessions, off by default, OpenECS saves the session when the user quits and restores it the next time. Nothing is saved while OpenECS runs. The user can save a session to a file and open it later. A session names its preset: when it opens, the preset gives the tool's settings, keys and the rest again, and the session keeps what the user made (13.5).
 - Applying a session destroys nothing it cannot understand: a missing panel type gets a placeholder that keeps the panel's saved state, and one bad panel does not stop the rest. Each panel type and plugin owns its state's format, with a version, and is told which version it reads.
 
 ### 13.1 Format
@@ -1280,7 +1284,7 @@ Presets and sessions share one format: a Lua file that returns a table.
 
 ```lua
 return {
-  format = 3,                                -- version of this file format
+  format = 4,                                -- version of this file format
   name = "paint",
   version = "1.0.0",
   app = { id = "org.example.Paint", name = "Paint", icon = "paint.png",
@@ -1309,14 +1313,14 @@ return {
 - A workspace can have its own `keys`, a keys table (7.8).
 - A panel's saved state is its `state` field, and the state's version is `stateVersion`.
 - A panel's `id` that another panel has, or that is out of range, is reported, and the panel gets a new one.
-- Sessions also store each panel's `id`, each workspace's `focus` (a panel id), each group's `shown` panel and `maximized` mark, the `currentWorkspace`, and `pluginState`: for each plugin's name, its `state` and `stateVersion`.
+- Sessions also store each panel's `id`, each workspace's `focus` (a panel id), each group's `shown` panel and `maximized` mark, the `currentWorkspace`, `pluginState`: for each plugin's name, its `state` and `stateVersion`, and `preset`: the preset the session came from, by its name or its path (13.4).
 - `enabled` and `disabled` are lists of plugins' names, which enabling and disabling plugins write (9.10).
 - A plugin saves state of its own, apart from its panels', with the `SaveState` and `RestoreState` functions of its description (9.4). The state of a plugin that is not loaded stays in the session.
 - The app id matches the name of the tool's `.desktop` file (13.9).
 - `app.icon` is a path relative to the preset's folder. `app.categories` and `app.mimeTypes` are lists of texts for the tool's desktop entry (13.9).
-- OpenECS reads formats 1 to 3, and writes format 3. Format 2 adds `app.categories` and `app.mimeTypes`, and format 3 adds `enabled` and `disabled`.
+- OpenECS reads formats 1 to 4, and writes format 4. Format 2 adds `app.categories` and `app.mimeTypes`, format 3 adds `enabled` and `disabled`, and format 4 adds `preset`.
 - A preset with `listed = false` is left out of the list of presets (13.7), as the launcher's own preset is.
-- A preset's `hint` tells a new user what to try first, such as the keys to press. The title bar that OpenECS draws (6.11) shows it after the tool's menus and buttons, in dim text; one that does not fit slides. With the system's title bar, it does not show. A session keeps it, as it keeps the preset's other fields.
+- A preset's `hint` tells a new user what to try first, such as the keys to press. The title bar that OpenECS draws (6.11) shows it after the tool's menus and buttons, in dim text; one that does not fit slides. With the system's title bar, it does not show. A session takes it from its preset, as it takes the preset's other fields (13.5).
 
 ### 13.3 Applying a session
 
@@ -1334,16 +1338,19 @@ The core converts only layout data.
 - The writer is a short Lua function embedded in the executable. It uses `string.format("%q", x)`, so strings read back exactly. Numbers are written in the shortest form that reads back exactly.
 - Named fields are read and written in the order of their names, so the same session always writes the same file.
 - A session is written from the file it came from, with the current workspaces. So fields that the core does not use are kept.
+- A session names its preset in `preset`: by the name the preset was found by, so it is found again when OpenECS moves, or by its absolute path. A session that does not know its preset keeps the `preset` it was read with, or has none.
 - `pluginsDir` is written as an absolute path, resolved from the preset's folder and the current folder, so a session opened from another folder, such as the launcher's, finds the preset's plugins.
 - A file is written to a temporary file, then renamed over the old one, so it is never left half-written.
 - `ECSSession_Save(path)`, and in Lua `ecs.session.save(path)`, write the session to a file at any time. Keys run `ecs.session.save`, which asks for the file with a save dialog that starts in the folder of saved sessions (16) and suggests a file named after the preset. A chosen name without `.lua` gets it.
-- The core's setting `ecs.keepSession`, off by default, keeps the tool's session between runs: quitting saves it as the tool's last session, and the next start of the same tool opens it instead of the preset. The core reads the setting before it chooses what to open, and again when the tool quits. A last session that cannot be read, such as one of a newer format, is reported and renamed with `.unreadable` after its name, and the tool starts from its preset.
+- The core's setting `ecs.keepSession`, off by default, keeps the tool's session between runs: quitting saves it as the tool's last session, and the next start of the same tool opens it instead of the preset, with the preset's menus, keys and settings as the preset gives them then (13.5). The core reads the setting before it chooses what to open, and again when the tool quits. A last session that cannot be read, such as one of a newer format, is reported and renamed with `.unreadable` after its name, and the tool starts from its preset.
 
 ### 13.5 Opening a session or a preset
 
 - `ECSSession_Open(path)`, and in Lua `ecs.session.open(path)`, open a session in place of the current one. They refuse a preset, which `ECSSession_OpenPreset` opens. Keys run `ecs.session.open`, which asks for the file with an open dialog that starts in the folder of saved sessions (16).
 - `ECSSession_OpenPreset(nameOrPath)`, and in Lua `ecs.session.openPreset(nameOrPath)`, open a preset's tool in place of the current one. The name is looked up as `--preset` looks it up (13.6). The tool starts as at a start from the desktop: from its last session if `ecs.keepSession` is on and it has one (13.4).
 - A file without a list of workspaces is reported, and nothing changes.
+- A session that names its preset takes the preset's fields from the preset again, so a tool that changes its preset, such as its menus, shows the change in a kept session too. The session keeps what the user made: `workspaces`, with their panels, places, locks and the panels' saved state, `currentWorkspace`, `pluginState`, `enabled` and `disabled` (9.10). The preset gives every other field: its identity, `depends`, `pluginsDir`, `open`, `settings`, `keys` and `hint`. A workspace takes the `keys` of the preset's workspace of the same name; one that the preset does not have keeps its own. The user's own settings and keys stay above the preset's, in the user's settings file (12.3).
+- A `preset` that is a name is looked up as `--preset` looks it up (13.6), and a path is relative to the session's folder, unless it is absolute. A session that names no preset, or whose preset is gone or cannot be read, opens as it was saved, with the preset's fields it kept; the second is reported.
 - The core asks about unsaved work (4.5). When the dialog cannot be shown, the work is kept and nothing is opened.
 - When the current pass of the main loop ends, OpenECS shuts down from step 2 of 2.4, so the tool's last session is saved if `ecs.keepSession` is on. Then the program replaces itself with `OpenECS --session FILE`, or `OpenECS --preset FILE` for a preset. So the identity, plugins and settings of the new tool apply as at a start.
 - A test cannot open a session or a preset (17.5).
@@ -1363,7 +1370,7 @@ OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-t|--test FILE
 - `--install` adds the preset's tool to the system's application launcher, and `--uninstall` removes it; both exit without starting the tool (13.9).
 - Without `--preset` and `--session`, OpenECS starts with the preset `launcher` (13.8).
 - A preset's name is looked up in the user's presets, then in the first-party presets (16). A name that has a `/` or ends with `.lua` is a path.
-- A session's identity wins over the preset's, so the session is saved again as the last session of its own tool, if `ecs.keepSession` is on.
+- A session's identity, which its own preset gives (13.5), wins over the preset's, so the session is saved again as the last session of its own tool, if `ecs.keepSession` is on.
 - Files are passed to the function that the preset or session names in `open`. Its signature is `void(string)`. It is called once for each file, in order, once the session is built (2.3). Without an `open` function, the files are reported and not opened.
 - A tool's `.desktop` file runs, for example, `OpenECS --preset paint %F` (13.9).
 
@@ -1530,10 +1537,10 @@ OpenECS follows the XDG Base Directory specification:
 ### 17.5 Tests
 
 - The examples are the tests (17.6). A test is a Lua file of an example whose name starts with `test`. Every build runs it with `OpenECS --test FILE`: a Debug build checks memory with the sanitizers, and a Release build runs at the speed users get.
-- The file returns a table: `preset`, the preset to start from (a name, or a path relative to the test file; `launcher` if left out), `files`, paths relative to the test file that are opened as if the command line named them (13.6), `presets` and `sessions`, folders relative to the test file that stand for the user's presets and the saved sessions (16), and `run`, a function that gets the `test` table.
+- The file returns a table: `preset`, the preset to start from (a name, or a path relative to the test file; `launcher` if left out), `files`, paths relative to the test file that are opened as if the command line named them (13.6), `presets` and `sessions`, folders relative to the test file that stand for the user's presets and the saved sessions (16), `session`, a session relative to the test file that the test starts from in place of its preset, as `--session` does (13.6), and `run`, a function that gets the `test` table.
 - The examples teach plugin authors and check that the core and the standard plugins work, with one set of files. A feature of the core or of a standard plugin is checked by the test of the example that shows it.
 - Tests run from the build's copy of the examples, `bin/examples/`, so a test reads the build's copies of the plugin header, `ecs.lua` and the core's settings file.
-- A test starts from its preset alone. It loads only the plugins its preset names, not those that the settings files name for every tool (12.3). It reads none of the user's settings, plugins or sessions, and writes no session and no log file. SDL's offscreen video driver, software renderer and dummy audio driver are the defaults, so a test needs no display and makes no sound. It sees no real gamepad, only the virtual ones it plugs in; the variables `SDL_VIDEO_DRIVER`, `SDL_RENDER_DRIVER` and `SDL_AUDIO_DRIVER` choose others, for example to watch a test.
+- A test starts from its preset, or its session, alone. It loads only the plugins its preset names, not those that the settings files name for every tool (12.3). It reads none of the user's settings, plugins or sessions, and writes no session and no log file. SDL's offscreen video driver, software renderer and dummy audio driver are the defaults, so a test needs no display and makes no sound. It sees no real gamepad, only the virtual ones it plugs in; the variables `SDL_VIDEO_DRIVER`, `SDL_RENDER_DRIVER` and `SDL_AUDIO_DRIVER` choose others, for example to watch a test.
 - `run` is a coroutine in the main loop. A function that sends input or waits pauses it. Each input event gets its own pass of the loop, and `run` goes on when the last one is handled, its events are delivered and the window is drawn. While a test runs, frames are not paced (3.1).
 - The `test` table:
 

@@ -3507,7 +3507,7 @@ void ECSIWindow_PointerLeave(void)
     ECSIWindow_HoverTitle(-1.0f, -1.0f);
 }
 
-/// @brief Drags the dragged dividers to the pointer, lining each up with a divider near it, so edges meet.
+/// @brief Drags the dragged dividers to the pointer, lining each up with a divider near it, so edges meet, or with equal sizes of its split.
 static void ECSIWindow_DragDividers(f32 x, f32 y)
 {
     const ECSIRoot *root = ECSIWindow_RootOf(WINDOW.eventWindow);

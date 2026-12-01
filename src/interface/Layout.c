@@ -1768,7 +1768,7 @@ SDL_FRect ECSILayout_DividerRect(ECSIDivider divider)
     return ECSILayout_GapOf(divider.split, divider.index);
 }
 
-/// @brief Finds the middle of the divider of the given direction nearest to a position across it, other than the dragged ones, while the tree is walked.
+/// @brief Finds the middle nearest to a position across the dividers of the given direction, among those a dragged divider lines up with.
 typedef struct ECSIDividerSnap
 {
     const ECSIDivider *dragged;
@@ -1778,6 +1778,39 @@ typedef struct ECSIDividerSnap
     f32 best;      // the nearest middle so far
     f32 distance;  // how far it is; it lines up only within the snap distance
 } ECSIDividerSnap;
+
+/// @brief Takes a middle that a dragged divider can line up with, if it is the nearest so far.
+static void ECSILayout_OfferSnap(ECSIDividerSnap *snap, f32 middle)
+{
+    if (SDL_fabsf(middle - snap->position) < snap->distance)
+    {
+        snap->best = middle;
+        snap->distance = SDL_fabsf(middle - snap->position);
+    }
+}
+
+/// @brief Offers the middles where a dragged divider's split has equal children, and where the two children beside it are equal.
+static void ECSILayout_OfferShares(ECSIDivider divider, ECSIDividerSnap *snap)
+{
+    const ECSINode *split = divider.split;
+    f32 size = ECSILayout_GetDividerSize();
+    usz count = arrlenu(split->children);
+    f32 start = split->vertical ? split->y : split->x;
+    f32 equal = ((split->vertical ? split->height : split->width) - size * (f32)(count - 1)) / (f32)count;
+
+    // the k-th divider of n equal children
+    for (usz k = 1; k < count; k++)
+    {
+        ECSILayout_OfferSnap(snap, start + (equal + size) * (f32)k - size / 2.0f);
+    }
+
+    // the middle of the two children beside it
+    const ECSINode *first = split->children[divider.index];
+    const ECSINode *second = split->children[divider.index + 1];
+    f32 low = split->vertical ? first->y : first->x;
+    f32 high = split->vertical ? second->y + second->height : second->x + second->width;
+    ECSILayout_OfferSnap(snap, (low + high) / 2.0f);
+}
 
 static void ECSILayout_FindSnap(const ECSINode *node, ECSIDividerSnap *snap)
 {
@@ -1798,10 +1831,9 @@ static void ECSILayout_FindSnap(const ECSINode *node, ECSIDividerSnap *snap)
         SDL_FRect gap = ECSILayout_GapOf(node, i);
         f32 middle = node->vertical ? gap.y + gap.h / 2.0f : gap.x + gap.w / 2.0f;
 
-        if (!dragged && SDL_fabsf(middle - snap->position) < snap->distance)
+        if (!dragged)
         {
-            snap->best = middle;
-            snap->distance = SDL_fabsf(middle - snap->position);
+            ECSILayout_OfferSnap(snap, middle);
         }
     }
 
@@ -1817,6 +1849,15 @@ f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz
 
     ECSIDividerSnap snap = {dragged, draggedCount, vertical, position, position, OPENECS_DIVIDER_SNAP * ECSIPanels_GetScale()};
     ECSILayout_FindSnap(root == nullptr || root->maximized != nullptr ? nullptr : root->tree, &snap);
+
+    for (usz i = 0; root != nullptr && root->maximized == nullptr && i < draggedCount; i++)
+    {
+        if (dragged[i].split->vertical == vertical)
+        {
+            ECSILayout_OfferShares(dragged[i], &snap);
+        }
+    }
+
     return snap.best;
 }
 
@@ -2404,6 +2445,40 @@ ECSPanel ECSLayout_FindPanel(u32 id)
     for (usz i = 0; found == nullptr && i < arrlenu(panels); i++)
     {
         found = ECSPanel_GetID(panels[i]) == id ? panels[i] : nullptr;
+    }
+
+    arrfree(panels);
+    return found;
+}
+
+ECSPanel ECSLayout_FindByType(const char *type)
+{
+    ECSILog_Check(type != nullptr, nullptr);
+
+    // the current workspace first, so a menu that shows a panel of a type focuses the one the user sees
+    ECSPanel *panels = nullptr;
+
+    if (arrlenu(LAYOUT.workspaces) > 0)
+    {
+        for (usz j = 0; j < arrlenu(LAYOUT.workspaces[LAYOUT.current].roots); j++)
+        {
+            ECSILayout_CollectPanels(LAYOUT.workspaces[LAYOUT.current].roots[j]->tree, &panels);
+        }
+    }
+
+    ECSPanel *all = ECSILayout_GetPanels();
+
+    for (usz i = 0; i < arrlenu(all); i++)
+    {
+        arrput(panels, all[i]);
+    }
+
+    arrfree(all);
+    ECSPanel found = nullptr;
+
+    for (usz i = 0; found == nullptr && i < arrlenu(panels); i++)
+    {
+        found = SDL_strcmp(ECSPanel_GetType(panels[i]), type) == 0 ? panels[i] : nullptr;
     }
 
     arrfree(panels);

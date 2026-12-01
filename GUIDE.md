@@ -22,13 +22,13 @@ A tool made with OpenECS, such as a paint program or a log viewer, is OpenECS wi
 - From a terminal: `OpenECS --preset PRESET`, with the name of a preset or the path of a preset file.
 - Started without a preset, OpenECS shows the **launcher**, which lists the presets and the saved sessions, and opens the one you choose.
 
-A tool starts as its preset arranges it. With the setting `ecs.keepSession` on, it saves its arrangement when you quit and comes back to it next time; `--fresh` starts from the preset all the same. See `OpenECS --help`.
+A tool starts as its preset arranges it. With the setting `ecs.keepSession` on, it saves its arrangement when you quit and comes back to it next time; `--fresh` starts from the preset all the same. Your arrangement keeps your workspaces, panels and what they hold; the menus, keys and settings come from the preset, so a new version of the tool shows its changes. A saved session does the same when you open it. See `OpenECS --help`.
 
 ## 3. Panels and workspaces
 
 - The window is divided into **panels**, such as a canvas, a palette or a list. Panels in the same place share a **tab row**; a panel alone shows none, and a small **grip** appears when the pointer comes near its top edge. A panel may show a **badge** after its title, such as how many messages came while it was hidden; a panel alone with a badge shows its grip all the time.
 - Drag a tab or a grip to move a panel: onto the centre of another panel to share its place, near an edge to split it, or out of the window into a window of its own. The place where it will land is highlighted.
-- Drag the gap between panels to change their sizes; the gap under the pointer shows a line in the accent colour. Where gaps meet, the pointer shows four ways, a square marks the crossing, and a drag changes the sizes both ways at once. A gap dragged near another gap of the same direction lines up with it.
+- Drag the gap between panels to change their sizes; the gap under the pointer shows a line in the accent colour. Where gaps meet, the pointer shows four ways, a square marks the crossing, and a drag changes the sizes both ways at once. A gap dragged near another gap of the same direction lines up with it, and so does a gap dragged near where the panels of its row or column would all be the same size, or the two panels beside it would.
 - To fill a place in the layout, such as a split's other side, open a **Spacer** from the list of panels (the prefix, then .) and drag it there. A panel that you open from the list while the spacer has the focus opens beside it, in its group.
 - Scroll the wheel over a tab row to show the next or the previous tab.
 - Right-click a tab, a grip or the rest of a tab row for the panel's menu. It is the same menu from each: close the panel or all the panels of its place, maximize, pop out, show another tab, move to another workspace or a new one, and what the panel adds.
