@@ -287,14 +287,15 @@ usz ECSILayout_DividersAt(const ECSIRoot *root, f32 x, f32 y, ECSIDivider retDiv
 /// @return The gap, in layout units.
 SDL_FRect ECSILayout_DividerRect(ECSIDivider divider);
 
-/// @brief Lines a dragged divider up with another divider of the same direction that is near: the middle of the nearest one within a few layout
-/// units of a position, other than the dragged ones.
+/// @brief Lines a dragged divider up with what is near: the nearest, within a few layout units of a position, of the middles of the other
+/// dividers of the same direction, the places where the dragged divider's split has equal children, and the middle of the two children beside
+/// it.
 /// @param root The root, or nullptr for none.
 /// @param dragged The dragged dividers.
 /// @param draggedCount How many there are.
 /// @param vertical The direction of the splits whose dividers it lines up with: true for dividers across a vertical split, at a height.
 /// @param position The position across those dividers, a height for a vertical split, in layout units.
-/// @return The middle of the divider it lines up with, or the position itself.
+/// @return The middle it lines up with, or the position itself.
 f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz draggedCount, bool vertical, f32 position);
 
 /// @brief Moves a divider to a point. Fixed children keep fixed sizes; shared children turn their sizes into shares.

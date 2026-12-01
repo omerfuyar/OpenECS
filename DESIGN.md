@@ -564,7 +564,11 @@ After every operation:
 - A press on a divider's gap, or within 2 layout units beside it, over the edge of a group, drags it; the divider moves with the pointer from where it was pressed, so it does not jump. Moves over a divider go to no panel.
 - Where splits meet, as a divider ends on a divider of the other direction, a press within `ecs.dividerSize` layout units of that end, and the 2 beside it, drags both dividers at once.
 - The dividers under the pointer, and those dragged, show a line of the accent colour, 2 layout units thick, along their middle. Where splits meet, a square of the accent colour marks where they cross.
-- A dragged divider lines up with a divider of the same direction anywhere in its OS window whose middle is within 6 layout units of where the pointer would put it, so the edges of groups in different splits meet. Nothing turns it off: a divider that should stay a few units away from another is dragged further first.
+- A dragged divider lines up with the nearest of these places within 6 layout units of where the pointer would put it:
+  - the middle of a divider of the same direction anywhere in its OS window, so the edges of groups in different splits meet;
+  - where its split's children would all be equal: with n children, the k-th divider of n equal sizes, such as a half with two children, or a third and two thirds with three;
+  - the middle of the two children beside it, where they are equal.
+- Lining up moves only the dragged divider, so the other children of its split keep their sizes. Nothing turns it off: a divider that should stay a few units away from such a place is dragged further first.
 
 ### 6.4 Grips and locked groups
 
