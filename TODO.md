@@ -15,6 +15,19 @@ What the owner wants worked on, in no fixed order. Each one is described further
 - **The Wayland tests one at a time.** The checks run the tests on Wayland one at a time (DESIGN 19.3): run at once in one headless sway, about a third of them fail, as their windows share its screen and its focus and sway tiles them to other sizes. That run takes about 3.5 minutes here, and 5 in the checks. A sway for each test that runs at once would let them run together, but each test then needs its own `WAYLAND_DISPLAY`, which shuild's `--test` does not give.
 - **Releases for other platforms.** The release workflow has entries for Linux on aarch64 and macOS, commented out; they are not worked on for now, and aarch64 waits for 1.0.0 (DESIGN 19.4). macOS would need libffi's configuration for it, and its own linker flags.
 
+The owner's ideas of 2026-12-01, not chosen or planned yet:
+
+- **Closing a panel by dragging it to a window's edge.** A panel dragged to an edge of its OS window and dropped there would close, as a quick way out; today that drop docks it along the edge (6.7). Open: where the closing zone is, and how it differs from docking.
+- **The pointer's shape across the tool.** A cursor API in the core, from C and Lua, so a plugin shows a two-sided horizontal arrow over a number field or slider that drags, as Unity's do, and a grab shape while anything drags, in every panel and in the core's own drags. DESIGN 4.6 already names a pointer shape that is not built (see the audit below).
+- **Turning off the core's highlight of a drop target.** A panel that accepts dropped data is highlighted while data is dragged onto it (7.9); a tool that draws its own marks, such as ONLR's node view and node hierarchy, would turn the core's off, for a panel type or a drag.
+- **A starting folder for the file dialog.** The core's dialogs already start in `ECSDialogDesc.location`, `location` in Lua (7.7); the owner asked for a starting folder, so find the dialogs of std and the tools that open without one, and give each the folder of what it works on.
+- **Removing everything OpenECS stores on a computer.** One way, such as a command-line option, that removes the sessions, the settings, the state folder, the log and any cache, and the desktop entries, so OpenECS leaves nothing behind (DESIGN 16).
+- **Reaching another plugin's functions without a signature in C.** A C plugin calls another's functions through `ECSService_GetFunction` with a signature, as std's `Audio.c` does with "The functions of mixer that audio uses"; a header that the build generates for each plugin, as ui's `header.h` is by hand, could hide the lookup behind plain C functions.
+- **Where plugins are looked for.** A way to name more plugin folders, such as a setting or a command-line option, besides the preset's `pluginsDir`, the user's folder and the tool's own (DESIGN 16); and a helper that builds a C plugin outside std's build, for a plugin of one's own.
+- **An output folder for OpenECS's build.** An option `-o` or `--output` of `shuild.c` that names where the build goes, in place of `build/`.
+- **A pink theme**, beside the others of DESIGN 12.4.
+- **Tabs a shade apart from the background.** A tab row's tabs, which are not shown, would be a little lighter or darker than the room between panels, so they read as tabs (12.4's `tab` and `background`).
+
 What follows comes from an audit of the documents against what the code does, each checked at the lines it names. "Doc" is the side the item recommends changing when it says so.
 
 - **ecs.lua has no `ecs.panel.reloadPlugin`.** DESIGN 7.5 lists it (`DESIGN.md:715`), `resources/settings.lua:32` binds Ctrl+R to it, and `src/interface/Menus.c:732` registers it, so Lua can call it; `include/ecs.lua:366` has only `ecs.panel.restart`. Add it to ecs.lua with "Keys can run it.", as 11.5 asks.
@@ -49,7 +62,6 @@ What follows comes from an audit of the documents against what the code does, ea
 - **Two sizes no document states.** A pop-out window is at least 200 units each way (`src/interface/Layout.c:18`), though `DESIGN.md:630` says it "has the panel's size"; `ecs.gripHeight` (`src/interface/Window.c:116`) is in no section, though 6.4 describes the grip. Add both.
 - **The pop-out lock message reads "popOutRoot it out".** `src/interface/Layout.c:1711`. Write "pop it out".
 - **Three cross-references point at their own section.** `DESIGN.md:566` names 6.5 inside 6.5, `:582` names 6.6 inside 6.6, and `:741` names 7.8 inside 7.8. Drop them.
-- **GUIDE's key table misses keys a user needs.** `GUIDE.md:41-59` has no A (`ecs.app.menu`), the only way to the menus with `ecs.titleBar` off (`DESIGN.md:612`), no W, and no L, Shift+X, R, Ctrl+R or Shift+R (`resources/settings.lua:28-34`, `:58-59`). Add at least A, W and L.
 - **GUIDE never says what locking does.** No word of GUIDE names it, and `GUIDE.md:32` lists the panel menu as "close, maximize, pop out, move to another workspace or a new one"; a locked group loses close and move (`src/interface/Menus.c:966-971`), which a user who locked one by chance cannot explain. Add a line on locking and its key.
 - **GUIDE's title bar has conditions it does not say.** `GUIDE.md:33` "the current workspace's name opens a list of the workspaces", but it shows only with two workspaces or more (`src/interface/Menus.c:848`) and room for it (`src/interface/Window.c:1018`), and with `ecs.titleBar` off no menus show. Name the prefix, then W or A, as the other way.
 
@@ -61,6 +73,12 @@ The plugins of [OpenECS-std](https://github.com/omerfuyar/OpenECS-std); [its DES
 - **fs: more of what a files panel needs.** Moving a file to the system's trash, for the files panel's `delete`; and a file's permissions, such as whether it runs as a program.
 - **The hot standard plugins in C.** Std's plugins should be as fast as they can be, so the ones that run in every frame of every tool are written in C, and the high-level panels that a user opens now and then stay in Lua: files, console, settings, keys, profiler, launcher, plugins, panels and viewer. ui comes first: every panel built with it lays out, measures text and paints through it on each frame it draws, and its `init.lua`, about 5,800 lines, is at Lua's limit of 200 local variables in its main chunk, so a change that adds a top-level local does not load. Its Lua functions stay as they are for Lua plugins, called through the plugin interface as C plugins' are, so a feature still works from C and from Lua alike. Decide the elements' model first, such as what a label may hold, so the rewrite is done once. Measure a tool's frame with the profiler before and after. Open: whether ui's C builds on Clay, which the core uses for its own interface but hides from plugins, so std would carry its own copy; and whether another plugin is hot enough to follow.
 - **ui: a double click on an item.** `tree` and `list` give a click to `onActivate`, so the files panel (29) and the console (31) each time a second click themselves, within 0.4 seconds. They should give a double click to its own handler.
+
+The owner's ideas of 2026-12-01, not chosen or planned yet:
+
+- **ui: hex in the colour picker.** A field in the picker where a colour is typed as `#RRGGBB` or `#RRGGBBAA`.
+- **ui: a curve editor.** An element that edits a curve by its points and their handles, such as an easing or a gradient over time.
+- **settings: a path setting's button.** A setting of the type `path` shows a button beside its field that opens the system's file dialog, as ONLR's `onlr.love` wants.
 
 From the audit of the documents against the code; paths are OpenECS-std's.
 
