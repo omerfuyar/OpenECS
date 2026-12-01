@@ -5054,14 +5054,6 @@ SHUResult ECSStruct_Register(ECSPlugin plugin, const char *name, const char *fie
     return result;
 }
 
-SHUResult ECSIServices_RegisterCoreStruct(const char *name, const char *fields)
-{
-    SDL_assert(SDL_strncmp(name, "ecs.", 4) == 0);
-    SDL_assert(fields != nullptr);
-
-    return ECSIStructs_Register(nullptr, name, fields);
-}
-
 /// @brief Sets the function on top of the stack as a method of a struct type, which is also an operator if its name makes one; pops it.
 static void ECSIStructs_SetMethod(lua_State *state, const ECSIStructType *type, const char *method)
 {

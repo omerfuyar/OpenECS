@@ -865,6 +865,12 @@ static SHUResult ECSIPlugins_LoadAll(const ECSValue *plugins, const char *depend
     return loader.result;
 }
 
+/// @brief Tells whether the callback that runs on this thread misused a function, so its error is not reported twice.
+static bool ECSIPlugin_IsMisusing(void)
+{
+    return PLUGINS_THREAD.callback != nullptr && PLUGINS_THREAD.callback->misuse != nullptr;
+}
+
 #pragma endregion Source Only
 
 SHUResult ECSIPlugins_Load(const char *const *folders, usz folderCount, const ECSValue *plugins, const char *neededBy)
@@ -1285,12 +1291,6 @@ SHUResult ECSIPlugins_ForEach(ECSIPluginsVisitFunction Visit, void *data)
     return result;
 }
 
-bool ECSIPlugin_IsEnabled(ECSPlugin plugin)
-{
-    SDL_assert(plugin != nullptr);
-    return ECSIPlugin_Runs(plugin);
-}
-
 void ECSIPlugin_StopWork(ECSPlugin plugin)
 {
     SDL_assert(plugin != nullptr);
@@ -1332,14 +1332,6 @@ void ECSIPlugins_SetWaiting(const char *name, bool waits)
     {
         plugin->waits = waits;
     }
-}
-
-bool ECSIPlugins_Waits(const char *name)
-{
-    SDL_assert(name != nullptr);
-
-    ECSIPlugin *plugin = ECSIPlugin_Find(name);
-    return plugin != nullptr && plugin->waits;
 }
 
 char **ECSIPlugins_FindChanged(void)
@@ -1770,9 +1762,4 @@ u64 ECSIPlugin_GetMisuseCount(void)
 const char *ECSIPlugin_GetLastMisuse(void)
 {
     return PLUGINS_THREAD.misuse != nullptr ? PLUGINS_THREAD.misuse : "a check failed";
-}
-
-bool ECSIPlugin_IsMisusing(void)
-{
-    return PLUGINS_THREAD.callback != nullptr && PLUGINS_THREAD.callback->misuse != nullptr;
 }

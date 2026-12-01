@@ -770,7 +770,7 @@ const char *ECSILua_CheckBytes(lua_State *state, int argument, usz *retLength, b
     return bytes;
 }
 
-const char *ECSILua_CheckLString(lua_State *state, int argument, usz *retLength)
+static const char *ECSILua_CheckLString(lua_State *state, int argument, usz *retLength)
 {
     size_t length = 0;
     const char *text = lua_tolstring(state, argument, &length);

@@ -113,6 +113,12 @@ static void ECSIDialogs_FreeWaiting(void)
     arrfree(DIALOGS.waiting);
 }
 
+/// @brief Asks the user with a message dialog that the core draws over an OS window, and waits for a button (DESIGN 7.7). No plugin code runs while it waits, as with a system dialog.
+/// @param buttons Texts of the buttons, from left to right; Return presses the chosen one, at first the first, and Escape the last.
+/// @param count Number of buttons, at least 1.
+/// @return The index of the pressed button, or -1 if no dialog can be shown, such as when one is shown already.
+static i32 ECSIDialogs_Ask(const char *title, const char *message, const char *const *buttons, usz count);
+
 #pragma endregion Source Only
 
 void ECSIDialogs_Initialize(void)
@@ -325,7 +331,7 @@ SHUResult ECSIDialogs_AnswerFile(const char *const *paths, usz count)
     return SHUResult_Ok;
 }
 
-i32 ECSIDialogs_Ask(const char *title, const char *message, const char *const *buttons, usz count)
+static i32 ECSIDialogs_Ask(const char *title, const char *message, const char *const *buttons, usz count)
 {
     SDL_assert(title != nullptr && message != nullptr && buttons != nullptr);
 

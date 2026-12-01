@@ -7,7 +7,7 @@ executable="$1"
 folder="$PWD/build/desktop"
 rm -rf "$folder"
 mkdir -p "$folder"
-cp resources/sample.png "$folder/icon.png"
+cp examples/s17_notify/alerts/icon.png "$folder/icon.png"
 cat > "$folder/preset.lua" << 'PRESET'
 return {
   format = 3,

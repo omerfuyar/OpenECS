@@ -167,7 +167,7 @@ Plugins talk only to the plugin API (2.2). They never receive an SDL, Lua, Clay 
 | Internal type                            | `ECSI` + PascalCase             | `ECSIPanel`, `ECSINode`, `ECSIZone`                               |
 | Internal function or function-like macro | `ECSI<Type or module>_<Verb>`   | `ECSIValue_Clear`, `ECSILayout_Tidy`, `ECSILua_Call`              |
 | Constant: macro or constant table        | `OPENECS_` + UPPER_SNAKE        | `OPENECS_API_VERSION`, `OPENECS_EXPORT`, `OPENECS_CORE_FUNCTIONS` |
-| Struct field, parameter, local variable  | camelCase                       | `stateVersion`, `minWidth`                                        |
+| Struct field, parameter, local variable  | camelCase                       | `stateVersion`, `redrawOn`                                        |
 | Function pointer field                   | PascalCase                      | `Create`, `Draw`, `SaveState`                                     |
 | Function pointer type                    | `ECS` + PascalCase + `Function` | `ECSTimerFunction`, `ECSPanelDrawFunction`                        |
 | Output parameter                         | `ret` + name                    | `retPanel`, `retTimer`                                            |
@@ -396,8 +396,6 @@ typedef struct ECSPanelTypeDesc
     u32 stateVersion;        // version of the saved state
     ECSSurfaceType surface;  // ECSSurfaceType_Pixels or ECSSurfaceType_Gpu
     bool continuous;         // draw every frame while visible
-    f32 minWidth;            // in layout units, 0 for none
-    f32 minHeight;
     const char *const *redrawOn; // names of events that draw every panel of the type again (4.3)
     usz redrawOnCount;
 
@@ -451,7 +449,7 @@ typedef struct ECSPanelTypeDesc
 
 - **Popups.** A panel opens a popup anchored to a rectangle given from its own corner: `ECSPopup_Open(panel, &popup, &desc)`, and in Lua `panel:openPopup(desc)`, which gives the popup. A plugin may open one from any shown panel, and the anchor may lie anywhere in the panel's OS window: `ECSPanel_GetPlace(panel)`, in Lua `panel.place`, gives the panel's place in its OS window and the window's size, in the panel's surface pixels. So the standard plugin keys shows the keys after the prefix at the bottom right of the focused panel's OS window (7.5). The description holds:
   - `type`: a menu, which takes the keys, or a tooltip, which takes no keys and no pointer events: they go to what is under it, as SDL's tooltip windows let them through (`ECSPopupType_Menu`, `ECSPopupType_Tooltip`; in Lua `"menu"` and `"tooltip"`).
-  - The anchor, a rectangle in the panel's surface pixels: `anchorX`, `anchorY`, `anchorWidth` and `anchorHeight`; in Lua `anchor = { x = 0, y = 0, width = 0, height = 0 }`.
+  - The anchor, in the panel's surface pixels: the left edge, the top and the height of what the popup opens next to, `anchorX`, `anchorY` and `anchorHeight`; in Lua `anchor = { x = 0, y = 0, height = 0 }`.
   - The popup's `width` and `height`, in layout units.
   - Its functions, which get the description's `data`: `Draw` draws its pixels surface, as a panel's `Draw` does; `Event` gets its pointer, wheel and key events, with positions in its surface pixels; `Closed` says it has closed. Only `Draw` is required. In Lua: `draw(surface)`, `event(event)` and `closed()`.
   - The popup opens below the anchor, with its left edge at the anchor's, or above the anchor if there is no room below.
@@ -524,7 +522,7 @@ typedef struct ECSSurface
 
 ## 6. Layout
 
-- Every OS window holds one **layout tree** of splits, groups and panels. A split divides an area horizontally or vertically, each part with a fixed size, such as a toolbar, or a share of the rest, so resizing keeps proportions. A group holds one or more panels in one place, one shown at a time. A panel type can declare a minimum size, which splits respect.
+- Every OS window holds one **layout tree** of splits, groups and panels. A split divides an area horizontally or vertically, each part with a fixed size, such as a toolbar, or a share of the rest, so resizing keeps proportions. A group holds one or more panels in one place, one shown at a time.
 - A group with two or more panels shows a **tab row**. The user drags a tab to move its panel, right-clicks it for the panel's menu, and middle-clicks it to close the panel; a right click on the rest of the row opens the shown panel's menu, and dragging the rest of the row moves the whole group. Tabs reorder by dragging, and the mouse wheel over the row shows the next or the previous tab. A tab shows the panel's title, its badge (4.2), a mark for unsaved work and a close button.
 - A group with one panel shows no tab row. Near the panel's top edge, the core shows a small **grip** with its title, which drags the panel, and a right click on it opens its menu (6.4).
 - Every layout change is a plain function: open, split, move, group, close, pop out, swap, resize a divider, move focus, maximize, switch workspace. The mouse only works out the arguments and calls the same function that a script would call, so a menu entry or a key can always do what dragging does (6.5).
@@ -560,7 +558,7 @@ After every operation:
 ### 6.3 Sizes
 
 - The layout tree fills its OS window below the title bar, less a margin of `ecs.dividerSize` layout units at each edge, as wide as the gap between groups, so no group meets the window's edge.
-- If an OS window is too small for all minimums, the last children are clipped.
+- If an OS window is too small for the fixed sizes of its children, the last children are clipped.
 - Dragging a divider next to a fixed-size child changes that child's fixed size.
 - Where splits meet, as a divider ends on a divider of the other direction, a press within `ecs.dividerSize` layout units of that end drags both dividers at once.
 
