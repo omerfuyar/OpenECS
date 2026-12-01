@@ -274,13 +274,28 @@ usz ECSILayout_IndexOf(const ECSINode *group, ECSPanel panel);
 /// @return The group, or nullptr.
 ECSINode *ECSILayout_GroupAt(const ECSIRoot *root, f32 x, f32 y);
 
-/// @brief Finds the dividers of a root at a point: the divider under it, and where splits meet, the divider of the other direction whose end is within a divider's size of it. A maximized group hides the dividers.
+/// @brief Finds the dividers of a root at a point: the divider under it, or a little beside its gap, and where splits meet, the divider of the other direction whose end is within a divider's size of it. A maximized group hides the dividers.
 /// @param root The root, or nullptr for none.
 /// @param x Horizontal position in layout units.
 /// @param y Vertical position in layout units.
 /// @param retDividers Gets the divider under the point, then the one that meets it.
 /// @return How many dividers there are at the point: 0, 1, or 2 where splits meet.
 usz ECSILayout_DividersAt(const ECSIRoot *root, f32 x, f32 y, ECSIDivider retDividers[2]);
+
+/// @brief Gets a divider's gap, between the child before it and the next one, across its whole split.
+/// @param divider The divider.
+/// @return The gap, in layout units.
+SDL_FRect ECSILayout_DividerRect(ECSIDivider divider);
+
+/// @brief Lines a dragged divider up with another divider of the same direction that is near: the middle of the nearest one within a few layout
+/// units of a position, other than the dragged ones.
+/// @param root The root, or nullptr for none.
+/// @param dragged The dragged dividers.
+/// @param draggedCount How many there are.
+/// @param vertical The direction of the splits whose dividers it lines up with: true for dividers across a vertical split, at a height.
+/// @param position The position across those dividers, a height for a vertical split, in layout units.
+/// @return The middle of the divider it lines up with, or the position itself.
+f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz draggedCount, bool vertical, f32 position);
 
 /// @brief Moves a divider to a point. Fixed children keep fixed sizes; shared children turn their sizes into shares.
 /// @param split The split.

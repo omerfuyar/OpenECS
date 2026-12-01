@@ -47,6 +47,9 @@
 /// @brief Radius of the corners of each group, in layout units.
 #define OPENECS_GROUP_RADIUS 6.0f
 
+/// @brief Thickness of the line that highlights a divider under the pointer, in layout units.
+#define OPENECS_DIVIDER_LINE 2.0f
+
 /// @brief How many straight steps draw the arc of a group's rounded corner.
 #define OPENECS_CORNER_STEPS 8
 
@@ -229,9 +232,14 @@ static struct
     u64 hintSince; // when the hint of the focused OS window began to slide, or 0 while no hint slides
     bool hintHeld; // the hint never slides, as in a test
 
-    ECSINode *gripGroup;         // lone group whose grip is shown, or nullptr
-    ECSIDivider dragDividers[2]; // the dragged dividers: two where splits meet
-    usz dragDividerCount;        // 0 while no divider is dragged
+    ECSINode *gripGroup;          // lone group whose grip is shown, or nullptr
+    ECSIDivider dragDividers[2];  // the dragged dividers: two where splits meet
+    usz dragDividerCount;         // 0 while no divider is dragged
+    f32 dragDividerX;             // how far right of the middle of the dragged divider across a horizontal split the press was, so it does not jump
+    f32 dragDividerY;             // how far below the middle of the dragged divider across a vertical split the press was
+    ECSIDivider hoverDividers[2]; // the dividers under the pointer, which are highlighted: two where splits meet
+    usz hoverDividerCount;        // 0 while the pointer is over no divider
+    ECSIOSWindow *hoverWindow;    // the OS window of hoverDividers
 
     u64 raises; // counts the OS windows' openings and focus changes, so the one in front is known (ECSIOSWindow.raised)
 
@@ -575,6 +583,7 @@ static void ECSIWindow_Forget(void)
     ECSIWindow_CancelDrag();
     WINDOW.gripGroup = nullptr;
     WINDOW.dragDividerCount = 0;
+    WINDOW.hoverDividerCount = 0;
 
     // a drop that waits on Wayland names a panel and nodes that may be gone, so it is dropped too, and the panel stays where it was
     WINDOW.pending.panel = nullptr;
@@ -1601,6 +1610,50 @@ static void ECSIWindow_DeclareBadgeGrip(ECSINode *group, void *userData)
     }
 }
 
+/// @brief Declares the highlight of the dividers under the pointer, or dragged: a thin line along each one, and where splits meet, a square where
+/// they cross.
+static void ECSIWindow_DeclareDividerMarks(void)
+{
+    f32 line = SDL_max(1.0f, ECSIWindow_Px(OPENECS_DIVIDER_LINE));
+    SDL_FRect gaps[2] = {0};
+
+    for (usz i = 0; i < WINDOW.hoverDividerCount; i++)
+    {
+        gaps[i] = ECSILayout_DividerRect(WINDOW.hoverDividers[i]);
+        bool across = WINDOW.hoverDividers[i].split->vertical;
+        SDL_FRect mark = across ? (SDL_FRect){gaps[i].x, SDL_roundf(gaps[i].y + (gaps[i].h - line) / 2.0f), gaps[i].w, line}
+                                : (SDL_FRect){SDL_roundf(gaps[i].x + (gaps[i].w - line) / 2.0f), gaps[i].y, line, gaps[i].h};
+
+        CLAY_AUTO_ID({
+            .layout = {.sizing = {CLAY_SIZING_FIXED(mark.w), CLAY_SIZING_FIXED(mark.h)}},
+            .backgroundColor = WINDOW.colors[ECSIColor_Accent],
+            .cornerRadius = CLAY_CORNER_RADIUS(line / 2.0f),
+            .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {mark.x, mark.y}, .zIndex = 2, .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH},
+        })
+        {
+        }
+    }
+
+    if (WINDOW.hoverDividerCount < 2)
+    {
+        return;
+    }
+
+    // the crossing: the width of the divider across a horizontal split, and the height of the one across a vertical split, a line wider each way
+    const SDL_FRect *standing = WINDOW.hoverDividers[0].split->vertical ? &gaps[1] : &gaps[0];
+    const SDL_FRect *lying = WINDOW.hoverDividers[0].split->vertical ? &gaps[0] : &gaps[1];
+    SDL_FRect cross = {standing->x - line, lying->y - line, standing->w + 2.0f * line, lying->h + 2.0f * line};
+
+    CLAY_AUTO_ID({
+        .layout = {.sizing = {CLAY_SIZING_FIXED(cross.w), CLAY_SIZING_FIXED(cross.h)}},
+        .backgroundColor = WINDOW.colors[ECSIColor_Accent],
+        .cornerRadius = CLAY_CORNER_RADIUS(line),
+        .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {cross.x, cross.y}, .zIndex = 2, .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH},
+    })
+    {
+    }
+}
+
 /// @brief Declares the highlight of the place where the dragged panel lands.
 static void ECSIWindow_DeclareDropMark(void)
 {
@@ -1706,6 +1759,11 @@ static Clay_RenderCommandArray ECSIWindow_DeclareInterface(ECSIOSWindow *osWindo
 
         ECSILayout_ForEachGroup(root, ECSIWindow_DeclareBadgeGrip, osWindow);
 
+        if (WINDOW.hoverDividerCount > 0 && WINDOW.hoverWindow == osWindow)
+        {
+            ECSIWindow_DeclareDividerMarks();
+        }
+
         if (WINDOW.gripGroup != nullptr && WINDOW.gripWindow == osWindow)
         {
             ECSIWindow_DeclareGrip(WINDOW.gripGroup, root, true);
@@ -1771,12 +1829,19 @@ static void ECSIWindow_ShowGroup(ECSINode *group, void *userData)
 
 static void ECSIWindow_ReleasePopup(ECSPopup popup);
 
+/// @brief Forgets the grip and the dividers that the pointer is over in an OS window that closes.
+static void ECSIWindow_ForgetHover(const ECSIOSWindow *osWindow)
+{
+    WINDOW.gripGroup = WINDOW.gripWindow == osWindow ? nullptr : WINDOW.gripGroup;
+    WINDOW.hoverDividerCount = WINDOW.hoverWindow == osWindow ? 0 : WINDOW.hoverDividerCount;
+}
+
 /// @brief Closes an OS window and frees what it holds. The window pointers that named it name the main window instead.
 static void ECSIWindow_CloseOS(ECSIOSWindow *osWindow)
 {
     ECSIOSWindow *main = arrlenu(WINDOW.windows) > 0 && WINDOW.windows[0] != osWindow ? WINDOW.windows[0] : nullptr;
     ECSIOSWindow **pointers[] = {&WINDOW.eventWindow, &WINDOW.gripWindow, &WINDOW.dropWindow, &WINDOW.dataWindow, &WINDOW.menuWindow, &WINDOW.pending.from, &WINDOW.dialogWindow};
-    WINDOW.gripGroup = WINDOW.gripWindow == osWindow ? nullptr : WINDOW.gripGroup;
+    ECSIWindow_ForgetHover(osWindow);
 
     for (usz i = 0; i < SDL_arraysize(pointers); i++)
     {
@@ -3314,6 +3379,22 @@ bool ECSIWindow_PointerDown(f32 x, f32 y)
     }
 
     WINDOW.dragDividerCount = ECSILayout_DividersAt(ECSIWindow_RootOf(osWindow), x, y, WINDOW.dragDividers);
+    WINDOW.dragDividerX = 0.0f;
+    WINDOW.dragDividerY = 0.0f;
+
+    for (usz i = 0; i < WINDOW.dragDividerCount; i++)
+    {
+        SDL_FRect gap = ECSILayout_DividerRect(WINDOW.dragDividers[i]);
+
+        if (WINDOW.dragDividers[i].split->vertical)
+        {
+            WINDOW.dragDividerY = y - (gap.y + gap.h / 2.0f);
+        }
+        else
+        {
+            WINDOW.dragDividerX = x - (gap.x + gap.w / 2.0f);
+        }
+    }
 
     if (WINDOW.dragDividerCount > 0)
     {
@@ -3426,6 +3507,61 @@ void ECSIWindow_PointerLeave(void)
     ECSIWindow_HoverTitle(-1.0f, -1.0f);
 }
 
+/// @brief Drags the dragged dividers to the pointer, lining each up with a divider near it, so edges meet.
+static void ECSIWindow_DragDividers(f32 x, f32 y)
+{
+    const ECSIRoot *root = ECSIWindow_RootOf(WINDOW.eventWindow);
+
+    for (usz i = 0; i < WINDOW.dragDividerCount; i++)
+    {
+        bool across = WINDOW.dragDividers[i].split->vertical;
+        f32 middleX = x - WINDOW.dragDividerX;
+        f32 middleY = y - WINDOW.dragDividerY;
+        f32 snappedX = across ? middleX : ECSILayout_SnapDivider(root, WINDOW.dragDividers, WINDOW.dragDividerCount, false, middleX);
+        f32 snappedY = across ? ECSILayout_SnapDivider(root, WINDOW.dragDividers, WINDOW.dragDividerCount, true, middleY) : middleY;
+        ECSILayout_MoveDivider(WINDOW.dragDividers[i].split, WINDOW.dragDividers[i].index, snappedX, snappedY);
+    }
+
+    ECSILayout_RequestFrame();
+}
+
+/// @brief Shows the pointer's shape over the dividers and while something is dragged, highlights the dividers under the pointer, and drags the
+/// dragged ones.
+/// @return true if the dividers take the move, so no panel gets it.
+static bool ECSIWindow_MoveOverDividers(f32 x, f32 y)
+{
+    // the pointer shows a divider can be dragged, four ways where splits meet, and while a panel is dragged
+    ECSIDivider dividers[2] = {WINDOW.dragDividers[0], WINDOW.dragDividers[1]};
+    usz count = WINDOW.dragDividerCount;
+
+    if (count == 0 && WINDOW.dragPanel == nullptr)
+    {
+        count = ECSILayout_DividersAt(ECSIWindow_RootOf(WINDOW.eventWindow), x, y, dividers);
+    }
+
+    ECSIWindow_SetCursor(count == 2        ? SDL_SYSTEM_CURSOR_MOVE
+                         : count == 1      ? (dividers[0].split->vertical ? SDL_SYSTEM_CURSOR_NS_RESIZE : SDL_SYSTEM_CURSOR_EW_RESIZE)
+                         : WINDOW.dragging ? SDL_SYSTEM_CURSOR_MOVE
+                                           : SDL_SYSTEM_CURSOR_DEFAULT);
+
+    // the dividers under the pointer, or dragged, are highlighted
+    if (count != WINDOW.hoverDividerCount || WINDOW.hoverWindow != WINDOW.eventWindow || SDL_memcmp(dividers, WINDOW.hoverDividers, count * sizeof(ECSIDivider)) != 0)
+    {
+        SDL_memcpy(WINDOW.hoverDividers, dividers, sizeof(dividers));
+        WINDOW.hoverDividerCount = count;
+        WINDOW.hoverWindow = WINDOW.eventWindow;
+        ECSILayout_RequestFrame();
+    }
+
+    if (WINDOW.dragDividerCount > 0)
+    {
+        ECSIWindow_DragDividers(x, y);
+    }
+
+    // a divider takes the move, so the panel it reaches into does not get it
+    return count > 0;
+}
+
 bool ECSIWindow_PointerMove(f32 x, f32 y)
 {
     ECSIWindow_HoverTitle(x, y);
@@ -3447,27 +3583,8 @@ bool ECSIWindow_PointerMove(f32 x, f32 y)
         WINDOW.dragging = true;
     }
 
-    // the pointer shows a divider can be dragged, four ways where splits meet, and while a panel is dragged
-    ECSIDivider dividers[2] = {WINDOW.dragDividers[0], WINDOW.dragDividers[1]};
-    usz count = WINDOW.dragDividerCount;
-
-    if (count == 0 && WINDOW.dragPanel == nullptr)
+    if (ECSIWindow_MoveOverDividers(x, y))
     {
-        count = ECSILayout_DividersAt(ECSIWindow_RootOf(WINDOW.eventWindow), x, y, dividers);
-    }
-
-    ECSIWindow_SetCursor(count == 2        ? SDL_SYSTEM_CURSOR_MOVE
-                         : count == 1      ? (dividers[0].split->vertical ? SDL_SYSTEM_CURSOR_NS_RESIZE : SDL_SYSTEM_CURSOR_EW_RESIZE)
-                         : WINDOW.dragging ? SDL_SYSTEM_CURSOR_MOVE
-                                           : SDL_SYSTEM_CURSOR_DEFAULT);
-
-    if (WINDOW.dragDividerCount > 0)
-    {
-        for (usz i = 0; i < WINDOW.dragDividerCount; i++)
-        {
-            ECSILayout_MoveDivider(WINDOW.dragDividers[i].split, WINDOW.dragDividers[i].index, x, y);
-        }
-
         return true;
     }
 

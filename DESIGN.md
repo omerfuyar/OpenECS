@@ -561,7 +561,10 @@ After every operation:
 - The layout tree fills its OS window below the title bar, less a margin of `ecs.dividerSize` layout units at each edge, as wide as the gap between groups, so no group meets the window's edge.
 - If an OS window is too small for the fixed sizes of its children, the last children are clipped.
 - Dragging a divider next to a fixed-size child changes that child's fixed size.
-- Where splits meet, as a divider ends on a divider of the other direction, a press within `ecs.dividerSize` layout units of that end drags both dividers at once.
+- A press on a divider's gap, or within 2 layout units beside it, over the edge of a group, drags it; the divider moves with the pointer from where it was pressed, so it does not jump. Moves over a divider go to no panel.
+- Where splits meet, as a divider ends on a divider of the other direction, a press within `ecs.dividerSize` layout units of that end, and the 2 beside it, drags both dividers at once.
+- The dividers under the pointer, and those dragged, show a line of the accent colour, 2 layout units thick, along their middle. Where splits meet, a square of the accent colour marks where they cross.
+- A dragged divider lines up with a divider of the same direction anywhere in its OS window whose middle is within 6 layout units of where the pointer would put it, so the edges of groups in different splits meet. Nothing turns it off: a divider that should stay a few units away from another is dragged further first.
 
 ### 6.4 Grips and locked groups
 
