@@ -1210,6 +1210,18 @@ OPENECS_EXPORT const char *ECSPanel_GetType(ECSPanel panel);
 /// @lua panel.place
 OPENECS_EXPORT void ECSPanel_GetPlace(ECSPanel panel, ECSPanelPlace *retPlace);
 
+/// @brief Finds where the title bar of a panel's OS window shows the button of ecs.titleButtons that runs a function, as its last frame drew it,
+/// from the panel's corner, in its surface pixels, so a popup can open below the button (DESIGN 6.11). Main thread only.
+/// @param panel The panel.
+/// @param function Name of the function, such as "onlr.palette".
+/// @param retX Gets the button's left edge, from the panel's; negative when the button is to the panel's left.
+/// @param retY Gets the button's top, from the panel's; negative above the panel.
+/// @param retWidth Gets the button's width.
+/// @param retHeight Gets the button's height.
+/// @return false while the panel is not shown, or its title bar does not show the button: it has no title bar, is too narrow, or has no such button.
+/// @lua panel:findTitleButton
+OPENECS_EXPORT bool ECSPanel_FindTitleButton(ECSPanel panel, const char *function, f32 *retX, f32 *retY, f32 *retWidth, f32 *retHeight);
+
 /// @brief Says whether a panel accepts typed text, and where its text cursor is. While the panel has focus and accepts text, it gets Text events, and the system's input method shows its window beside the cursor. A key that runs a binding types no text. Main thread only.
 /// @param panel The panel.
 /// @param accept true to accept text.
@@ -1269,6 +1281,18 @@ OPENECS_EXPORT void ECSPopup_Redraw(ECSPopup popup);
 /// @param height Height in layout units, more than 0.
 /// @lua popup:setSize
 OPENECS_EXPORT void ECSPopup_SetSize(ECSPopup popup, f32 width, f32 height);
+
+/// @brief Says whether a menu popup accepts typed text, and where its text cursor is, as ECSPanel_SetTextInput does for a panel. While it is the
+/// newest menu and accepts text, it gets Text events, the keys that type text type it, and the system's input method shows its window beside
+/// the cursor. A tooltip accepts none. Main thread only.
+/// @param popup The popup.
+/// @param accept true to accept text.
+/// @param x Horizontal position of the text cursor's rectangle, in the popup's surface pixels.
+/// @param y Vertical position of the rectangle, in the popup's surface pixels.
+/// @param width Width of the rectangle, in surface pixels.
+/// @param height Height of the rectangle, in surface pixels.
+/// @lua popup:setTextInput
+OPENECS_EXPORT void ECSPopup_SetTextInput(ECSPopup popup, bool accept, f32 x, f32 y, f32 width, f32 height);
 
 /// @brief Says which entries a menu popup shows, in order, and which is chosen, so a test can read them. Call it again when they change. Main thread only.
 /// @param popup The popup.

@@ -1774,6 +1774,34 @@ static int ECSIBindings_PanelSetTextInput(lua_State *state)
     return 0;
 }
 
+/// @brief panel:findTitleButton(function): where the title bar shows the button that runs a function, from the panel's corner, or nil.
+static int ECSIBindings_PanelFindTitleButton(lua_State *state)
+{
+    ECSPanel panel = ECSIBindings_CheckPanel(1);
+    const char *function = ECSILua_CheckString(state, 2);
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 width = 0.0f;
+    f32 height = 0.0f;
+
+    if (!ECSPanel_FindTitleButton(panel, function, &x, &y, &width, &height))
+    {
+        lua_pushnil(state);
+        return 1;
+    }
+
+    lua_createtable(state, 0, 4);
+    lua_pushnumber(state, x);
+    lua_setfield(state, -2, "x");
+    lua_pushnumber(state, y);
+    lua_setfield(state, -2, "y");
+    lua_pushnumber(state, width);
+    lua_setfield(state, -2, "width");
+    lua_pushnumber(state, height);
+    lua_setfield(state, -2, "height");
+    return 1;
+}
+
 /// @brief panel:setBadge(text, color): the badge after the panel's title; a colour text, such as "error", or nil for the text colour.
 static int ECSIBindings_PanelSetBadge(lua_State *state)
 {
@@ -1997,6 +2025,19 @@ static int ECSIBindings_PopupSetSize(lua_State *state)
     return 0;
 }
 
+/// @brief popup:setTextInput(accept, x, y, width, height): whether a menu takes typed text, and where its cursor is.
+static int ECSIBindings_PopupSetTextInput(lua_State *state)
+{
+    ECSPopup popup = ECSIBindings_CheckPopup(1);
+    bool accept = lua_toboolean(state, 2);
+    f32 x = (f32)ECSILua_OptNumber(state, 3, 0.0);
+    f32 y = (f32)ECSILua_OptNumber(state, 4, 0.0);
+    f32 width = (f32)ECSILua_OptNumber(state, 5, 0.0);
+    f32 height = (f32)ECSILua_OptNumber(state, 6, 0.0);
+    ECSPopup_SetTextInput(popup, accept, x, y, width, height);
+    return 0;
+}
+
 /// @brief popup:setItems(items): each item is { label, keys, enabled, chosen }; enabled is true when missing.
 static int ECSIBindings_PopupSetItems(lua_State *state)
 {
@@ -2041,6 +2082,7 @@ static const luaL_Reg OPENECS_BINDINGS_POPUP[] = {
     {"redraw", ECSIBindings_PopupRedraw},
     {"setSize", ECSIBindings_PopupSetSize},
     {"setItems", ECSIBindings_PopupSetItems},
+    {"setTextInput", ECSIBindings_PopupSetTextInput},
     {"openPopup", ECSIBindings_PopupOpenPopup},
     {nullptr, nullptr},
 };
@@ -2073,6 +2115,7 @@ static const luaL_Reg OPENECS_BINDINGS_PANEL_TABLE_FIELDS[] = {
 static const luaL_Reg OPENECS_BINDINGS_PANEL_METHODS[] = {
     {"openPopup", ECSIBindings_PanelOpenPopup},
     {"setTextInput", ECSIBindings_PanelSetTextInput},
+    {"findTitleButton", ECSIBindings_PanelFindTitleButton},
     {"setBadge", ECSIBindings_PanelSetBadge},
     {"acceptDrops", ECSIBindings_PanelAcceptDrops},
     {"startDrag", ECSIBindings_PanelStartDrag},

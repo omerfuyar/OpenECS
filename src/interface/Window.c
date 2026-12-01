@@ -35,6 +35,12 @@
 /// @brief Room left before the window buttons, so a window with many title bar parts can still be dragged, in layout units.
 #define OPENECS_TITLE_DRAG_ROOM 48.0f
 
+/// @brief The most buttons with side = "right" that the title bar shows.
+#define OPENECS_TITLE_RIGHT_MAX 8
+
+/// @brief The width of a button of the title bar drawn as a field, in layout units.
+#define OPENECS_TITLE_FIELD_WIDTH 260.0f
+
 /// @brief How long the pointer stays on a part of the title bar before its tooltip shows.
 #define OPENECS_TOOLTIP_DELAY SDL_MS_TO_NS(500)
 
@@ -1019,6 +1025,7 @@ static void ECSIWindow_FreeTitleItems(void)
     for (usz i = 0; i < arrlenu(WINDOW.titleItems); i++)
     {
         SDL_free((char *)WINDOW.titleItems[i].label);
+        SDL_free((char *)WINDOW.titleItems[i].keys);
     }
 
     arrsetlen(WINDOW.titleItems, 0);
@@ -1069,8 +1076,9 @@ static bool ECSIWindow_PlaceTitleItem(ECSIOSWindow *osWindow, ECSIDrawnTitleItem
     return true;
 }
 
-/// @brief Places the parts of an OS window's title bar: the tool's name, the menus and the buttons from the left, and the workspaces' menu at the
-/// right, before the window buttons. Those at the left that do not fit are left out, from the last; the workspaces' menu goes when the name leaves it no room.
+/// @brief Places the parts of an OS window's title bar: the tool's name, the menus and the buttons from the left, the buttons with side = "right"
+/// at the right, then the workspaces' menu, before the window buttons. Those at the left that do not fit are left out, from the last; those at
+/// the right go when the parts at the left leave them no room, from the first; the workspaces' menu goes when the name leaves it no room.
 static void ECSIWindow_PlaceTitleItems(ECSIOSWindow *osWindow)
 {
     arrsetlen(osWindow->titleItems, 0);
@@ -1098,10 +1106,43 @@ static void ECSIWindow_PlaceTitleItems(ECSIOSWindow *osWindow)
     {
         const ECSITitleItem *item = &WINDOW.titleItems[i];
 
-        if (item->kind != ECSITitleKind_Workspace)
+        if (item->kind != ECSITitleKind_Workspace && !item->right)
         {
-            fits = ECSIWindow_PlaceTitleItem(osWindow, (ECSIDrawnTitleItem){item->kind, i, item->label, item->on, item->enabled, {0, 0, 0, 0}}, &x, osWindow->titleRight - room);
+            fits = ECSIWindow_PlaceTitleItem(osWindow, (ECSIDrawnTitleItem){.kind = item->kind, .index = i, .label = item->label, .on = item->on, .enabled = item->enabled, .field = item->field, .keys = item->keys}, &x,
+                                             osWindow->titleRight - room);
         }
+    }
+
+    // the buttons at the right, from the last leftwards, while the parts at the left keep the room to drag the window
+    f32 right = osWindow->titleRight;
+    ECSIDrawnTitleItem rights[OPENECS_TITLE_RIGHT_MAX];
+    usz rightCount = 0;
+
+    for (usz i = arrlenu(WINDOW.titleItems); i > 0; i--)
+    {
+        const ECSITitleItem *item = &WINDOW.titleItems[i - 1];
+
+        if (item->kind != ECSITitleKind_Button || !item->right)
+        {
+            continue;
+        }
+
+        f32 width = item->field ? ECSIWindow_Px(OPENECS_TITLE_FIELD_WIDTH) : ECSIWindow_TextWidth(item->label) + 2.0f * ECSIWindow_Px(OPENECS_TITLE_ITEM_PADDING);
+
+        if (rightCount == OPENECS_TITLE_RIGHT_MAX || right - width - inset < x + room)
+        {
+            break;
+        }
+
+        right -= width + inset;
+        SDL_FRect rect = {right, inset, width, WINDOW.titleBarHeight - 2.0f * inset};
+        rights[rightCount++] = (ECSIDrawnTitleItem){.kind = item->kind, .index = i - 1, .label = item->label, .on = item->on, .enabled = item->enabled, .rect = rect, .right = true, .field = item->field, .keys = item->keys};
+    }
+
+    // they were found from the right, and are drawn from the left
+    for (usz i = rightCount; i > 0; i--)
+    {
+        arrput(osWindow->titleItems, rights[i - 1]);
     }
 
     if (workspace >= 0)
@@ -1109,7 +1150,7 @@ static void ECSIWindow_PlaceTitleItems(ECSIOSWindow *osWindow)
         const ECSITitleItem *item = &WINDOW.titleItems[workspace];
         f32 width = ECSIWindow_TextWidth(item->label) + 2.0f * ECSIWindow_Px(OPENECS_TITLE_ITEM_PADDING);
         SDL_FRect rect = {osWindow->titleRight, inset, width, WINDOW.titleBarHeight - 2.0f * inset};
-        arrput(osWindow->titleItems, ((ECSIDrawnTitleItem){item->kind, (usz)workspace, item->label, item->on, item->enabled, rect}));
+        arrput(osWindow->titleItems, ((ECSIDrawnTitleItem){.kind = item->kind, .index = (usz)workspace, .label = item->label, .on = item->on, .enabled = item->enabled, .rect = rect}));
     }
 
     // the window buttons take the bar's right end, where a press finds them; from the left: minimize, maximize or restore, and close
@@ -1120,7 +1161,7 @@ static void ECSIWindow_PlaceTitleItems(ECSIOSWindow *osWindow)
     for (usz i = 0; i < SDL_arraysize(labels); i++)
     {
         SDL_FRect rect = {osWindow->width - (f32)(SDL_arraysize(labels) - i) * buttonWidth, 0.0f, buttonWidth, WINDOW.titleBarHeight};
-        arrput(osWindow->titleItems, ((ECSIDrawnTitleItem){ECSITitleKind_Window, i + 1, labels[i], false, true, rect}));
+        arrput(osWindow->titleItems, ((ECSIDrawnTitleItem){.kind = ECSITitleKind_Window, .index = i + 1, .label = labels[i], .enabled = true, .rect = rect}));
     }
 }
 
@@ -1192,6 +1233,34 @@ static void ECSIWindow_DeclareHint(ECSIOSWindow *osWindow, f32 start, f32 end)
     }
 }
 
+/// @brief Declares a button of the title bar drawn as a field: a field's colour and frame, its label dimmed at its start, as a field's
+/// placeholder is, and its keys at its end; the frame has the accent under the pointer.
+static void ECSIWindow_DeclareTitleField(const ECSIDrawnTitleItem *item, bool under)
+{
+    u16 padding = (u16)ECSIWindow_Px(OPENECS_TITLE_ITEM_PADDING);
+    Clay_Color dim = item->enabled ? WINDOW.colors[ECSIColor_TextDim] : WINDOW.colors[ECSIColor_Placeholder];
+
+    CLAY_AUTO_ID({
+        .layout = {.sizing = {CLAY_SIZING_FIXED(item->rect.w), CLAY_SIZING_FIXED(item->rect.h)}, .padding = {padding, padding, 0, 0}, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
+        .backgroundColor = item->on ? WINDOW.colors[ECSIColor_Selected] : WINDOW.colors[ECSIColor_Field],
+        .border = {.color = under ? WINDOW.colors[ECSIColor_Accent] : WINDOW.colors[ECSIColor_Frame], .width = {1, 1, 1, 1, 0}},
+        .cornerRadius = CLAY_CORNER_RADIUS(ECSIWindow_Px(3.0f)),
+        .clip = {.horizontal = true},
+    })
+    {
+        CLAY_TEXT(ECSIWindow_ClayText(item->label), CLAY_TEXT_CONFIG({.textColor = dim, .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+
+        CLAY_AUTO_ID({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(0)}}})
+        {
+        }
+
+        if (item->keys != nullptr)
+        {
+            CLAY_TEXT(ECSIWindow_ClayText(item->keys), CLAY_TEXT_CONFIG({.textColor = dim, .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+        }
+    }
+}
+
 /// @brief Declares a window button of the title bar: minimize, maximize or restore, and close.
 static void ECSIWindow_DeclareWindowButton(const ECSIDrawnTitleItem *item, bool under)
 {
@@ -1238,7 +1307,7 @@ static void ECSIWindow_DeclareTitleBar(ECSIOSWindow *osWindow)
             const ECSIDrawnTitleItem *item = &osWindow->titleItems[i];
 
             // the preset's hint fills the room between the parts at the left and those at the right
-            if (!hinted && (item->kind == ECSITitleKind_Workspace || item->kind == ECSITitleKind_Window))
+            if (!hinted && (item->right || item->kind == ECSITitleKind_Workspace || item->kind == ECSITitleKind_Window))
             {
                 ECSIWindow_DeclareHint(osWindow, x, item->rect.x);
                 x = item->rect.x;
@@ -1259,6 +1328,13 @@ static void ECSIWindow_DeclareTitleBar(ECSIOSWindow *osWindow)
             }
 
             bool under = hovered && WINDOW.hover.item == (i64)i && item->enabled && item->kind != ECSITitleKind_Name;
+
+            if (item->field)
+            {
+                ECSIWindow_DeclareTitleField(item, under);
+                continue;
+            }
+
             Clay_Color back = item->on ? WINDOW.colors[ECSIColor_Selected] : under ? WINDOW.colors[ECSIColor_Hover]
                                                                                    : (Clay_Color){0};
             Clay_Color text = item->enabled ? WINDOW.colors[ECSIColor_Text] : WINDOW.colors[ECSIColor_TextDim];
@@ -3198,7 +3274,9 @@ void ECSIWindow_SetTitleItems(const ECSITitleItem *items, usz count)
     for (usz i = 0; same && i < count; i++)
     {
         const ECSITitleItem *old = &WINDOW.titleItems[i];
-        same = old->kind == items[i].kind && old->on == items[i].on && old->enabled == items[i].enabled && SDL_strcmp(old->label, items[i].label) == 0;
+        same = old->kind == items[i].kind && old->on == items[i].on && old->enabled == items[i].enabled && SDL_strcmp(old->label, items[i].label) == 0 &&
+               old->right == items[i].right && old->field == items[i].field && (old->keys == nullptr) == (items[i].keys == nullptr) &&
+               (old->keys == nullptr || SDL_strcmp(old->keys, items[i].keys) == 0);
     }
 
     if (same)
@@ -3212,6 +3290,7 @@ void ECSIWindow_SetTitleItems(const ECSITitleItem *items, usz count)
     {
         ECSITitleItem item = items[i];
         item.label = SDL_strdup(item.label);
+        item.keys = item.keys != nullptr ? SDL_strdup(item.keys) : nullptr;
 
         if (item.label != nullptr)
         {
