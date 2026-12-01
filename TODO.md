@@ -79,6 +79,7 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 - **ui: hex in the colour picker.** A field in the picker where a colour is typed as `#RRGGBB` or `#RRGGBBAA`.
 - **ui: a curve editor.** An element that edits a curve by its points and their handles, such as an easing or a gradient over time.
 - **settings: a path setting's button.** A setting of the type `path` shows a button beside its field that opens the system's file dialog, as ONLR's `onlr.love` wants.
+- **ui: a row's overflow in a popup.** A row with `wrap` could put what does not fit its height into a » button at its end, which opens the hidden controls in a popup, for any tool's bar. For now, a bar's row wraps onto more lines.
 
 From the audit of the documents against the code; paths are OpenECS-std's.
 
