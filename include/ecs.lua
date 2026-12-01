@@ -963,6 +963,7 @@ function ecs.dialog.showMessage(title, message, buttons) end
 ---@field pluginState? table<string, { state: any, stateVersion: integer }> Each plugin's own state.
 ---@field enabled? string[] Plugins the user enabled that the preset does not depend on.
 ---@field disabled? string[] Plugins the user disabled, with the plugins that depend on them.
+---@field preset? string The preset the session came from, by its name or its path, which gives its fields again when the session opens; the session keeps workspaces, currentWorkspace, pluginState, enabled and disabled.
 
 ---The user's settings file, or the core's settings file. A field whose name has a dot is a setting.
 ---@class ecs.SettingsFile

@@ -24,6 +24,7 @@ typedef struct ECSISessionFolders
     const char *sessions; // saved sessions, where the dialogs of sessions start
     const char *state;    // the state folder, which holds each tool's last session
     const char *origin;   // the preset, or the session the command line named, that ecs.layout.reset builds the layout from
+    const char *preset;   // how a saved session names its preset: a name, or an absolute path; nullptr when the session does not know its preset
 } ECSISessionFolders;
 
 /// @brief Tells whether a preset is named by its path rather than by its name: a path has a folder or ends with .lua.
@@ -53,6 +54,17 @@ SHUWUR SHUResult ECSISession_ReadInfo(const char *path, ECSIPresetInfo *retInfo)
 /// @brief Frees what ECSISession_ReadInfo read.
 /// @param info What the preset said.
 void ECSISession_FreeInfo(ECSIPresetInfo *info);
+
+/// @brief Gives a session the fields of the preset that it names again: the session keeps its workspaces, the plugins' state and the plugins the user
+/// enabled and disabled, and the preset gives the rest, such as its settings and keys (DESIGN 13.5). A session that names no preset is kept as it is, and so is
+/// one whose preset cannot be read, which is reported.
+/// @param path Path of the session, which a preset's relative path starts from.
+/// @param session What ECSISession_ReadInfo read from the session. It becomes the joined file, with the preset's identity and plugins folder.
+/// @param presetsFolder The user's presets folder, ending with a separator, or nullptr; a preset's name is looked up in it first.
+/// @param retPresetPath The path of the preset, or nullptr when nothing is joined. Free it with SDL_free.
+/// @param retPreset How a saved session names the preset again: its name, or its absolute path; nullptr when nothing is joined. Free it with SDL_free.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSISession_JoinPreset(const char *path, ECSIPresetInfo *session, const char *presetsFolder, char **retPresetPath, char **retPreset);
 
 /// @brief Builds the workspaces that a preset or session describes, creates their panels, and shows the current workspace. A bad part of the file is reported with its path, such as workspaces[1].windows[1], and skipped.
 /// @param path Path of the file, for reports.
