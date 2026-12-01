@@ -941,6 +941,12 @@ OPENECS_EXPORT ECSPanel ECSLayout_GetFocus(void);
 /// @lua ecs.layout.findPanel
 OPENECS_EXPORT ECSPanel ECSLayout_FindPanel(u32 id);
 
+/// @brief Finds an open panel of a type: one in the current workspace first, then one in any workspace. Main thread only.
+/// @param type The panel type's full name, such as "console.log".
+/// @return The panel, or nullptr if no open panel has the type.
+/// @lua ecs.layout.findByType
+OPENECS_EXPORT ECSPanel ECSLayout_FindByType(const char *type);
+
 /// @brief Counts the workspaces. Main thread only.
 /// @return Number of workspaces.
 /// @lua ecs.workspace.getCount

@@ -2410,6 +2410,40 @@ ECSPanel ECSLayout_FindPanel(u32 id)
     return found;
 }
 
+ECSPanel ECSLayout_FindByType(const char *type)
+{
+    ECSILog_Check(type != nullptr, nullptr);
+
+    // the current workspace first, so a menu that shows a panel of a type focuses the one the user sees
+    ECSPanel *panels = nullptr;
+
+    if (arrlenu(LAYOUT.workspaces) > 0)
+    {
+        for (usz j = 0; j < arrlenu(LAYOUT.workspaces[LAYOUT.current].roots); j++)
+        {
+            ECSILayout_CollectPanels(LAYOUT.workspaces[LAYOUT.current].roots[j]->tree, &panels);
+        }
+    }
+
+    ECSPanel *all = ECSILayout_GetPanels();
+
+    for (usz i = 0; i < arrlenu(all); i++)
+    {
+        arrput(panels, all[i]);
+    }
+
+    arrfree(all);
+    ECSPanel found = nullptr;
+
+    for (usz i = 0; found == nullptr && i < arrlenu(panels); i++)
+    {
+        found = SDL_strcmp(ECSPanel_GetType(panels[i]), type) == 0 ? panels[i] : nullptr;
+    }
+
+    arrfree(panels);
+    return found;
+}
+
 ECSPanel ECSLayout_GetFocus(void)
 {
     return ECSILayout_GetFocus();

@@ -863,8 +863,15 @@ static int ECSIBindings_LayoutFindPanel(lua_State *state)
     return 1;
 }
 
+static int ECSIBindings_LayoutFindByType(lua_State *state)
+{
+    ECSIServices_PushHandle(OPENECS_LUA_PANEL, ECSLayout_FindByType(luaL_checkstring(state, 1)));
+    return 1;
+}
+
 static const luaL_Reg OPENECS_BINDINGS_LAYOUT[] = {
     {"findPanel", ECSIBindings_LayoutFindPanel},
+    {"findByType", ECSIBindings_LayoutFindByType},
     {"open", ECSIBindings_LayoutOpen},
     {"move", ECSIBindings_LayoutMove},
     {"close", ECSIBindings_LayoutClose},

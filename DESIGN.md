@@ -826,7 +826,7 @@ A plugin can declare its own events, such as `canvas.selectionChanged`, and emit
 
 ### 8.4 The core's named events
 
-Panels are named by their id (`ECSPanel_GetID`, `panel:getId()`); `ECSLayout_FindPanel(id)` and `ecs.layout.findPanel(id)` find them.
+Panels are named by their id (`ECSPanel_GetID`, `panel:getId()`); `ECSLayout_FindPanel(id)` and `ecs.layout.findPanel(id)` find them. `ECSLayout_FindByType(type)` and `ecs.layout.findByType(type)` find an open panel of a type, one in the current workspace first, so a menu entry that shows a panel focuses the open one rather than opening another.
 
 | Event                   | Value                                                                                                                                     | When                                                                      |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |

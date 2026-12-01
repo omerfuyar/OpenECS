@@ -416,6 +416,11 @@ ecs.layout = {}
 ---@return ecs.Panel? panel The panel, or nil if no open panel has the id.
 function ecs.layout.findPanel(id) end
 
+---Finds an open panel of a type: one in the current workspace first, then one in any workspace.
+---@param type string The panel type's full name, such as "console.log".
+---@return ecs.Panel? panel The panel, or nil if no open panel has the type.
+function ecs.layout.findByType(type) end
+
 ---Opens a panel. Not in a panel's or popup's draw.
 ---@param type string The panel type, such as "canvas.view".
 ---@param saved? any The saved state the panel starts from.
