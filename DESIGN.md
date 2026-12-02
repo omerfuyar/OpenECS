@@ -754,6 +754,8 @@ On release, the matching operation is called. In small panels, the edge bands sh
   | `ecs.layout.reopen`                                             | Reopen the last closed panel                                                                             |
   | `ecs.panel.restart`                                             | Restart the failed panel                                                                                 |
   | `ecs.panel.reloadPlugin`                                        | Reload the plugin of the focused panel's type (9.11)                                                     |
+  | `ecs.layout.reset`                                              | Build every workspace again from the preset or the session (6.5)                                         |
+  | `ecs.app.quit`                                                  | Quit, after asking about unsaved work (6.11)                                                             |
   | `ecs.session.save`                                              | Save the session to a file, which a save dialog asks for (13.4)                                          |
   | `ecs.session.open`                                              | Open a session or a preset, which an open dialog asks for (13.5)                                         |
   | `ecs.workspace.switch1` to `ecs.workspace.switch10`             | Switch to workspace 1 to 10                                                                              |

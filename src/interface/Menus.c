@@ -820,7 +820,8 @@ ECSIMenus_WorkspaceFunctions(10)
         "ecs.layout.moveToWorkspace" #number, ECSIMenus_MoveToWorkspace##number, "To workspace " #number \
     }
 
-/// @brief The core's bindable functions: name, function and description.
+/// @brief The core's bindable functions, in the order lists show them (DESIGN 7.5): name, function and description. A function that its own
+/// module registers, such as the session's, has no function or description here, only its place in the order.
 static const struct
 {
     const char *name;
@@ -844,6 +845,10 @@ static const struct
     {"ecs.layout.reopen", ECSILayout_Reopen, "Reopen closed"},
     {"ecs.panel.restart", ECSIMenus_Restart, "Restart"},
     {"ecs.panel.reloadPlugin", ECSIMenus_ReloadPlugin, "Reload plugin"},
+    {"ecs.layout.reset", nullptr, nullptr},
+    {"ecs.app.quit", nullptr, nullptr},
+    {"ecs.session.save", nullptr, nullptr},
+    {"ecs.session.open", nullptr, nullptr},
     ECSIMenus_WorkspaceEntries(1),
     ECSIMenus_WorkspaceEntries(2),
     ECSIMenus_WorkspaceEntries(3),
@@ -877,6 +882,11 @@ SHUResult ECSIMenus_Initialize(void)
 
     for (usz i = 0; i < SDL_arraysize(OPENECS_CORE_FUNCTIONS); i++)
     {
+        if (OPENECS_CORE_FUNCTIONS[i].Function == nullptr)
+        {
+            continue;
+        }
+
         SHU_ReturnResult(ECSIServices_RegisterCore(OPENECS_CORE_FUNCTIONS[i].name, OPENECS_CORE_FUNCTIONS[i].Function, "void()", OPENECS_CORE_FUNCTIONS[i].description));
     }
 
