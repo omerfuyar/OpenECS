@@ -4107,7 +4107,7 @@ static SHUResult ECSIDefinition_WriteLua(ECSPlugin provider, const char *folder)
 
         char className[256];
         ECSIDefinition_ToPascalCase(type->name, cs(className, sizeof(className)));
-        ECSIText_Add(&lua, "\n---A handle of the type %s.\n---@class %s\nlocal %s = {}\n", type->name, type->name, className);
+        ECSIText_Add(&lua, "\n---A handle of the type %s.\n---@class %s : ecs.Handle\nlocal %s = {}\n", type->name, type->name, className);
 
         for (usz j = 0; j < arrlenu(type->methods); j++)
         {
