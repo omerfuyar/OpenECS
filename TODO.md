@@ -26,7 +26,6 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 - **Reaching another plugin's functions without a signature in C.** A C plugin calls another's functions through `ECSService_GetFunction` with a signature, as std's `Audio.c` does with "The functions of mixer that audio uses"; a header that the build generates for each plugin, as ui's `header.h` is by hand, could hide the lookup behind plain C functions.
 - **Where plugins are looked for.** A way to name more plugin folders, such as a setting or a command-line option, besides the preset's `pluginsDir`, the user's folder and the tool's own (DESIGN 16); and a helper that builds a C plugin outside std's build, for a plugin of one's own.
 - **An output folder for OpenECS's build.** An option `-o` or `--output` of `shuild.c` that names where the build goes, in place of `build/`.
-- **A pink theme**, beside the others of DESIGN 12.4.
 - **Tabs a shade apart from the background.** A tab row's tabs, which are not shown, would be a little lighter or darker than the room between panels, so they read as tabs (12.4's `tab` and `background`).
 
 What follows comes from an audit of the documents against what the code does, each checked at the lines it names. "Doc" is the side the item recommends changing when it says so.
