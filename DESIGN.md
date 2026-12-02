@@ -590,7 +590,7 @@ After every operation:
 
 ### 6.4 Grips and locked groups
 
-- A grip appears when the pointer is within `ecs.gripZone` layout units of a panel's top edge. It shows the panel's title and badge (4.2). While it is shown, pointer events over it go to the core.
+- A grip appears when the pointer is within `ecs.gripZone` layout units of a panel's top edge, `ecs.gripHeight` layout units tall and centred on that edge. It shows the panel's title and badge (4.2). While it is shown, pointer events over it go to the core.
 - A lone panel with a badge shows its grip all the time, so the badge is seen. Until the pointer comes near, that grip lets the pointer's events through to the panel.
 - A press on a grip focuses its panel and starts dragging it (6.7); a right click opens the panel's menu (6.8), and a left click opens nothing.
 - A locked group shows a lock mark at the end of its tab row and in its grip. Its grip still opens the panel's menu, but it cannot be dragged.
@@ -600,7 +600,7 @@ After every operation:
 
 ### 6.5 Operations
 
-- Besides the operations in 6.5, there are cycling tabs, reopening the last closed panel, and moving a panel to another workspace or to a new one.
+- Besides dragging panels (6.7), maximizing and popping out (6.10), there are cycling tabs, reopening the last closed panel, and moving a panel to another workspace or to a new one.
 - `ecs.layout.reset` builds the layout again from the preset or session the tool started from, which is read again, a session with the keys of its preset's workspaces (13.5): it asks about unsaved work, closes every panel and opens the file's panels in every workspace.
 - The core remembers the last `ecs.reopenLimit` closed panels with their type and saved state. `ecs.layout.reopen` opens the last one again next to a panel that stayed in its group, wherever that panel is now, or else in the focused group, and shows its workspace.
 - `ecs.layout.moveToWorkspace1` to `ecs.layout.moveToWorkspace10` move the focused panel into that workspace's focused group; the current workspace stays shown.
@@ -616,7 +616,7 @@ After every operation:
 ### 6.6 Placement of new panels
 
 - The caller can name a group, a side of a panel (split), or a new OS window: `ECSLayout_Open(plugin, &panel, "text.editor", state, target, ECSZone_Right)`.
-- Without a target, a new panel joins the group of the most recently focused panel of its type, or else the focused group (6.6). It opens in the current workspace and gets the focus.
+- Without a target, a new panel joins the group of the most recently focused panel of its type, or else the focused group. It opens in the current workspace and gets the focus.
 
 ### 6.7 Drop zones
 
@@ -664,7 +664,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 ### 6.10 Maximize, pop-out and workspaces
 
 - Maximize is a mark on one group of a root. The mark is saved in the session.
-- Pop-out creates an OS window with a new root that holds one group with the panel. The window has the panel's size and opens at the pointer; on Wayland, the compositor places it (6.7).
+- Pop-out creates an OS window with a new root that holds one group with the panel. The window has the panel's size, at least 200 layout units each way, and opens at the pointer; on Wayland, the compositor places it (6.7).
 - `ecs.layout.popOut` pops out the focused panel. A panel alone in its OS window, and a panel of a locked group, stay. Code pops a panel out with the zone `ECSZone_Window`, in Lua `"window"`: `ECSLayout_Open(plugin, &panel, "text.editor", NULL, NULL, ECSZone_Window)` or `ECSLayout_Move(panel, NULL, ECSZone_Window)`.
 - Inside a pop-out window, every layout operation works as in the main window: splits, tabs, maximize, dragging and docking along its edges. Panels move between OS windows by dragging or by code.
 - A dragged panel lands in the OS window under the pointer. The core finds it from the windows' places on the screen. Where windows overlap, the one that last opened or got the focus counts as in front, as SDL does not tell the windows' order.
@@ -754,8 +754,10 @@ On release, the matching operation is called. In small panels, the edge bands sh
   | `ecs.layout.reopen`                                             | Reopen the last closed panel                                                                             |
   | `ecs.panel.restart`                                             | Restart the failed panel                                                                                 |
   | `ecs.panel.reloadPlugin`                                        | Reload the plugin of the focused panel's type (9.11)                                                     |
+  | `ecs.layout.reset`                                              | Build every workspace again from the preset or the session (6.5)                                         |
+  | `ecs.app.quit`                                                  | Quit, after asking about unsaved work (6.11)                                                             |
   | `ecs.session.save`                                              | Save the session to a file, which a save dialog asks for (13.4)                                          |
-  | `ecs.session.open`                                              | Open a session or a preset, which an open dialog asks for (13.5)                                         |
+  | `ecs.session.open`                                              | Open a session, which an open dialog asks for (13.5)                                                     |
   | `ecs.workspace.switch1` to `ecs.workspace.switch10`             | Switch to workspace 1 to 10                                                                              |
   | `ecs.layout.moveToWorkspace1` to `ecs.layout.moveToWorkspace10` | Move the focused panel to workspace 1 to 10                                                              |
   | `ecs.layout.moveToNewWorkspace`                                 | Move the focused panel to a new workspace (6.5)                                                          |
@@ -780,7 +782,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 
 ### 7.8 Binding keys
 
-- Keys are bound in keys tables (7.8). A field whose value is the name of a function binds a key combination to it, and `false` removes the key from the layers below. A field named `prefix` holds the keys after the core prefix (7.5). A field named after a panel type holds the keys that work while a panel of that type has focus, and a field named after a plugin the keys that work while a panel of any of the plugin's types has focus. A plugin's name has no dot and is never `prefix` (9.2), and a panel type's has one (9.9), so the field's name tells them apart.
+- Keys are bound in keys tables. A field whose value is the name of a function binds a key combination to it, and `false` removes the key from the layers below. A field named `prefix` holds the keys after the core prefix (7.5). A field named after a panel type holds the keys that work while a panel of that type has focus, and a field named after a plugin the keys that work while a panel of any of the plugin's types has focus. A plugin's name has no dot and is never `prefix` (9.2), and a panel type's has one (9.9), so the field's name tells them apart.
 
   ```lua
   keys = {
@@ -861,7 +863,7 @@ Panels are named by their id (`ECSPanel_GetID`, `panel:getId()`); `ECSLayout_Fin
 | `ecs.workspaceSwitched` | `{ workspace = number }`                                                                                                                  | Another workspace is shown                                                |
 | `ecs.layoutChanged`     | nil                                                                                                                                       | Panels are moved, grouped, closed, maximized or locked                    |
 | `ecs.settingChanged`    | `{ name = full name }`                                                                                                                    | A setting's value in effect changes                                       |
-| `ecs.pluginsChanged`    | `{}`                                                                                                                                      | Plugins were enabled or disabled (9.10)                                   |
+| `ecs.pluginsChanged`    | nil                                                                                                                                       | Plugins were enabled or disabled (9.10)                                   |
 | `ecs.logged`            | `{ time = "12:30:05.123", level = "debug"\|"info"\|"warn"\|"error", plugin = name or "ecs", message = text }`                            | A line was logged, by the core, a plugin or SDL, on any thread (14.4)     |
 | `ecs.prefix`            | `{ waiting = true, panel = id, keys = { { key = "M", ["function"] = name, text = what it does now }, ... } }`, then `{ waiting = false }` | The core waits for the key after the prefix, and then waits no more (7.5) |
 
@@ -1089,7 +1091,7 @@ A generic value (`ECSValue` in C) is nil, a boolean, an integer, a number, a str
 - In Lua, a handle is cdata of LuaJIT's FFI: a struct of an FFI type that its handle type has alone, which holds the object's pointer. `ffi.metatype` gives the FFI type the handle type's metatable, with its methods, so a function's wrapper (10.4) checks a handle with `ffi.istype` and reads its object in compiled code. A handle of the wrong type is rejected with a clear error. When Lua no longer uses a handle, its garbage collector calls the destructor.
 - The same object always has the same Lua handle. A provider that still uses an object after giving it to Lua counts references, and its destructor drops one.
 - A handle that waits for its finalizer is already gone from Lua, so pushing its object again makes a new handle. The destructor runs once, when the object's last handle is collected. It may use Lua, such as to release a kept Lua callback, also when the collector runs right after a C function that Lua calls through the FFI returns and before its wrapper goes on, as LuaJIT runs finalizers only outside compiled code.
-- The core's own handle types are `ecs.panel`, Lua's panel handles (11.4), and `ecs.surface`, the surface a panel draws into. A surface handle is valid only during the `Draw` call that gives it, so a panel can pass its surface to a service that draws, such as the draw plugin's (20).
+- The core's own handle types are `ecs.panel`, Lua's panel handles (11.4), `ecs.popup`, a panel's popups (4.6), and `ecs.surface`, the surface a panel draws into. A surface handle is valid only during the `Draw` call that gives it, so a panel can pass its surface to a service that draws, such as the draw plugin's (20).
 - The core's handles' methods and fields are C functions of the core that Lua calls through wrappers of the FFI, as it calls plugins' (10.4), such as a surface's `fill` and `width`. They run no Lua, so the JIT compiles them with their caller. No name finds them: they are not services, and keys do not run them. A panel's methods that take tables or callbacks, such as `openPopup`, are called through the C API.
 - A Lua plugin provides a handle type too: `ecs.handle.registerType(name)`, `ecs.handle.new(name, value)` for a handle that stands for a Lua value, and `ecs.handle.value(handle, name)`, which gives the value back to the plugin that owns the type. All three take the type's local name (9.9). Users see such a handle like any other. The core keeps the value until the handle is collected.
 - Handles that wait for their finalizer at exit are collected before the handle types are freed.
@@ -1169,7 +1171,10 @@ Every call from the core into Lua is a protected call. A caught error becomes an
 | `ecs.service`                 | register and look up functions                   |
 | `ecs.setting`                 | declare, get, set, list and explain              |
 | `ecs.session`                 | saving, opening and listing sessions and presets |
-| `ecs.plugin`                  | information about plugins                        |
+| `ecs.plugin`                  | the plugin's own name, version and folder        |
+| `ecs.plugins`                 | list, enable, disable and reload plugins (9.10)  |
+| `ecs.profile`                 | where the time went (3.5)                        |
+| `ecs.app`                     | the Tools menu's entries (6.8), and quitting     |
 | `ecs.clipboard`, `ecs.dialog` | clipboard and dialogs                            |
 | `ecs.path`                    | full paths (16)                                  |
 | `ecs.log`                     | `debug`, `info`, `warn` and `error`              |
@@ -1211,7 +1216,7 @@ Settings come in four layers, each above the ones before it: the defaults of the
 
 - Plugins declare settings with a name, a type, a default and a description: `ECSSetting_Declare(plugin, &desc)`. The core declares its own with a name, a type and a description; their defaults are in the core's settings file. Owners are told when their settings change: the description's `Changed` function runs after the queued events (3.1, step 4), and only when the value in effect really changed. Then the core emits `ecs.settingChanged` with the setting's full name, so any plugin can follow a setting it does not own, such as `ecs.font`.
 - Types: `bool`, `integer`, `number`, `string`, `choice` (one of a list), `key` (a key combination, 7.3), `color` (`"#RRGGBB"` or `"#RRGGBBAA"`, 5.2), `list`, `table` and `path` (a text that names a file, which the settings window lets the user choose with a file dialog). A value must have its setting's type: a `key` must read as a key combination, and a `color` as a colour.
-- The core's settings hold the core's choices of look and behaviour: the prefix, focus and vsync, whether services' failures are logged, the window's size, font and colours, the title bar's menus and buttons (6.11), the sizes of tab rows, dividers and grips, the distances that start drags and drops, and the reopen limit.
+- The core's settings hold the core's choices of look and behaviour: the prefix (7.5), focus and vsync, whether services' failures are logged, whether the session is kept (13.4), whether plugins reload and how often (9.11), whether the time is measured (3.5), the window's size, font and scale (5.1), the theme and colours (12.4), the title bar, its height, menus and buttons (6.11), the sizes of tab rows, dividers and grips, the distances that start drags and drops, and the reopen limit. The core's settings file names each, with what it does.
 - The core's settings file is `resources/settings.lua` next to the executable, in the format of the user's file (12.3). It is part of the defaults layer (12), the only place that gives the core's settings their defaults, and holds the core's default keys (7.8). OpenECS does not start if the file cannot be read, or if it gives a core setting no value of its type. Its `ecs.prefix` must be a key combination, because a prefix that cannot be read falls back to it.
 - `ECSSetting_Get(name)` returns the value in effect as a value (10.3). It comes from the highest layer that sets the setting with a value of its type; otherwise it is the default. A value of another type, such as a choice that is not among the setting's choices, is reported with its file and skipped. It is reported once for each layer, though every value in effect is found again whenever a setting is set. A session that is saved leaves such values out of its settings (13.2); a settings file keeps them until the user changes it, as the core writes the user's file only when a setting is set and keeps its other fields.
 - A name's owner is the text before its first dot: `ecs` for the core, or a plugin. Once the plugins are loaded, a setting in a file that is not declared is reported with its file if its owner runs: the core, or a plugin that loaded and did not fail. So a misspelt name is noticed. The setting is kept (0.6).
@@ -1278,8 +1283,8 @@ return {
   | `overlay`, `drop`, `placeholder` | Menus, grips and tooltips; the place where a dragged panel lands; a panel whose type is missing or that failed. |
   | `error`, `warning`           | Errors, such as a line of the log or a value that is not valid, and warnings, as text on any of the colours above. |
 
-- `dark` and `light` keep one order of greys, so areas, headers and controls stand apart without lines: `background` is the darkest, then `tabRow`, then `panel` with `tabShown`, which is the same, so the shown tab opens into its panel. `field` is darker than `panel` in the dark theme and lighter in the light one, so what the user types stands out, and `button` is lighter than `panel` in both. The greys have no tint. `selected` is a muted blue, under text, and `accent` a brighter blue. `text` on `panel` has a contrast of at least 7 to 1, and `textDim`, `accent`, `error` and `warning` at least 4.5 to 1.
-- The other shipped themes keep the same jobs and the same contrasts, on `panel`, `field` and `tabShown`, and tint their greys; the two of high contrast keep 7 to 1 for every text.
+- `dark` and `light` keep one order of greys, so areas, headers and controls stand apart without lines: `background` is the darkest, then `tabRow`, then `panel`. `tabShown` is `selected`, the accent's muted shade, so the shown tab of every group stands out from the others, as a selector's chosen choice does; its text and its marks are `text` there. `field` is darker than `panel` in the dark theme and lighter in the light one, so what the user types stands out, and `button` is lighter than `panel` in both. The greys have no tint. `selected` is a muted blue, under text, and `accent` a brighter blue. `text` on `panel` has a contrast of at least 7 to 1, and `textDim`, `accent`, `error` and `warning` at least 4.5 to 1.
+- The other shipped themes keep the same jobs and the same contrasts, on `panel` and `field`, with `text` at least 4.5 to 1 on `selected` and so on `tabShown`, and tint their greys; the two of high contrast keep 7 to 1 for every text.
 - The interface is dense, as an editor's is: the font is 13 layout units, a tab row 24 and the title bar 28, and a control is a line of text with 3 units above and below it, so a list shows many rows.
 
 ### 12.5 The settings window

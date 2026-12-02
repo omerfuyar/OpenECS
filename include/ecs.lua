@@ -120,7 +120,7 @@ function ecs.setting.list() end
 ---@field owner string The plugin that declared the setting.
 ---@field value any The value in effect.
 ---@field layer "default"|"theme"|"preset"|"user"|"run" The layer the value comes from.
----@field file? string The file of that layer; missing for defaults.
+---@field file? string The file of that layer; missing for a plugin's default and for run.
 ---@field layers { default: any, theme: any, preset: any, user: any, run: any } The value of each layer that sets it.
 
 ---Explains a setting: its value in effect, the layer it comes from, and what each layer says.
@@ -466,6 +466,9 @@ function ecs.panel.listTypes() end
 
 ---Restarts the focused panel from its last saved state, if it failed. Keys can run it.
 function ecs.panel.restart() end
+
+---Reloads the plugin of the focused panel's type, as ecs.plugins.reload does. Keys can run it.
+function ecs.panel.reloadPlugin() end
 
 -- Layout and workspaces
 
@@ -861,7 +864,8 @@ function ecs.struct.register(name, fields) end
 ---@param functionName string The local name of one of the plugin's functions, registered with ecs.service.register, whose first parameter is a struct of the type.
 function ecs.struct.addMethod(type, method, functionName) end
 
----Makes a struct from a table of its fields, or a copy of a struct of its type. Other fields of the table are left out.
+---Makes a struct from a table of its fields, or a copy of a struct of its type. Other fields of the table are left out. Lua only: in C, a struct is a
+---C structure with the fields in their order, which C declares and copies as any other.
 ---@param name string The struct type, by its full name, such as "geometry.vec2".
 ---@param fields table|ecs.Struct A table with every field of the type, or a struct of the type.
 ---@return ecs.Struct struct The new struct.
@@ -870,7 +874,7 @@ function ecs.struct.new(name, fields) end
 -- Services
 
 ---@class ecs.ServiceFunction
----@field sig string The signature, such as "int(string count, float scale)". Types: void, bool, int, int64, float, double, color, string, buffer, value, handle<name> (handle<name>? when it may be nil), struct<name>, fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
+---@field sig string The signature, such as "int(string count, float scale)". Types: void, bool, int, int64, float, double, color, string, buffer, value, value<Type> (a value whose Lua type is Type), handle<name> (handle<name>? when it may be nil), struct<name>, fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
 ---@field doc? string One line that says what the function does, which menus show. Lines after it say what its parameters and result are: "@param name text" for a parameter the signature names, and "@return text".
 ---@field fn function
 

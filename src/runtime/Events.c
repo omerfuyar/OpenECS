@@ -51,9 +51,9 @@ static const char *const OPENECS_CORE_EVENTS[][2] = {
     {"ecs.panelClosed", "A panel was closed: { panel = id, type = name }"},
     {"ecs.focusChanged", "Another panel got the focus: { panel = id }, or {} when no panel has it"},
     {"ecs.workspaceSwitched", "Another workspace is shown: { workspace = number }"},
-    {"ecs.layoutChanged", "Panels were moved, grouped, closed, maximized or locked: {}"},
+    {"ecs.layoutChanged", "Panels were moved, grouped, closed, maximized or locked: nil"},
     {"ecs.settingChanged", "A setting's value in effect changed: { name = full name }"},
-    {"ecs.pluginsChanged", "Plugins were enabled or disabled: {}"},
+    {"ecs.pluginsChanged", "Plugins were enabled or disabled: nil"},
     {"ecs.logged", "A line was logged, by the core, a plugin or SDL, on any thread: { time = \"12:30:05.123\", level = \"debug\"|\"info\"|\"warn\"|\"error\", plugin = name or \"ecs\", message = text }; a line logged while a handler of it runs is not emitted"},
     {"ecs.prefix", "The core waits for the key after the prefix: { waiting = true, panel = id of the focused panel, keys = { { key = \"M\", function = name, text = what it does now }, ... } }; then { waiting = false }"},
 };

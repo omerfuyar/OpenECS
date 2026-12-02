@@ -387,7 +387,7 @@ typedef struct ECSSettingDesc
     bool defaultBool;
     i64 defaultInteger;
     f64 defaultNumber;
-    const char *defaultString;  // string, choice, key and color settings
+    const char *defaultString;  // string, path, choice, key and color settings
     const char *const *choices; // choice settings: the allowed strings, ending with nullptr
 
     // optional, nullptr if unused
@@ -556,7 +556,8 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPlugins_Reload(const char *name);
 /// events, layout, panels, upload, interface and present. It holds plugins, a list of the plugins whose code ran in the last whole second, the most time
 /// first, each a table of its name, seconds (its own time in that second, without the plugins it called), longest (its longest call, in seconds) and
 /// calls. And it holds panels, a list of the panels that drew in that second, the same way, each with its id and type in place of a name, and the time
-/// of the plugins that its Draw called.
+/// of the plugins that its Draw called. It holds functions, a list of the 50 Lua functions that took the most of that second, the most first, each a
+/// table of its name, plugin, samples and seconds.
 /// @param retProfile The value to fill.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.profile.get
@@ -789,7 +790,7 @@ OPENECS_EXPORT const ECSValue *ECSSetting_Get(const char *name);
 /// @param plugin The plugin that provides the function.
 /// @param name The function's local name, such as "play"; the core adds the plugin's name and a dot, so others call it "mixer.play".
 /// @param function The function, cast to ECSFunction. Its real type must match the signature; the core cannot check that.
-/// @param signature The function's signature, such as "int(string, out float)". Types: void (result only), bool, int, int64, float, double, color (ECSColor in C, a colour text in Lua), string, buffer, value, handle<name> (handle<name>? when it may be nil, which is nullptr in C), struct<name> (a pointer to the struct; never the result), fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
+/// @param signature The function's signature, such as "int(string, out float)". Types: void (result only), bool, int, int64, float, double, color (ECSColor in C, a colour text in Lua), string, buffer, value (value<Type> names its Lua type, for definition files), handle<name> (handle<name>? when it may be nil, which is nullptr in C), struct<name> (a pointer to the struct; never the result), fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
 /// @param description One line that says what the function does, which menus show. Lines after it say what its parameters and result are, for the definition files:
 ///                    "@param name text" for a parameter the signature names, and "@return text" for the result. A line that names no such parameter is reported.
 /// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the name or signature is invalid or the name is taken, or SHUResult_ErrAllocation.
@@ -832,7 +833,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSSetting_List(ECSValue *retList);
 
 /// @brief Explains a setting: its value in effect, the layer it comes from, and what each layer says. Main thread only.
 /// @param name Name of the setting.
-/// @param retExplanation The value to set to a table: the setting's description as ECSSetting_Declare took it, with its full name (name, type, description, default, and choices for a choice setting), and where its value comes from: owner, value, layer, file (of that layer; missing for defaults), and layers, which holds the value of each layer that sets it: default, theme, preset and user.
+/// @param retExplanation The value to set to a table: the setting's description as ECSSetting_Declare took it, with its full name (name, type, description, default, and choices for a choice setting), and where its value comes from: owner, value, layer, file (of that layer; missing for a plugin's default and for run), and layers, which holds the value of each layer that sets it: default, theme, preset, user and run.
 /// @return SHUResult_Ok, SHUResult_ErrNotFound if no setting has the name, or SHUResult_ErrAllocation.
 /// @lua ecs.setting.explain
 OPENECS_EXPORT SHUWUR SHUResult ECSSetting_Explain(const char *name, ECSValue *retExplanation);
