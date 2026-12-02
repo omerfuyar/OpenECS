@@ -18,6 +18,7 @@
 #include "interface/Menus.h"
 #include "interface/Panels.h"
 #include "interface/Popups.h"
+#include "interface/Tooltips.h"
 #include "interface/Window.h"
 #include "runtime/Events.h"
 #include "runtime/Plugins.h"
@@ -1209,6 +1210,7 @@ int ECSIApp_Run(void)
 
         // popups of closed or hidden panels close, and their Closed functions run before the panels are destroyed
         ECSIPopups_CloseHidden();
+        ECSIMenus_Update();
         ECSIEvents_Deliver();
         ECSIPanels_DestroyClosed();
         ECSIPopups_DestroyClosed();
@@ -1264,6 +1266,7 @@ ECSIRestart ECSIApp_Stop(void)
     ECSIInput_Terminate();
     ECSIDialogs_Terminate();
     ECSIClipboard_Terminate();
+    ECSITooltips_Terminate();
     ECSIMenus_Terminate();
     ECSIKeys_Terminate();
     ECSIPopups_Terminate();

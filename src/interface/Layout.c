@@ -1731,7 +1731,7 @@ void ECSILayout_PopOut(void)
 
     if (panel != nullptr && ECSILayout_IsLocked(panel))
     {
-        SDL_Log("'%s' is locked; unlock it to popOutRoot it out.", panel->title);
+        SDL_Log("'%s' is locked; unlock it to pop it out.", panel->title);
         return;
     }
 

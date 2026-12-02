@@ -250,6 +250,43 @@ function Panel:startDrag(type, value) end
 ---@return string? message Why the popup is not opened.
 function Panel:openPopup(desc) end
 
+---An entry of a menu that the core shows (Panel:openMenu): it runs a function by its name, or its onClick; one with entries opens a submenu;
+---a line and a heading only set entries apart.
+---@class ecs.MenuEntry
+---@field label? string What it says; the description of the function it runs if missing.
+---@field run? string The name of a service function it runs on the menu's panel, void(handle<ecs.panel>) or void(). It shows the keys bound to it, and is dimmed, with why in its tooltip, when it cannot run now.
+---@field onClick? fun() What it runs instead, after the menu closes.
+---@field keys? string Text of keys shown at its end, such as "Ctrl+D"; the keys bound to its function if missing.
+---@field tooltip? string Shown when the pointer rests on it, such as why it cannot be used now.
+---@field enabled? boolean false shows it dimmed, and it runs nothing; true if missing.
+---@field checked? boolean true: it is on, and shows a mark in place of its keys.
+---@field entries? ecs.MenuEntry[] A submenu's entries, which open beside it.
+---@field line? boolean true: a line between entries, which has nothing else.
+---@field heading? boolean true: its label names the entries below it, which a line sets apart; it cannot be chosen.
+
+---Opens a menu of entries at the pointer, over the shown panel, as its right click would, or near the panel's top left corner when the pointer is
+---not over it. The core draws it as it draws its own menus, and closes any other menu of the core. Long menus scroll. Choosing an entry closes the
+---menu, then runs its function on the panel, or its onClick. The menu closes when the panel closes, fails or is hidden.
+---An entry with no label and no run is a misuse (ecs.check).
+---@param entries ecs.MenuEntry[] The entries, in order.
+---@return true|nil ok true if the menu opened.
+---@return string? message Why not: the panel is not shown.
+function Panel:openMenu(entries) end
+
+---Shows the tool's tooltip below an anchor of the shown panel, as a popup's, or above it if there is no room below, in place of any other tooltip. The core
+---draws it, as it draws its own: the text, wrapped, and the keys that do the same, dimmed below it. It takes no pointer events. It stays until it
+---is hidden, another shows, or the panel closes, fails or is hidden; the plugin decides when it is due and when it goes.
+---@param x number The anchor's left edge, in the panel's surface pixels; it may lie anywhere in the panel's OS window.
+---@param y number Its top.
+---@param height number Its height.
+---@param text? string The text.
+---@param keys? string The keys that do the same, such as "Ctrl+S". A tooltip without text and keys is a misuse (ecs.check).
+---@return boolean shown false if the panel is not shown.
+function Panel:showTooltip(x, y, height, text, keys) end
+
+---Hides the tool's tooltip, if the panel or one of its popups showed it.
+function Panel:hideTooltip() end
+
 ---The picture a panel draws into: a handle of type ecs.surface, which a panel can pass to a service that draws. It is valid only while draw runs.
 ---A GPU surface is a texture that the gpu standard plugin draws into, with gpu.frame(surface); it has no pixels, so its methods raise an error.
 ---@class ecs.Surface
@@ -319,6 +356,27 @@ function Popup:close() end
 ---@return ecs.Popup? popup The popup; nil if this popup has closed or its panel is not shown.
 ---@return string? message Why the popup is not opened.
 function Popup:openPopup(desc) end
+
+---Shows the tool's tooltip below an anchor of the popup, as Panel:showTooltip does for a panel. A tooltip shows no tooltip.
+---@param x number The anchor's left edge, in the popup's surface pixels.
+---@param y number Its top.
+---@param height number Its height.
+---@param text? string The text.
+---@param keys? string The keys that do the same.
+---@return boolean shown false if the popup has closed or is not shown yet.
+function Popup:showTooltip(x, y, height, text, keys) end
+
+---Hides the tool's tooltip, if this popup showed it. It also goes when the popup closes.
+function Popup:hideTooltip() end
+
+---Starts dragging data from the popup, as Panel:startDrag does from a panel, while a pointer button that was pressed on the popup is held.
+---The popup gets no pointer moves until the release, and still gets its pointerUp; the data lands on a panel, not on a popup. Escape cancels the
+---drag, and leaves the popup open.
+---@param type string The type of the data, such as "color".
+---@param value? any The data: a value as in saved state.
+---@return true|nil ok true if the drag started.
+---@return string? message Why no drag starts: no pointer button that was pressed on the popup is held.
+function Popup:startDrag(type, value) end
 
 ---Asks for the popup to be drawn again.
 function Popup:redraw() end

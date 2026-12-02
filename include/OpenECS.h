@@ -314,6 +314,28 @@ typedef struct ECSPopupItem
     bool chosen;      // it is the entry that Return runs
 } ECSPopupItem;
 
+/// @brief Runs a menu entry that a plugin made, as ECSMenuEntry's Click.
+/// @param data The entry's data.
+typedef void (*ECSMenuClickFunction)(void *data);
+
+/// @brief An entry of a menu that the core shows. Passed to ECSPanel_OpenMenu. An entry runs a function by its name, or its own Click; one with
+/// entries opens a submenu; a line and a heading only set entries apart.
+typedef struct ECSMenuEntry
+{
+    const char *label;                  // what it says; nullptr for the description of its function
+    const char *keys;                   // text of keys shown at its end, such as "Ctrl+D"; nullptr for the keys bound to its function
+    const char *function;               // name of a service function it runs on the menu's panel, void(handle<ecs.panel>) or void(), or nullptr
+    ECSMenuClickFunction Click;         // what it runs instead, as the panel's plugin, or nullptr
+    void *data;                         // passed to Click
+    const char *tooltip;                // shown when the pointer rests on it, such as why it cannot be used now, or nullptr
+    bool disabled;                      // shown dimmed, and it runs nothing
+    bool checked;                       // it is on: it shows a mark in place of its keys
+    bool line;                          // a line between entries, which has nothing else
+    bool heading;                       // its label names the entries below it, which a line sets apart; it cannot be chosen
+    const struct ECSMenuEntry *entries; // a submenu's entries, which open beside it, or nullptr
+    usz count;                          // number of the submenu's entries
+} ECSMenuEntry;
+
 /// @brief Describes a panel type. Passed to ECSPanelType_Register.
 typedef struct ECSPanelTypeDesc
 {
@@ -1249,6 +1271,16 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPanel_AcceptDrops(ECSPanel panel, const char 
 /// @lua panel:startDrag
 OPENECS_EXPORT SHUWUR SHUResult ECSPanel_StartDrag(ECSPanel panel, const char *type, const ECSValue *value);
 
+/// @brief Starts dragging data from a popup, as ECSPanel_StartDrag does from a panel, while a pointer button that was pressed on the popup is held,
+/// usually from its PointerDown or PointerMove event. The popup gets no pointer moves until the release, and still gets its PointerUp; the data lands
+/// on a panel, not on a popup. Escape cancels the drag, and leaves the popup open. Main thread only.
+/// @param popup The popup the drag starts from.
+/// @param type The type of the data, such as "color".
+/// @param value The data, or nullptr. The core copies it.
+/// @return SHUResult_Ok, SHUResult_Err if no pointer button that was pressed on the popup is held, or SHUResult_ErrAllocation.
+/// @lua popup:startDrag
+OPENECS_EXPORT SHUWUR SHUResult ECSPopup_StartDrag(ECSPopup popup, const char *type, const ECSValue *value);
+
 /// @brief Opens a popup next to a rectangle of a shown panel: below it, or above it if there is no room below. It closes when code closes it, on a press outside every popup while a menu is open, on Escape if it is a menu, and when its panel closes, fails or is hidden. Main thread only.
 /// @param panel The panel the popup belongs to.
 /// @param retPopup The new popup.
@@ -1302,6 +1334,53 @@ OPENECS_EXPORT void ECSPopup_SetTextInput(ECSPopup popup, bool accept, f32 x, f3
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua popup:setItems
 OPENECS_EXPORT SHUWUR SHUResult ECSPopup_SetItems(ECSPopup popup, const ECSPopupItem *items, usz count);
+
+/// @brief Opens a menu of entries at the pointer, over a shown panel, as its right click would, or near the panel's top left corner when the pointer
+/// is not over it. The core draws it as it draws its own menus, and closes any other menu of the core. Long menus scroll. Choosing an entry closes
+/// the menu, then runs its function on the panel, or its Click as the panel's plugin. The menu closes when its panel closes, fails or is hidden.
+/// Main thread only.
+/// @param panel The panel the menu is for.
+/// @param entries The entries, in order. The core copies them, apart from each one's data.
+/// @param count Number of entries.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if an entry has no label and no function, SHUResult_ErrNotFound if the panel is not shown,
+/// or SHUResult_ErrAllocation.
+/// @lua panel:openMenu
+OPENECS_EXPORT SHUWUR SHUResult ECSPanel_OpenMenu(ECSPanel panel, const ECSMenuEntry *entries, usz count);
+
+/// @brief Shows the tool's tooltip below an anchor of a shown panel, as a popup's (4.6), or above it if there is no room below, in place of any other tooltip. The
+/// core draws it, as it draws its own: a text, wrapped, and the keys that do the same, dimmed below it. It takes no pointer events. It stays until
+/// it is hidden, another shows, or its panel closes, fails or is hidden; the plugin decides when it is due and when it goes. Main thread only.
+/// @param panel The panel.
+/// @param x The anchor's left edge, in the panel's surface pixels; it may lie anywhere in the panel's OS window.
+/// @param y Its top.
+/// @param height Its height.
+/// @param text The text, or nullptr. The core copies it.
+/// @param keys The keys that do the same, such as "Ctrl+S", or nullptr. The core copies it.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if both texts are nullptr, SHUResult_ErrNotFound if the panel is not shown, or SHUResult_ErrAllocation.
+/// @lua panel:showTooltip
+OPENECS_EXPORT SHUWUR SHUResult ECSPanel_ShowTooltip(ECSPanel panel, f32 x, f32 y, f32 height, const char *text, const char *keys);
+
+/// @brief Shows the tool's tooltip below an anchor of a popup, as ECSPanel_ShowTooltip does for a panel. Main thread only.
+/// @param popup The popup.
+/// @param x The anchor's left edge, in the popup's surface pixels.
+/// @param y Its top.
+/// @param height Its height.
+/// @param text The text, or nullptr. The core copies it.
+/// @param keys The keys that do the same, or nullptr. The core copies it.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if both texts are nullptr or the popup is a tooltip, SHUResult_ErrNotFound if the popup has
+/// closed or is not shown yet, or SHUResult_ErrAllocation.
+/// @lua popup:showTooltip
+OPENECS_EXPORT SHUWUR SHUResult ECSPopup_ShowTooltip(ECSPopup popup, f32 x, f32 y, f32 height, const char *text, const char *keys);
+
+/// @brief Hides the tool's tooltip, if a panel or one of its popups showed it. Main thread only.
+/// @param panel The panel.
+/// @lua panel:hideTooltip
+OPENECS_EXPORT void ECSPanel_HideTooltip(ECSPanel panel);
+
+/// @brief Hides the tool's tooltip, if a popup showed it. It also goes when the popup closes. Main thread only.
+/// @param popup The popup.
+/// @lua popup:hideTooltip
+OPENECS_EXPORT void ECSPopup_HideTooltip(ECSPopup popup);
 
 /// @brief Gets the type of dragged or dropped data.
 /// @param data The data of a DragOver or Drop event.

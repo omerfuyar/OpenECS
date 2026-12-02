@@ -15,11 +15,25 @@ SHUWUR SHUResult ECSIMenus_Initialize(void);
 /// @brief Closes the menus and frees their entries.
 void ECSIMenus_Terminate(void);
 
-/// @brief Checks whether a core function can act on a panel now, so menus and the list of prefix keys offer it.
+/// @brief Checks whether a function can act on a panel now, so the list of prefix keys offers it, and menus show it undimmed.
 /// @param function Name of the function.
-/// @param panel The focused panel, or nullptr.
+/// @param panel The focused panel, or the panel a menu is for, or nullptr.
 /// @return true if it can.
 bool ECSIMenus_Offers(const char *function, ECSPanel panel);
+
+/// @brief Says why a function cannot act on a panel now, as a dimmed menu entry's tooltip says it.
+/// @param function Name of the function.
+/// @param panel The focused panel, or the panel a menu is for, or nullptr.
+/// @return Why, a static text, or nullptr if it can.
+const char *ECSIMenus_WhyNot(const char *function, ECSPanel panel);
+
+/// @brief Closes a plugin's menu whose panel closed, failed or is hidden, and shows the tooltip of a menu's entry that is due. Call it in each pass of
+/// the main loop, after the popups of hidden panels close.
+void ECSIMenus_Update(void);
+
+/// @brief Gets how long until the tooltip of a menu's entry is due, so the main loop wakes for it.
+/// @return The milliseconds, 0 if it is due, or -1 if none waits.
+i32 ECSIMenus_GetWait(void);
 
 /// @brief Removes the functions a plugin added to the menu Tools.
 void ECSIMenus_RemovePlugin(ECSPlugin plugin);

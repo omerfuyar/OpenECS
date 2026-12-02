@@ -1,4 +1,6 @@
 #include "interface/Window.h"
+#include "interface/Menus.h"
+#include "interface/Tooltips.h"
 
 #include "base/Log.h"
 #include "base/Profile.h"
@@ -37,6 +39,9 @@
 
 /// @brief How long the pointer stays on a part of the title bar before its tooltip shows.
 #define OPENECS_TOOLTIP_DELAY SDL_MS_TO_NS(500)
+
+/// @brief How wide a tooltip's text is at most before it wraps, in layout units.
+#define OPENECS_TOOLTIP_WIDTH 320.0f
 
 /// @brief How fast a hint that does not fit slides, in layout units a second.
 #define OPENECS_HINT_SPEED 30.0f
@@ -147,11 +152,14 @@ typedef struct ECSIDrawnTab
 /// @brief A shown menu. Each line pair is an entry's key text and its label.
 typedef struct ECSIMenuView
 {
-    const char *const *lines; // nullptr when this menu is closed
+    const ECSIMenuRow *rows; // nullptr when this menu is closed
     usz count;
     usz selected;
-    SDL_FRect rect;
-    f32 itemHeight;
+    SDL_FRect rect;    // the menu's rectangle, kept inside its OS window
+    f32 itemHeight;    // an entry's and a heading's height; a line's is less
+    f32 *tops;         // stb_ds array of each row's top, from the top of the first
+    f32 contentHeight; // all rows' height, which may be more than the menu shows
+    f32 scroll;        // how far the rows are scrolled up, when they do not fit
 } ECSIMenuView;
 
 /// @brief An OS window: the main window, or a pop-out window, with what the core draws in it.
@@ -311,8 +319,6 @@ static struct
         u64 since;            // when the pointer came to it
         bool due;             // the pointer stayed long enough for its tooltip
         bool hidden;          // a press hides the tooltip until the pointer goes to another part
-        char *text;           // the tooltip's text from Menus, or nullptr
-        char *keys;
     } hover;
 } WINDOW = {0};
 
@@ -1192,31 +1198,6 @@ static f32 ECSIWindow_HintOffset(ECSIOSWindow *osWindow, f32 overflow)
     return (f32)part * overflow;
 }
 
-/// @brief Declares the tooltip of the part of the title bar under the pointer, below the part and inside the window.
-static void ECSIWindow_DeclareTooltip(const ECSIOSWindow *osWindow)
-{
-    const ECSIDrawnTitleItem *item = &osWindow->titleItems[WINDOW.hover.item];
-    f32 padding = ECSIWindow_Px(OPENECS_MENU_PADDING);
-    f32 width = SDL_max(ECSIWindow_TextWidth(WINDOW.hover.text), WINDOW.hover.keys != nullptr ? ECSIWindow_TextWidth(WINDOW.hover.keys) : 0.0f) + 2.0f * padding;
-    f32 x = SDL_clamp(item->rect.x, 0.0f, SDL_max(0.0f, osWindow->width - width));
-
-    CLAY(CLAY_ID("Tooltip"), {
-                                 .layout = {.padding = {(u16)padding, (u16)padding, ECSIWindow_Spacing(4), ECSIWindow_Spacing(4)}, .childGap = ECSIWindow_Spacing(2), .layoutDirection = CLAY_TOP_TO_BOTTOM},
-                                 .backgroundColor = WINDOW.colors[ECSIColor_Overlay],
-                                 .border = {.color = WINDOW.colors[ECSIColor_Frame], .width = {1, 1, 1, 1, 0}},
-                                 .cornerRadius = CLAY_CORNER_RADIUS(4),
-                                 .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {x, WINDOW.titleBarHeight + ECSIWindow_Px(2.0f)}, .zIndex = 5, .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH},
-                             })
-    {
-        CLAY_TEXT(ECSIWindow_ClayText(WINDOW.hover.text), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
-
-        if (WINDOW.hover.keys != nullptr)
-        {
-            CLAY_TEXT(ECSIWindow_ClayText(WINDOW.hover.keys), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
-        }
-    }
-}
-
 /// @brief Declares the preset's hint between two places of the title bar; one that does not fit slides (ECSIWindow_HintOffset).
 static void ECSIWindow_DeclareHint(ECSIOSWindow *osWindow, f32 start, f32 end)
 {
@@ -1352,11 +1333,6 @@ static void ECSIWindow_DeclareTitleBar(ECSIOSWindow *osWindow)
                 CLAY_TEXT(ECSIWindow_ClayText(item->label), CLAY_TEXT_CONFIG({.textColor = text, .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
             }
         }
-    }
-
-    if (hovered && WINDOW.hover.item >= 0 && (usz)WINDOW.hover.item < arrlenu(osWindow->titleItems) && WINDOW.hover.due && !WINDOW.hover.hidden && WINDOW.hover.text != nullptr)
-    {
-        ECSIWindow_DeclareTooltip(osWindow);
     }
 }
 
@@ -1749,10 +1725,67 @@ static void ECSIWindow_DeclareDropMark(void)
     }
 }
 
-/// @brief Declares the open menus: the panel menu, then its submenus over it.
+/// @brief Gives the height of a menu's row: a line's is less than an entry's.
+static f32 ECSIWindow_RowHeight(const ECSIMenuView *menu, usz index)
+{
+    return menu->rows[index].kind == ECSIMenuRowKind_Line ? ECSIWindow_Px(OPENECS_MENU_PADDING) * 2.0f + 1.0f : menu->itemHeight;
+}
+
+/// @brief Declares a menu's row: an entry, dimmed or not, with its label and its keys; a heading with a line above it and dim text; or a line.
+static void ECSIWindow_DeclareMenuRow(const ECSIMenuView *menu, usz i)
+{
+    const ECSIMenuRow *row = &menu->rows[i];
+    f32 height = ECSIWindow_RowHeight(menu, i);
+    u16 itemPadding = ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING);
+
+    if (row->kind == ECSIMenuRowKind_Line)
+    {
+        CLAY_AUTO_ID({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(height)}, .padding = {itemPadding, itemPadding, 0, 0}, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}})
+        {
+            CLAY_AUTO_ID({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(1)}}, .backgroundColor = WINDOW.colors[ECSIColor_Frame]})
+            {
+            }
+        }
+
+        return;
+    }
+
+    if (row->kind == ECSIMenuRowKind_Heading)
+    {
+        CLAY_AUTO_ID({
+            .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(height)}, .padding = {itemPadding, itemPadding, 0, 0}, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
+            .border = {.color = WINDOW.colors[ECSIColor_Frame], .width = {.top = i > 0 ? 1 : 0}},
+        })
+        {
+            CLAY_TEXT(ECSIWindow_ClayText(row->label), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+        }
+
+        return;
+    }
+
+    CLAY_AUTO_ID({
+        .layout = {
+            .sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(height)},
+            .padding = {itemPadding, itemPadding, 0, 0},
+            .childGap = itemPadding,
+            .childAlignment = {.y = CLAY_ALIGN_Y_CENTER},
+        },
+        .backgroundColor = i == menu->selected && !row->disabled ? WINDOW.colors[ECSIColor_Selected] : (Clay_Color){0},
+        .cornerRadius = CLAY_CORNER_RADIUS(ECSIWindow_Spacing(2)),
+    })
+    {
+        CLAY_TEXT(ECSIWindow_ClayText(row->label), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[row->disabled ? ECSIColor_TextDim : ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+        CLAY_AUTO_ID({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}}})
+        {
+        }
+        CLAY_TEXT(ECSIWindow_ClayText(row->keys != nullptr ? row->keys : ""), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+    }
+}
+
+/// @brief Declares the open menus: the first menu, then its submenus over it. A menu longer than its OS window shows its rows scrolled.
 static void ECSIWindow_DeclareMenus(void)
 {
-    for (usz level = 0; level < OPENECS_MENU_DEPTH && WINDOW.menus[level].lines != nullptr; level++)
+    for (usz level = 0; level < OPENECS_MENU_DEPTH && WINDOW.menus[level].rows != nullptr; level++)
     {
         const ECSIMenuView *menu = &WINDOW.menus[level];
         SDL_FRect rect = menu->rect;
@@ -1769,42 +1802,15 @@ static void ECSIWindow_DeclareMenus(void)
                                                .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {rect.x, rect.y}, .zIndex = (i16)(5 + level)},
                                            })
         {
-            // each entry has the height that ECSIWindow_MenuItemAt counts with; a heading has a line above it and dim text
-            for (usz i = 0; i < menu->count; i++)
+            // the rows scroll inside the menu's padding, each with the height that ECSIWindow_MenuItemAt counts with
+            CLAY_AUTO_ID({
+                .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM},
+                .clip = {.vertical = true, .childOffset = {0.0f, -menu->scroll}},
+            })
             {
-                if (menu->lines[2 * i] == nullptr)
+                for (usz i = 0; i < menu->count; i++)
                 {
-                    CLAY_AUTO_ID({
-                        .layout = {
-                            .sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(menu->itemHeight)},
-                            .padding = {ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING), ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING), 0, 0},
-                            .childAlignment = {.y = CLAY_ALIGN_Y_CENTER},
-                        },
-                        .border = {.color = WINDOW.colors[ECSIColor_Frame], .width = {.top = 1}},
-                    })
-                    {
-                        CLAY_TEXT(ECSIWindow_ClayText(menu->lines[2 * i + 1]), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
-                    }
-
-                    continue;
-                }
-
-                CLAY_AUTO_ID({
-                    .layout = {
-                        .sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(menu->itemHeight)},
-                        .padding = {ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING), ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING), 0, 0},
-                        .childGap = ECSIWindow_Spacing(OPENECS_MENU_ITEM_PADDING),
-                        .childAlignment = {.y = CLAY_ALIGN_Y_CENTER},
-                    },
-                    .backgroundColor = i == menu->selected ? WINDOW.colors[ECSIColor_Selected] : (Clay_Color){0},
-                    .cornerRadius = CLAY_CORNER_RADIUS(ECSIWindow_Spacing(2)),
-                })
-                {
-                    CLAY_TEXT(ECSIWindow_ClayText(menu->lines[2 * i + 1]), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
-                    CLAY_AUTO_ID({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}}})
-                    {
-                    }
-                    CLAY_TEXT(ECSIWindow_ClayText(menu->lines[2 * i]), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+                    ECSIWindow_DeclareMenuRow(menu, i);
                 }
             }
         }
@@ -2910,6 +2916,11 @@ void ECSIWindow_Terminate(void)
 
     arrfree(WINDOW.windows);
 
+    for (usz i = 0; i < OPENECS_MENU_DEPTH; i++)
+    {
+        arrfree(WINDOW.menus[i].tops);
+    }
+
     for (usz i = 0; i < SDL_arraysize(WINDOW.cursors); i++)
     {
         SDL_DestroyCursor(WINDOW.cursors[i]);
@@ -2936,8 +2947,6 @@ void ECSIWindow_Terminate(void)
     ECSIWindow_FreeTitleItems();
     arrfree(WINDOW.titleItems);
     shfree(WINDOW.textWidths);
-    SDL_free(WINDOW.hover.text);
-    SDL_free(WINDOW.hover.keys);
 
     // the GPU device outlives the OS windows, as the plugins may still hold its objects
     ECSIGpu gpu = WINDOW.gpu;
@@ -3044,6 +3053,32 @@ void ECSIWindow_SetEventWindow(SDL_WindowID id)
         if (view != nullptr && view->window != nullptr && SDL_GetWindowID(view->window) == id)
         {
             WINDOW.eventPopup = popups[i];
+        }
+    }
+}
+
+void ECSIWindow_EventToWindow(f32 *x, f32 *y)
+{
+    SDL_assert(x != nullptr);
+    SDL_assert(y != nullptr);
+
+    ECSPopup popup = WINDOW.eventPopup;
+
+    if (popup == nullptr || popup->view == nullptr)
+    {
+        return;
+    }
+
+    // an SDL popup window's events are in its positions, and its place is in its OS window, which takes the point
+    ECSIPopupView *view = popup->view;
+    *x += view->rect.x;
+    *y += view->rect.y;
+
+    for (usz i = 0; i < arrlenu(WINDOW.windows); i++)
+    {
+        if (WINDOW.windows[i]->rootID == view->rootID)
+        {
+            WINDOW.eventWindow = WINDOW.windows[i];
         }
     }
 }
@@ -3158,6 +3193,18 @@ i32 ECSIWindow_GetFrameWait(void)
     if (WINDOW.pending.panel != nullptr)
     {
         return ECSIWindow_MillisecondsUntil(WINDOW.pending.until);
+    }
+
+    // a menu's entry's tooltip shows once the pointer rested on it
+    i32 menuWait = ECSIMenus_GetWait();
+
+    if (menuWait == 0)
+    {
+        ECSILayout_RequestFrame();
+    }
+    else if (menuWait > 0 && !ECSILayout_WantsFrame() && !ECSIPopups_WantsFrame())
+    {
+        return menuWait;
     }
 
     // a tooltip shows once the pointer stayed on its part of the title bar
@@ -3373,13 +3420,169 @@ bool ECSIWindow_GetDueTooltip(ECSIDrawnTitleItem *retItem)
     return true;
 }
 
+/// @brief Finds the first group's shown panel, for ECSIWindow_ShownPanelOf. userData is where the panel goes.
+static void ECSIWindow_FindShownPanel(ECSINode *group, void *userData)
+{
+    ECSPanel *found = userData;
+
+    if (*found == nullptr && arrlenu(group->panels) > 0 && group->panels[group->shown]->visible)
+    {
+        *found = group->panels[group->shown];
+    }
+}
+
+/// @brief Gives a shown panel of an OS window, which a tooltip of the core's in it goes with: the focused one, or the first group's.
+/// @return The panel, or nullptr if the window shows none.
+static ECSPanel ECSIWindow_ShownPanelOf(ECSIOSWindow *osWindow)
+{
+    ECSIRoot *root = osWindow != nullptr ? ECSIWindow_RootOf(osWindow) : nullptr;
+    ECSPanel focus = ECSILayout_GetFocus();
+    ECSPanel panel = focus != nullptr && root != nullptr && ECSILayout_RootOf(focus) == root && focus->visible ? focus : nullptr;
+
+    if (root != nullptr && panel == nullptr)
+    {
+        ECSILayout_ForEachGroup(root, ECSIWindow_FindShownPanel, &panel);
+    }
+
+    return panel;
+}
+
 void ECSIWindow_SetTooltip(const char *text, const char *keys)
 {
-    ECSILayout_RequestFrame();
-    SDL_free(WINDOW.hover.text);
-    SDL_free(WINDOW.hover.keys);
-    WINDOW.hover.text = text != nullptr ? SDL_strdup(text) : nullptr;
-    WINDOW.hover.keys = keys != nullptr ? SDL_strdup(keys) : nullptr;
+    ECSIOSWindow *osWindow = WINDOW.hover.window;
+    ECSPanel panel = ECSIWindow_ShownPanelOf(osWindow);
+
+    // it shows below its part of the title bar, a little apart
+    if (text != nullptr && panel != nullptr && WINDOW.hover.item >= 0 && (usz)WINDOW.hover.item < arrlenu(osWindow->titleItems))
+    {
+        SDL_FRect rect = osWindow->titleItems[WINDOW.hover.item].rect;
+        ECSITooltips_ShowCore(panel, rect.x - panel->x, rect.y - panel->y, rect.h + ECSIWindow_Px(2.0f), text, keys);
+    }
+    else
+    {
+        ECSITooltips_HideCore();
+    }
+}
+
+void ECSIWindow_MeasureTooltip(const char *text, const char *keys, f32 *retWidth, f32 *retHeight)
+{
+    SDL_assert(retWidth != nullptr && retHeight != nullptr);
+
+    TTF_SetFontSize(WINDOW.font, WINDOW.fontSize);
+    int textWidth = 0;
+    int textHeight = 0;
+    int keysWidth = 0;
+    int keysHeight = 0;
+
+    if (text != nullptr)
+    {
+        TTF_GetStringSizeWrapped(WINDOW.font, text, 0, (int)ECSIWindow_Px(OPENECS_TOOLTIP_WIDTH), &textWidth, &textHeight);
+    }
+
+    if (keys != nullptr)
+    {
+        TTF_GetStringSize(WINDOW.font, keys, 0, &keysWidth, &keysHeight);
+    }
+
+    f32 gap = text != nullptr && keys != nullptr ? ECSIWindow_Px(2.0f) : 0.0f;
+    f32 scale = ECSIPanels_GetScale();
+    *retWidth = ((f32)SDL_max(textWidth, keysWidth) + 2.0f * ECSIWindow_Px(OPENECS_MENU_PADDING)) / scale;
+    *retHeight = ((f32)(textHeight + keysHeight) + gap + 2.0f * ECSIWindow_Px(4.0f)) / scale;
+}
+
+/// @brief Gives a colour of the core's interface, as a text takes it.
+static SDL_Color ECSIWindow_Color(ECSIColor color)
+{
+    Clay_Color clay = WINDOW.colors[color];
+    return (SDL_Color){(Uint8)clay.r, (Uint8)clay.g, (Uint8)clay.b, (Uint8)clay.a};
+}
+
+/// @brief Draws a text into pixels, at a place, blended over what is there.
+static void ECSIWindow_DrawTextInto(SDL_Surface *pixels, const char *text, ECSIColor color, int wrap, int x, int y)
+{
+    SDL_Surface *drawn = TTF_RenderText_Blended_Wrapped(WINDOW.font, text, 0, ECSIWindow_Color(color), wrap);
+
+    if (drawn != nullptr)
+    {
+        SDL_SetSurfaceBlendMode(drawn, SDL_BLENDMODE_BLEND);
+        SDL_BlitSurface(drawn, nullptr, pixels, &(SDL_Rect){x, y, drawn->w, drawn->h});
+        SDL_DestroySurface(drawn);
+    }
+}
+
+/// @brief Rounds the corners of opaque pixels: what lies outside a corner's arc goes, the arc's edge is smoothed, and the frame follows the arc.
+/// The pixels' alpha is premultiplied afterwards, as a popup's are.
+static void ECSIWindow_RoundCorners(SDL_Surface *pixels, f32 radius, SDL_Color frame)
+{
+    i32 size = (i32)SDL_ceilf(radius);
+
+    for (i32 y = 0; y < pixels->h; y++)
+    {
+        Uint32 *row = (Uint32 *)((Uint8 *)pixels->pixels + (usz)y * (usz)pixels->pitch);
+
+        for (i32 x = 0; x < pixels->w; x++)
+        {
+            // the distance from the centre of the corner's arc, for a pixel in a corner's square
+            f32 fromX = x < size ? radius - ((f32)x + 0.5f) : x >= pixels->w - size ? ((f32)x + 0.5f) - ((f32)pixels->w - radius)
+                                                                                    : 0.0f;
+            f32 fromY = y < size ? radius - ((f32)y + 0.5f) : y >= pixels->h - size ? ((f32)y + 0.5f) - ((f32)pixels->h - radius)
+                                                                                    : 0.0f;
+
+            if (fromX <= 0.0f || fromY <= 0.0f)
+            {
+                continue;
+            }
+
+            f32 distance = SDL_sqrtf(fromX * fromX + fromY * fromY);
+            f32 cover = SDL_clamp(radius - distance + 0.5f, 0.0f, 1.0f);
+            Uint32 pixel = distance > radius - 1.5f ? ((Uint32)frame.r << 16) | ((Uint32)frame.g << 8) | frame.b : row[x] & 0xFFFFFFu;
+            Uint32 alpha = (Uint32)(cover * 255.0f + 0.5f);
+            Uint32 red = ((pixel >> 16) & 0xFFu) * alpha / 255u;
+            Uint32 green = ((pixel >> 8) & 0xFFu) * alpha / 255u;
+            Uint32 blue = (pixel & 0xFFu) * alpha / 255u;
+            row[x] = (alpha << 24) | (red << 16) | (green << 8) | blue;
+        }
+    }
+}
+
+void ECSIWindow_DrawTooltip(ECSSurface *surface, const char *text, const char *keys)
+{
+    SDL_assert(surface != nullptr && surface->type == ECSSurfaceType_Pixels);
+
+    SDL_Surface *pixels = SDL_CreateSurfaceFrom(surface->width, surface->height, SDL_PIXELFORMAT_ARGB8888, surface->pixels.data, surface->pitch);
+
+    if (pixels == nullptr)
+    {
+        return;
+    }
+
+    // a frame, a line wide, around the overlay's colour, as the core's menus have; the texts are drawn over them, so the pixels stay opaque
+    SDL_Color frame = ECSIWindow_Color(ECSIColor_Frame);
+    SDL_Color overlay = ECSIWindow_Color(ECSIColor_Overlay);
+    SDL_FillSurfaceRect(pixels, nullptr, SDL_MapSurfaceRGB(pixels, frame.r, frame.g, frame.b));
+    SDL_FillSurfaceRect(pixels, &(SDL_Rect){1, 1, pixels->w - 2, pixels->h - 2}, SDL_MapSurfaceRGB(pixels, overlay.r, overlay.g, overlay.b));
+
+    TTF_SetFontSize(WINDOW.font, WINDOW.fontSize);
+    int x = (int)ECSIWindow_Px(OPENECS_MENU_PADDING);
+    int y = (int)ECSIWindow_Px(4.0f);
+    int wrap = (int)ECSIWindow_Px(OPENECS_TOOLTIP_WIDTH);
+
+    if (text != nullptr)
+    {
+        int width = 0;
+        int height = 0;
+        TTF_GetStringSizeWrapped(WINDOW.font, text, 0, wrap, &width, &height);
+        ECSIWindow_DrawTextInto(pixels, text, ECSIColor_Text, wrap, x, y);
+        y += height + (int)ECSIWindow_Px(2.0f);
+    }
+
+    if (keys != nullptr)
+    {
+        ECSIWindow_DrawTextInto(pixels, keys, ECSIColor_TextDim, 0, x, y);
+    }
+
+    ECSIWindow_RoundCorners(pixels, ECSIWindow_Px(4.0f), frame);
+    SDL_DestroySurface(pixels);
 }
 
 const ECSIDrawnTitleItem *ECSIWindow_GetTitleBar(usz number, usz *retCount)
@@ -3447,6 +3650,7 @@ static bool ECSIWindow_PressTitle(ECSIOSWindow *osWindow, f32 x, f32 y)
 {
     ECSIDrawnTitleItem item = {0};
     WINDOW.hover.hidden = true;
+    ECSITooltips_HideCore();
     ECSILayout_RequestFrame();
 
     // Menus handles the parts of the title bar
@@ -3826,13 +4030,14 @@ bool ECSIWindow_WheelTabs(f32 x, f32 y, f32 steps)
     return true;
 }
 
-void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const char *const *lines, usz count)
+void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const ECSIMenuRow *rows, usz count)
 {
     SDL_assert(level < OPENECS_MENU_DEPTH);
 
     // a menu that closes or changes closes its submenus too
     for (usz i = level; i < OPENECS_MENU_DEPTH; i++)
     {
+        arrfree(WINDOW.menus[i].tops);
         WINDOW.menus[i] = (ECSIMenuView){0};
     }
 
@@ -3844,7 +4049,7 @@ void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const char
         return;
     }
 
-    // the panel menu opens in the OS window of its panel, or of the event that opens it, which a popup's window is not; its submenus open beside it
+    // the first menu opens in the OS window of its panel, or of the event that opens it, which a popup's window is not; its submenus open beside it
     if (level == 0)
     {
         ECSIOSWindow *shown = panel != nullptr ? ECSIWindow_FindByRoot(ECSILayout_RootOf(panel)) : WINDOW.eventWindow;
@@ -3854,27 +4059,30 @@ void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const char
     f32 windowWidth = WINDOW.menuWindow->width;
     f32 windowHeight = WINDOW.menuWindow->height;
 
-    menu->lines = lines;
+    menu->rows = rows;
     menu->count = count;
 
     // the menu's size is measured here, so it can be kept inside the OS window
     TTF_Font *font = WINDOW.font;
     TTF_SetFontSize(font, WINDOW.fontSize);
     f32 width = 0.0f;
+    menu->itemHeight = (f32)TTF_GetFontHeight(font) + ECSIWindow_Px(6.0f);
 
     for (usz i = 0; i < count; i++)
     {
         int labelWidth = 0;
         int keyWidth = 0;
-        TTF_GetStringSize(font, lines[2 * i + 1], 0, &labelWidth, nullptr);
-        TTF_GetStringSize(font, lines[2 * i] != nullptr ? lines[2 * i] : "", 0, &keyWidth, nullptr);
+        TTF_GetStringSize(font, rows[i].label, 0, &labelWidth, nullptr);
+        TTF_GetStringSize(font, rows[i].keys != nullptr ? rows[i].keys : "", 0, &keyWidth, nullptr);
         // an entry has the padding at both ends, and a gap on each side of the room between its label and its keys
         width = SDL_max(width, (f32)(labelWidth + keyWidth) + 4.0f * ECSIWindow_Px(OPENECS_MENU_ITEM_PADDING));
+        arrput(menu->tops, menu->contentHeight);
+        menu->contentHeight += ECSIWindow_RowHeight(menu, i);
     }
 
-    menu->itemHeight = (f32)TTF_GetFontHeight(font) + ECSIWindow_Px(6.0f);
+    // a menu longer than its OS window is as tall as the window, and scrolls
     width += 2.0f * ECSIWindow_Px(OPENECS_MENU_PADDING);
-    f32 height = (f32)count * menu->itemHeight + 2.0f * ECSIWindow_Px(OPENECS_MENU_PADDING);
+    f32 height = SDL_min(menu->contentHeight + 2.0f * ECSIWindow_Px(OPENECS_MENU_PADDING), windowHeight);
 
     // it opens to the right of its anchor, or to the left if there is no room
     f32 x = anchor.x + anchor.w + width <= windowWidth ? anchor.x + anchor.w : anchor.x - width;
@@ -3887,11 +4095,45 @@ void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const char
     };
 }
 
+/// @brief Gives how high a menu shows its rows, inside its padding.
+static f32 ECSIWindow_MenuRoom(const ECSIMenuView *menu)
+{
+    return menu->rect.h - 2.0f * ECSIWindow_Px(OPENECS_MENU_PADDING);
+}
+
+/// @brief Keeps a menu's scroll between its first row and its last.
+static void ECSIWindow_ClampMenuScroll(ECSIMenuView *menu)
+{
+    menu->scroll = SDL_max(0.0f, SDL_min(menu->scroll, menu->contentHeight - ECSIWindow_MenuRoom(menu)));
+}
+
 void ECSIWindow_SelectMenuItem(usz level, usz index)
 {
     SDL_assert(level < OPENECS_MENU_DEPTH);
 
-    WINDOW.menus[level].selected = index;
+    ECSIMenuView *menu = &WINDOW.menus[level];
+    menu->selected = index;
+
+    // the chosen entry scrolls into view, as keys move it
+    if (index < arrlenu(menu->tops))
+    {
+        f32 top = menu->tops[index];
+        f32 bottom = top + ECSIWindow_RowHeight(menu, index);
+        menu->scroll = top < menu->scroll ? top : bottom > menu->scroll + ECSIWindow_MenuRoom(menu) ? bottom - ECSIWindow_MenuRoom(menu)
+                                                                                                    : menu->scroll;
+        ECSIWindow_ClampMenuScroll(menu);
+    }
+
+    ECSILayout_RequestFrame();
+}
+
+void ECSIWindow_ScrollMenu(usz level, i32 rows)
+{
+    SDL_assert(level < OPENECS_MENU_DEPTH);
+
+    ECSIMenuView *menu = &WINDOW.menus[level];
+    menu->scroll += (f32)rows * menu->itemHeight;
+    ECSIWindow_ClampMenuScroll(menu);
     ECSILayout_RequestFrame();
 }
 
@@ -3907,11 +4149,12 @@ SDL_FRect ECSIWindow_MenuItemRect(usz level, usz index)
     SDL_assert(level < OPENECS_MENU_DEPTH);
 
     const ECSIMenuView *menu = &WINDOW.menus[level];
+    f32 top = index < arrlenu(menu->tops) ? menu->tops[index] : 0.0f;
     return (SDL_FRect){
         menu->rect.x + ECSIWindow_Px(OPENECS_MENU_PADDING),
-        menu->rect.y + ECSIWindow_Px(OPENECS_MENU_PADDING) + (f32)index * menu->itemHeight,
+        menu->rect.y + ECSIWindow_Px(OPENECS_MENU_PADDING) + top - menu->scroll,
         menu->rect.w - 2.0f * ECSIWindow_Px(OPENECS_MENU_PADDING),
-        menu->itemHeight,
+        index < menu->count ? ECSIWindow_RowHeight(menu, index) : menu->itemHeight,
     };
 }
 
@@ -3932,6 +4175,11 @@ void ECSIWindow_MenuRect(usz level, SDL_FRect *retRect, usz *retWindow)
     }
 }
 
+ECSPanel ECSIWindow_MenuPanel(void)
+{
+    return ECSIWindow_ShownPanelOf(WINDOW.menuWindow);
+}
+
 bool ECSIWindow_MenuItemAt(f32 x, f32 y, usz *retLevel, usz *retIndex)
 {
     SDL_assert(retLevel != nullptr);
@@ -3943,10 +4191,13 @@ bool ECSIWindow_MenuItemAt(f32 x, f32 y, usz *retLevel, usz *retIndex)
         return false;
     }
 
-    // submenus are drawn over their parents, so the deepest is checked first
+    // submenus are drawn over their parents, so the deepest is checked first; a row scrolled out of its menu is on none
     for (usz level = OPENECS_MENU_DEPTH; level > 0; level--)
     {
-        for (usz i = 0; i < WINDOW.menus[level - 1].count; i++)
+        const ECSIMenuView *menu = &WINDOW.menus[level - 1];
+        SDL_FRect room = {menu->rect.x, menu->rect.y + ECSIWindow_Px(OPENECS_MENU_PADDING), menu->rect.w, ECSIWindow_MenuRoom(menu)};
+
+        for (usz i = 0; i < menu->count && ECSILayout_Contains(room, x, y); i++)
         {
             SDL_FRect item = ECSIWindow_MenuItemRect(level - 1, i);
 
@@ -3971,7 +4222,7 @@ bool ECSIWindow_MenuContains(f32 x, f32 y)
 
     for (usz level = 0; level < OPENECS_MENU_DEPTH; level++)
     {
-        if (WINDOW.menus[level].lines != nullptr && ECSILayout_Contains(WINDOW.menus[level].rect, x, y))
+        if (WINDOW.menus[level].rows != nullptr && ECSILayout_Contains(WINDOW.menus[level].rect, x, y))
         {
             return true;
         }
