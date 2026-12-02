@@ -120,7 +120,7 @@ function ecs.setting.list() end
 ---@field owner string The plugin that declared the setting.
 ---@field value any The value in effect.
 ---@field layer "default"|"theme"|"preset"|"user"|"run" The layer the value comes from.
----@field file? string The file of that layer; missing for defaults.
+---@field file? string The file of that layer; missing for a plugin's default and for run.
 ---@field layers { default: any, theme: any, preset: any, user: any, run: any } The value of each layer that sets it.
 
 ---Explains a setting: its value in effect, the layer it comes from, and what each layer says.
@@ -873,7 +873,7 @@ function ecs.struct.new(name, fields) end
 -- Services
 
 ---@class ecs.ServiceFunction
----@field sig string The signature, such as "int(string count, float scale)". Types: void, bool, int, int64, float, double, color, string, buffer, value, handle<name> (handle<name>? when it may be nil), struct<name>, fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
+---@field sig string The signature, such as "int(string count, float scale)". Types: void, bool, int, int64, float, double, color, string, buffer, value, value<Type> (a value whose Lua type is Type), handle<name> (handle<name>? when it may be nil), struct<name>, fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
 ---@field doc? string One line that says what the function does, which menus show. Lines after it say what its parameters and result are: "@param name text" for a parameter the signature names, and "@return text".
 ---@field fn function
 
