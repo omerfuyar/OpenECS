@@ -467,6 +467,9 @@ function ecs.panel.listTypes() end
 ---Restarts the focused panel from its last saved state, if it failed. Keys can run it.
 function ecs.panel.restart() end
 
+---Reloads the plugin of the focused panel's type, as ecs.plugins.reload does. Keys can run it.
+function ecs.panel.reloadPlugin() end
+
 -- Layout and workspaces
 
 ---"window" is a new pop-out window, which needs no target.
