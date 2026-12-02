@@ -75,8 +75,7 @@ From the audit of the documents against the code; paths are OpenECS-std's.
 
 ## Examples
 
-The examples of [OpenECS-examples](https://github.com/omerfuyar/OpenECS-examples); DESIGN 17.6 says what an example is. From the audit; every test passes, and no preset names an undeclared setting.
-
+The examples of [OpenECS-examples](https://github.com/omerfuyar/OpenECS-examples); DESIGN 17.6 says what an example is. From the audit; every test passes, and no preset names an undeclared setting. Nothing is open.
 
 ## Template
 
