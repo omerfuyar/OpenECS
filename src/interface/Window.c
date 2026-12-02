@@ -1385,10 +1385,10 @@ static void ECSIWindow_DeclareGroup(ECSINode *group, void *userData)
 
                     ECSIWindow_DeclareBadge(group->panels[i]);
 
-                    // the mark of unsaved work
+                    // the mark of unsaved work; on the shown tab, whose fill is selected, the marks are text, which keeps its contrast there (DESIGN 12.4)
                     if (group->panels[i]->unsaved)
                     {
-                        CLAY_TEXT(CLAY_STRING(" *"), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Accent], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+                        CLAY_TEXT(CLAY_STRING(" *"), CLAY_TEXT_CONFIG({.textColor = i == group->shown ? WINDOW.colors[ECSIColor_Text] : WINDOW.colors[ECSIColor_Accent], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
                     }
 
                     // panels of a locked group cannot be closed by the user
@@ -1396,7 +1396,7 @@ static void ECSIWindow_DeclareGroup(ECSINode *group, void *userData)
                     {
                         CLAY(CLAY_IDI("TabClose", (u32)arrlenu(osWindow->tabs)), {.layout = {.padding = {ECSIWindow_Spacing(8), 0, 0, 0}}})
                         {
-                            CLAY_TEXT(CLAY_STRING("\u00D7"), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+                            CLAY_TEXT(CLAY_STRING("\u00D7"), CLAY_TEXT_CONFIG({.textColor = i == group->shown ? WINDOW.colors[ECSIColor_Text] : WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
                         }
                     }
                 }
