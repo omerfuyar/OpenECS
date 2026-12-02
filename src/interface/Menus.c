@@ -66,6 +66,7 @@ typedef struct ECSIMenuSource
     bool on;              // its setting is true
     bool right;           // a button with side = "right"
     bool field;           // a button with look = "field"
+    f32 width;            // a button's width in layout units, or 0 for as wide as its label and keys
 } ECSIMenuSource;
 
 /// @brief A function that a plugin adds to the title bar's menu Tools.
@@ -356,6 +357,7 @@ static bool ECSIMenus_ReadSource(const ECSValue *entry, ECSIMenuSource *retSourc
     const char *look = ECSValue_GetString(ECSValue_GetTableField(entry, "look"), nullptr);
     retSource->right = side != nullptr && SDL_strcmp(side, "right") == 0;
     retSource->field = look != nullptr && SDL_strcmp(look, "field") == 0;
+    retSource->width = (f32)SDL_max(ECSValue_GetNumber(ECSValue_GetTableField(entry, "width"), 0.0), 0.0);
     return retSource->function != nullptr && ECSIServices_GetDescription(retSource->function) != nullptr;
 }
 
@@ -771,7 +773,7 @@ SHUResult ECSIMenus_Initialize(void)
 {
     const ECSSettingDesc settings[] = {
         {.name = OPENECS_TITLE_MENUS, .type = ECSSettingType_List, .description = "The menus of the title bar, such as { label = \"File\", \"ecs.session.open\" }: each entry is a function's name, or { \"name\", label = \"Label\", setting = \"bool setting that marks it on\" }"},
-        {.name = OPENECS_TITLE_BUTTONS, .type = ECSSettingType_List, .description = "The tool's buttons in the title bar, after the menus: each is a function's name, or { \"name\", label = \"Label\", setting = \"bool setting that shows it on\", side = \"right\", look = \"field\" }"},
+        {.name = OPENECS_TITLE_BUTTONS, .type = ECSSettingType_List, .description = "The tool's buttons in the title bar, after the menus: each is a function's name, or { \"name\", label = \"Label\", setting = \"bool setting that shows it on\", side = \"right\", look = \"field\", width = 260 }; width, in layout units, makes a button wider than its label and keys"},
     };
 
     for (usz i = 0; i < SDL_arraysize(settings); i++)
@@ -846,7 +848,7 @@ static void ECSIMenus_PutTitleButtons(const ECSValue *buttons, ECSPanel focus)
                 arrput(MENUS.titleKeys, keys);
             }
 
-            arrput(MENUS.titleItems, ((ECSITitleItem){label, ECSITitleKind_Button, source.on, ECSIMenus_Offers(source.function, focus), source.right, source.field, keys}));
+            arrput(MENUS.titleItems, ((ECSITitleItem){.label = label, .kind = ECSITitleKind_Button, .on = source.on, .enabled = ECSIMenus_Offers(source.function, focus), .right = source.right, .field = source.field, .keys = keys, .width = source.width}));
             arrput(MENUS.titleSources, i);
         }
     }

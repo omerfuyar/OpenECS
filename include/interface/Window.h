@@ -215,8 +215,9 @@ typedef struct ECSITitleItem
     bool on;            // a button whose setting is true, or the menu that is open
     bool enabled;       // false for a button whose function cannot be used now
     bool right;         // a button at the right, before the workspaces' menu
-    bool field;         // a button drawn as a field, of a fixed width, with its label dimmed at its start and its keys at its end
+    bool field;         // a button drawn as a field, with its label dimmed at its start and its keys at its end
     const char *keys;   // a field's keys, or nullptr
+    f32 width;          // the width its entry gives, in layout units, or 0; a part is at least as wide as its label and keys
 } ECSITitleItem;
 
 /// @brief A part of the title bar as an OS window drew it in its last frame.
@@ -231,6 +232,7 @@ typedef struct ECSIDrawnTitleItem
     bool right;       // placed at the right, before the workspaces' menu
     bool field;       // drawn as a field
     const char *keys; // a field's keys, or nullptr; valid as the label is
+    f32 width;        // the width its entry gives, in layout units, or 0
 } ECSIDrawnTitleItem;
 
 /// @brief Sets the menus and buttons that the title bar shows after the tool's name. The texts are copied; the window draws again only when they changed.
