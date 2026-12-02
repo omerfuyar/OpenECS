@@ -1260,6 +1260,8 @@ return {
   | `ember`             | Dark, with warm brown greys and an orange accent.                                        |
   | `forest`            | Dark, with green greys and a green accent.                                               |
   | `paper`             | Light, with warm, paper-like greys and a brown accent.                                   |
+  | `sakura`            | Dark, with plum greys and a pink accent.                                                 |
+  | `peony`             | Light, with blush greys and a magenta accent.                                            |
 
 - The setting `ecs.theme` chooses one: `system`, the default, follows the system's light or dark mode (`SDL_GetSystemTheme`) and changes with it, between `dark` and `light`; any theme's name chooses that theme. Its choices are `system`, then every theme of the settings files, by name, so a theme that the user's file adds is chosen as the core's are. A system that does not say, or a name that no theme has, gets the theme that `system` would.
 - The chosen theme is a layer of its own, between the defaults and the preset: a preset or the user can still set a colour, and it wins over every theme.
