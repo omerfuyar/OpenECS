@@ -71,7 +71,8 @@ What follows comes from an audit of the documents against what the code does, ea
 The plugins of [OpenECS-std](https://github.com/omerfuyar/OpenECS-std); [its DESIGN.md](https://github.com/omerfuyar/OpenECS-std/blob/dev/DESIGN.md) describes them.
 
 - **fs.** Watching folders on macOS reads each folder again every half second. FSEvents would tell changes as they happen.
-- **fs: more of what a files panel needs.** Moving a file to the system's trash, for the files panel's `delete`; and a file's permissions, such as whether it runs as a program.
+- **fs: a file's permissions,** such as whether it runs as a program, for a files panel.
+- **fs: the macOS trash has not been run.** `fs.trash` reaches `NSFileManager` through the Objective-C runtime (std DESIGN 10); run it on a Mac, and add macOS to the checks.
 - **The hot standard plugins in C.** Std's plugins should be as fast as they can be, so the ones that run in every frame of every tool are written in C, and the high-level panels that a user opens now and then stay in Lua: files, console, settings, keys, profiler, launcher, plugins, panels and viewer. ui comes first: every panel built with it lays out, measures text and paints through it on each frame it draws, and its `init.lua`, about 5,800 lines, is at Lua's limit of 200 local variables in its main chunk, so a change that adds a top-level local does not load. Its Lua functions stay as they are for Lua plugins, called through the plugin interface as C plugins' are, so a feature still works from C and from Lua alike. Decide the elements' model first, such as what a label may hold, so the rewrite is done once. Measure a tool's frame with the profiler before and after. Open: whether ui's C builds on Clay, which the core uses for its own interface but hides from plugins, so std would carry its own copy; and whether another plugin is hot enough to follow.
 
 The owner's ideas of 2026-12-01, not chosen or planned yet:
@@ -98,7 +99,7 @@ From the audit of the documents against the code; paths are OpenECS-std's.
 - **gamepad's `virtualId` is in no section.** `DESIGN.md:475` names `virtualPress` and `virtualMove`; `plugins/gamepad/Gamepad.c:421` registers `virtualId`, which a test needs to match the pad's events. Add it.
 - **The launcher's search matches an entry's kind.** `DESIGN.md:347` "entries whose tool's name, file or time matches it"; `plugins/launcher/init.lua:64` also matches `preset` or `session`. Add it to DESIGN.
 - **The viewer needs fs, unsaid.** `DESIGN.md:569` names image, ui, audio, mixer and syntax; `plugins/viewer/manifest.lua:8` depends on fs, which `init.lua:65` calls. Add fs (10).
-- **Five manifests describe less than their sections.** net's (`plugins/net/manifest.lua:6`) leaves out TLS and UDP (`DESIGN.md:280`); web's leaves out WebSockets (`:307`); fs's says it moves files, which is `os.rename` (`:295`), and leaves out watching; compress's leaves out tar (`:440`); profiler's leaves out the Functions table (`:596`). Change the manifests.
+- **Five manifests describe less than their sections.** net's (`plugins/net/manifest.lua:6`) leaves out TLS and UDP (`DESIGN.md:280`); web's leaves out WebSockets (`:307`); compress's leaves out tar (`:440`); profiler's leaves out the Functions table (`:596`). Change the manifests.
 - **A label differs from DESIGN.** `DESIGN.md:547` "Show in File Manager"; the code says "Show in file manager" (`plugins/files/init.lua:396`). Change DESIGN, as the other labels capitalize their first word only.
 
 ## Examples
@@ -207,4 +208,4 @@ Recommendations from a review of the code, by area, the most important first. P1
 - **P3 · console shifts all its entries on each add past the limit.** `std/plugins/console/init.lua` `add` runs `table.remove(entries, 1)` once the limit is reached. Keep the entries in a ring. Size: S.
 - **P3 · profiler formats its table again on each draw.** `std/plugins/profiler/init.lua:351` Its rows and graph change every half second, in `read()`, but each draw makes them again (`:93-115`, `:139-158`). Make them in `read()`. Size: S.
 - **P3 · web's queues shift on each message.** `std/plugins/web/Web.c:799` `arrdel(inbox, 0)` and `arrdel(outbox, 0)` (`:187`) move the whole queue; read from a head. Size: S.
-- **P3 · Their examples miss failure paths.** s3_network has no peer that closes or untrusted certificate; s1_terminal no scrolling past the last row or `put`; and no example calls fs, so its `overflow` and `gone` events, `copy` and `makeFolder` are untested. Size: M.
+- **P3 · Their examples miss failure paths.** s3_network has no peer that closes or untrusted certificate; s1_terminal no scrolling past the last row or `put`; and fs's `overflow` event is untested. Size: M.

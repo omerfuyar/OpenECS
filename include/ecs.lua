@@ -876,6 +876,17 @@ function ecs.clipboard.setData(mimeType, bytes) end
 ---@return string? bytes The data, or nil if the clipboard holds none of that type.
 function ecs.clipboard.getData(mimeType) end
 
+-- Paths
+
+---@class ecs.path
+ecs.path = {}
+
+---Makes a path absolute and plain, so two paths of one file compare equal: a relative path starts at the program's folder,
+---/ separates its folders, the . and .. it passes through are left out, and it ends with / only when it ended with a separator.
+---@param path string Such as "art/../levels/one" or "C:\\Game\\art".
+---@return string full Such as "/home/me/tool/levels/one" or "C:/Game/art".
+function ecs.path.full(path) end
+
 -- Dialogs
 
 ---@class ecs.DialogFilter

@@ -212,6 +212,27 @@ static void ECSIApp_ExitOnFailure(SHUResult result, const char *step, const char
     exit((int)result);
 }
 
+/// @brief Points the XDG folders at the test's own home, test-home/ in the program's folder, so a plugin under test, such as fs's trash, writes
+/// nothing in the user's folders (DESIGN 17.5). Windows has no XDG folders, so there it changes nothing. Called before any thread starts.
+static void ECSIApp_SetTestHome(void)
+{
+#if !defined(SDL_PLATFORM_WINDOWS)
+    static const char *const FOLDERS[][2] = {{"XDG_DATA_HOME", "data"}, {"XDG_CONFIG_HOME", "config"}, {"XDG_STATE_HOME", "state"}};
+
+    for (usz i = 0; i < SDL_arraysize(FOLDERS); i++)
+    {
+        char *folder = nullptr;
+
+        if (SDL_asprintf(&folder, "%stest-home/%s", SDL_GetBasePath(), FOLDERS[i][1]) >= 0)
+        {
+            (void)SDL_setenv_unsafe(FOLDERS[i][0], folder, 1);
+        }
+
+        SDL_free(folder);
+    }
+#endif
+}
+
 /// @brief Lists every plugin in some folders of plugins: each folder in them that holds a manifest.
 static SHUResult ECSIApp_FindPlugins(const char *const *folders, usz folderCount, ECSValue *retList)
 {
@@ -591,6 +612,11 @@ void ECSIApp_Start(const ECSIArguments *arguments)
 
         // a test's screenshots of one state match, so the hint holds still
         ECSIWindow_HoldHint();
+    }
+
+    if (APP.test)
+    {
+        ECSIApp_SetTestHome();
     }
 
     ECSIApp_FindUserFolders();

@@ -485,11 +485,12 @@ OPENECS_EXPORT bool ECSPath_IsAbsolute(const char *path);
 /// @lua none: Lua code gives paths to the functions that take them
 OPENECS_EXPORT const char *ECSPath_FindLastSeparator(const char *path);
 
-/// @brief Makes a path absolute: a relative path is relative to the program's folder, and an absolute one stays as it is.
+/// @brief Makes a path absolute and plain: a relative path starts at the program's folder; / separates its folders, the . and .. it
+/// passes through are left out, and it ends with / only when it ended with a separator, so two paths of one file compare equal.
 /// @param retFullPath The absolute path. Free it with ECSPath_Free.
 /// @param path The path.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
-/// @lua none: Lua code gives paths to the functions that take them
+/// @lua ecs.path.full
 OPENECS_EXPORT SHUWUR SHUResult ECSPath_GetFull(char **retFullPath, const char *path);
 
 /// @brief Frees a path that ECSPath_GetFull gave.

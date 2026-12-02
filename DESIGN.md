@@ -928,7 +928,7 @@ OPENECS_PLUGIN SHUResult ECSPlugin_Init(ECSPlugin plugin);
   - [The syntax that LuaJIT 2.1 takes from LuaJIT 3.0](https://luajit.org/extensions.html#backports): the bit operators `~ & | << >> ~>>`, the compound assignments such as `+=` and `..=`, `continue`, `?.`, `??`, `a ? b : c`, `const`, short functions (`x -> x + 1`), `!`, `&&`, `||`, `!=` and `1_000`. It has no `//`, no metamethods for the bit operators, and no compound assignment that changes its operand in place.
   - LuaJIT's own libraries: [`bit`](https://bitop.luajit.org/api.html), [`ffi`](https://luajit.org/ext_ffi.html), which calls C and makes C data, [`jit`](https://luajit.org/ext_jit.html) with its profiler [`jit.profile`](https://luajit.org/ext_profiler.html), [`string.buffer`](https://luajit.org/ext_buffer.html), [`table.new` and `table.clear`](https://luajit.org/extensions.html). `require("jit.p")`, `jit.v` and `jit.dump` find their modules in `jit/` next to the executable.
   - `utf8` from [lua-compat-5.3](https://github.com/lunarmodules/lua-compat-5.3) 0.15.1, which is Lua 5.3's [`utf8`](https://www.lua.org/manual/5.3/manual.html#6.5).
-- LuaJIT has no integers: numbers are doubles, whole up to 2^53, and `math.type` and `string.pack` are missing (11.7). Lua cannot list or make folders; the standard plugin `fs` does (20.2). A plugin never calls `os.exit`, which would quit OpenECS without saving.
+- LuaJIT has no integers: numbers are doubles, whole up to 2^53, and `math.type` and `string.pack` are missing (11.7). Lua cannot list or make folders, or remove a folder with what it holds; the standard plugin `fs` does all with files and folders (20.2). A plugin never calls `os.exit`, which would quit OpenECS without saving.
 - What Lua plugins run on is stated, never hidden: this section names the Lua runtime and every library that comes with OpenECS and that plugins can use, with its project and version, and links to its documentation. A release that changes one says so in its description (19.5).
 - `include/ecs.lua` describes the `ecs` module for editors: every function's parameters, results and documentation, in LuaLS annotations. It changes with the bindings.
 - It also describes the files plugin authors write: `ecs.Manifest`, `ecs.Preset`, `ecs.Session` and `ecs.SettingsFile`. `---@type ecs.Preset` above a file's `return` gives editors completion and checks for its fields. A plugin's author adds the build's `include/` folder to `workspace.library` in the plugin's `.luarc.json`.
@@ -1153,6 +1153,7 @@ Every call from the core into Lua is a protected call. A caught error becomes an
 | `ecs.session`                 | saving, opening and listing sessions and presets |
 | `ecs.plugin`                  | information about plugins                        |
 | `ecs.clipboard`, `ecs.dialog` | clipboard and dialogs                            |
+| `ecs.path`                    | full paths (16)                                  |
 | `ecs.log`                     | `debug`, `info`, `warn` and `error`              |
 | `ecs.fail`, `ecs.check`       | a service's failure and a check of misuse (10.8) |
 
@@ -1488,6 +1489,7 @@ OpenECS follows the XDG Base Directory specification:
 
 - On Linux, the core reads `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` itself, as SDL has no function for the configuration and state folders.
 - On Windows, every one of these folders is SDL's pref path, `%APPDATA%\OpenECS\`, as Windows has no XDG folders. What they hold has different names, so they share it.
+- A relative path that the core or a plugin reads starts at the program's folder. `ECSPath_GetFull`, in Lua `ecs.path.full(path)`, gives a path's full form: absolute, with `/` between its folders on every system, without the `.` and `..` it passes through, and ending with `/` only when it ended with a separator. Two paths of one file have one full form, so a plugin compares them by it. Links are not followed.
 
 ## 17. Build and dependencies
 
@@ -1543,7 +1545,7 @@ OpenECS follows the XDG Base Directory specification:
 - The file returns a table: `preset`, the preset to start from (a name, or a path relative to the test file; `launcher` if left out), `files`, paths relative to the test file that are opened as if the command line named them (13.6), `presets` and `sessions`, folders relative to the test file that stand for the user's presets and the saved sessions (16), `session`, a session relative to the test file that the test starts from in place of its preset, as `--session` does (13.6), and `run`, a function that gets the `test` table.
 - The examples teach plugin authors and check that the core and the standard plugins work, with one set of files. A feature of the core or of a standard plugin is checked by the test of the example that shows it.
 - Tests run from the build's copy of the examples, `bin/examples/`, so a test reads the build's copies of the plugin header, `ecs.lua` and the core's settings file.
-- A test starts from its preset, or its session, alone. It loads only the plugins its preset names, not those that the settings files name for every tool (12.3). It reads none of the user's settings, plugins or sessions, and writes no session and no log file. SDL's offscreen video driver, software renderer and dummy audio driver are the defaults, so a test needs no display and makes no sound. It sees no real gamepad, only the virtual ones it plugs in; the variables `SDL_VIDEO_DRIVER`, `SDL_RENDER_DRIVER` and `SDL_AUDIO_DRIVER` choose others, for example to watch a test.
+- A test starts from its preset, or its session, alone. It loads only the plugins its preset names, not those that the settings files name for every tool (12.3). It reads none of the user's settings, plugins or sessions, and writes no session and no log file. Its `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` are `data`, `config` and `state` in `test-home/` in the program's folder, so what a plugin under test writes there, such as what fs moves to the trash, stays out of the user's folders. Windows has no such folders, so there a test's trash is the user's Recycle Bin. SDL's offscreen video driver, software renderer and dummy audio driver are the defaults, so a test needs no display and makes no sound. It sees no real gamepad, only the virtual ones it plugs in; the variables `SDL_VIDEO_DRIVER`, `SDL_RENDER_DRIVER` and `SDL_AUDIO_DRIVER` choose others, for example to watch a test.
 - `run` is a coroutine in the main loop. A function that sends input or waits pauses it. Each input event gets its own pass of the loop, and `run` goes on when the last one is handled, its events are delivered and the window is drawn. While a test runs, frames are not paced (3.1).
 - The `test` table:
 
@@ -1700,7 +1702,7 @@ The core provides the clipboard (text and other typed data), drag and drop with 
 
 Some plugins are made and shipped together with OpenECS, as the product needs them. They are plugins like any other: they use only the plugin API, the core neither knows nor favours them, and a user can replace any of them with a plugin of the same name.
 
-- Standard plugins, whose services other plugins build on: **draw** draws shapes, lines, triangles, images and text; **ui** gives user-interface elements with layout, such as buttons, sliders, lists and trees; **textgrid** grids of characters for terminals and logs; **image** and **audio** read image and sound files for draw and mixer; **mixer** plays sounds; **net** and **web** give sockets and HTTP that never block; **gltf** and **cglm** serve 3D scenes; **fs** lists and makes folders; and more, which OpenECS-std's DESIGN.md lists.
+- Standard plugins, whose services other plugins build on: **draw** draws shapes, lines, triangles, images and text; **ui** gives user-interface elements with layout, such as buttons, sliders, lists and trees; **textgrid** grids of characters for terminals and logs; **image** and **audio** read image and sound files for draw and mixer; **mixer** plays sounds; **net** and **web** give sockets and HTTP that never block; **gltf** and **cglm** serve 3D scenes; **fs** reads, writes, moves, copies, removes and trashes files and folders, and watches them; and more, which OpenECS-std's DESIGN.md lists.
 - Panels and windows built on ui: **files**, **viewer** and **console** for a tool's files and output; the **settings** window, the **keys** list, the **panels** list, the **launcher**, the **profiler** and **history**'s History panel.
 
 ### 20.1 Rules
