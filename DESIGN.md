@@ -590,7 +590,7 @@ After every operation:
 
 ### 6.4 Grips and locked groups
 
-- A grip appears when the pointer is within `ecs.gripZone` layout units of a panel's top edge. It shows the panel's title and badge (4.2). While it is shown, pointer events over it go to the core.
+- A grip appears when the pointer is within `ecs.gripZone` layout units of a panel's top edge, `ecs.gripHeight` layout units tall and centred on that edge. It shows the panel's title and badge (4.2). While it is shown, pointer events over it go to the core.
 - A lone panel with a badge shows its grip all the time, so the badge is seen. Until the pointer comes near, that grip lets the pointer's events through to the panel.
 - A press on a grip focuses its panel and starts dragging it (6.7); a right click opens the panel's menu (6.8), and a left click opens nothing.
 - A locked group shows a lock mark at the end of its tab row and in its grip. Its grip still opens the panel's menu, but it cannot be dragged.
@@ -664,7 +664,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 ### 6.10 Maximize, pop-out and workspaces
 
 - Maximize is a mark on one group of a root. The mark is saved in the session.
-- Pop-out creates an OS window with a new root that holds one group with the panel. The window has the panel's size and opens at the pointer; on Wayland, the compositor places it (6.7).
+- Pop-out creates an OS window with a new root that holds one group with the panel. The window has the panel's size, at least 200 layout units each way, and opens at the pointer; on Wayland, the compositor places it (6.7).
 - `ecs.layout.popOut` pops out the focused panel. A panel alone in its OS window, and a panel of a locked group, stay. Code pops a panel out with the zone `ECSZone_Window`, in Lua `"window"`: `ECSLayout_Open(plugin, &panel, "text.editor", NULL, NULL, ECSZone_Window)` or `ECSLayout_Move(panel, NULL, ECSZone_Window)`.
 - Inside a pop-out window, every layout operation works as in the main window: splits, tabs, maximize, dragging and docking along its edges. Panels move between OS windows by dragging or by code.
 - A dragged panel lands in the OS window under the pointer. The core finds it from the windows' places on the screen. Where windows overlap, the one that last opened or got the focus counts as in front, as SDL does not tell the windows' order.
