@@ -35,12 +35,6 @@
 /// @brief Room left before the window buttons, so a window with many title bar parts can still be dragged, in layout units.
 #define OPENECS_TITLE_DRAG_ROOM 48.0f
 
-/// @brief The most buttons with side = "right" that the title bar shows.
-#define OPENECS_TITLE_RIGHT_MAX 8
-
-/// @brief The width of a button of the title bar drawn as a field, in layout units.
-#define OPENECS_TITLE_FIELD_WIDTH 260.0f
-
 /// @brief How long the pointer stays on a part of the title bar before its tooltip shows.
 #define OPENECS_TOOLTIP_DELAY SDL_MS_TO_NS(500)
 
@@ -1057,12 +1051,21 @@ static f32 ECSIWindow_TextWidth(const char *text)
 /// @brief Places a part of the title bar after the parts placed before it, if it ends before a limit; the tool's name is always placed.
 /// @param x The end of the parts placed before it; moves to its end.
 /// @return true if it was placed.
+/// @brief The width of a part of the title bar, in pixels: its label with padding on both sides, and a field's keys after a gap, or the width
+/// that its entry gives in layout units, when that is wider.
+static f32 ECSIWindow_TitleItemWidth(const char *label, const char *keys, f32 width)
+{
+    f32 padding = ECSIWindow_Px(OPENECS_TITLE_ITEM_PADDING);
+    f32 natural = ECSIWindow_TextWidth(label) + 2.0f * padding + (keys != nullptr ? 2.0f * padding + ECSIWindow_TextWidth(keys) : 0.0f);
+    return SDL_max(natural, ECSIWindow_Px(width));
+}
+
 static bool ECSIWindow_PlaceTitleItem(ECSIOSWindow *osWindow, ECSIDrawnTitleItem item, f32 *x, f32 limit)
 {
     // parts of another kind stand apart
     f32 padding = ECSIWindow_Px(OPENECS_TITLE_ITEM_PADDING);
     f32 gap = arrlenu(osWindow->titleItems) > 0 && arrlast(osWindow->titleItems).kind != item.kind ? padding : 0.0f;
-    f32 width = ECSIWindow_TextWidth(item.label) + 2.0f * padding;
+    f32 width = ECSIWindow_TitleItemWidth(item.label, item.keys, item.width);
 
     if (item.kind != ECSITitleKind_Name && *x + gap + width > limit)
     {
@@ -1108,15 +1111,15 @@ static void ECSIWindow_PlaceTitleItems(ECSIOSWindow *osWindow)
 
         if (item->kind != ECSITitleKind_Workspace && !item->right)
         {
-            fits = ECSIWindow_PlaceTitleItem(osWindow, (ECSIDrawnTitleItem){.kind = item->kind, .index = i, .label = item->label, .on = item->on, .enabled = item->enabled, .field = item->field, .keys = item->keys}, &x,
+            fits = ECSIWindow_PlaceTitleItem(osWindow, (ECSIDrawnTitleItem){.kind = item->kind, .index = i, .label = item->label, .on = item->on, .enabled = item->enabled, .field = item->field, .keys = item->keys, .width = item->width}, &x,
                                              osWindow->titleRight - room);
         }
     }
 
-    // the buttons at the right, from the last leftwards, while the parts at the left keep the room to drag the window
+    // the buttons at the right, from the last leftwards, while the parts at the left keep the room to drag the window; they are put in that
+    // order, then turned round, so they are drawn from the left
     f32 right = osWindow->titleRight;
-    ECSIDrawnTitleItem rights[OPENECS_TITLE_RIGHT_MAX];
-    usz rightCount = 0;
+    usz first = arrlenu(osWindow->titleItems);
 
     for (usz i = arrlenu(WINDOW.titleItems); i > 0; i--)
     {
@@ -1127,22 +1130,23 @@ static void ECSIWindow_PlaceTitleItems(ECSIOSWindow *osWindow)
             continue;
         }
 
-        f32 width = item->field ? ECSIWindow_Px(OPENECS_TITLE_FIELD_WIDTH) : ECSIWindow_TextWidth(item->label) + 2.0f * ECSIWindow_Px(OPENECS_TITLE_ITEM_PADDING);
+        f32 width = ECSIWindow_TitleItemWidth(item->label, item->keys, item->width);
 
-        if (rightCount == OPENECS_TITLE_RIGHT_MAX || right - width - inset < x + room)
+        if (right - width - inset < x + room)
         {
             break;
         }
 
         right -= width + inset;
         SDL_FRect rect = {right, inset, width, WINDOW.titleBarHeight - 2.0f * inset};
-        rights[rightCount++] = (ECSIDrawnTitleItem){.kind = item->kind, .index = i - 1, .label = item->label, .on = item->on, .enabled = item->enabled, .rect = rect, .right = true, .field = item->field, .keys = item->keys};
+        arrput(osWindow->titleItems, ((ECSIDrawnTitleItem){.kind = item->kind, .index = i - 1, .label = item->label, .on = item->on, .enabled = item->enabled, .rect = rect, .right = true, .field = item->field, .keys = item->keys, .width = item->width}));
     }
 
-    // they were found from the right, and are drawn from the left
-    for (usz i = rightCount; i > 0; i--)
+    for (usz i = first, j = arrlenu(osWindow->titleItems); i + 1 < j; i++, j--)
     {
-        arrput(osWindow->titleItems, rights[i - 1]);
+        ECSIDrawnTitleItem swapped = osWindow->titleItems[i];
+        osWindow->titleItems[i] = osWindow->titleItems[j - 1];
+        osWindow->titleItems[j - 1] = swapped;
     }
 
     if (workspace >= 0)
@@ -3242,6 +3246,30 @@ SHUResult ECSIWindow_Screenshot(const char *path, usz number)
     return saved ? SHUResult_Ok : SHUResult_ErrFile;
 }
 
+/// @brief Reads a pixel of the newest popup that is a window of its own, a child of an OS window, and covers a point of it, as the user sees it
+/// above the OS window; a popup drawn inside the OS window is in the OS window's frame already.
+/// @return false when no such popup covers the point.
+static bool ECSIWindow_ReadPopupPixel(usz number, f32 x, f32 y, Uint8 *retRed, Uint8 *retGreen, Uint8 *retBlue, Uint8 *retAlpha)
+{
+    usz count = 0;
+    ECSPopup *popups = ECSIPopups_GetOpen(&count);
+
+    for (usz i = count; i > 0; i--)
+    {
+        ECSPopup popup = popups[i - 1];
+        const ECSIPopupView *view = popup->view;
+
+        if (view != nullptr && view->window != nullptr && popup->pixels != nullptr && ECSIWindow_NumberOf(popup->panel) == number && x >= view->rect.x &&
+            y >= view->rect.y && x < view->rect.x + view->rect.w && y < view->rect.y + view->rect.h)
+        {
+            f32 scale = view->rect.w > 0.0f ? (f32)popup->pixels->w / view->rect.w : 1.0f;
+            return SDL_ReadSurfacePixel(popup->pixels, (int)((x - view->rect.x) * scale), (int)((y - view->rect.y) * scale), retRed, retGreen, retBlue, retAlpha);
+        }
+    }
+
+    return false;
+}
+
 SHUResult ECSIWindow_ReadPixel(usz number, f32 x, f32 y, ECSColor *retColor)
 {
     SDL_assert(retColor != nullptr);
@@ -3252,7 +3280,9 @@ SHUResult ECSIWindow_ReadPixel(usz number, f32 x, f32 y, ECSColor *retColor)
     Uint8 green = 0;
     Uint8 blue = 0;
     Uint8 alpha = 0;
-    bool read = picture != nullptr && SDL_ReadSurfacePixel(picture, (int)(x * scale), (int)(y * scale), &red, &green, &blue, &alpha);
+    // a popup of its own covers the OS window where it shows
+    bool read = picture != nullptr && (ECSIWindow_ReadPopupPixel(number, x, y, &red, &green, &blue, &alpha) ||
+                                       SDL_ReadSurfacePixel(picture, (int)(x * scale), (int)(y * scale), &red, &green, &blue, &alpha));
     *retColor = ((ECSColor)alpha << 24) | ((ECSColor)red << 16) | ((ECSColor)green << 8) | blue;
 
     if (!read)
@@ -3275,7 +3305,7 @@ void ECSIWindow_SetTitleItems(const ECSITitleItem *items, usz count)
     {
         const ECSITitleItem *old = &WINDOW.titleItems[i];
         same = old->kind == items[i].kind && old->on == items[i].on && old->enabled == items[i].enabled && SDL_strcmp(old->label, items[i].label) == 0 &&
-               old->right == items[i].right && old->field == items[i].field && (old->keys == nullptr) == (items[i].keys == nullptr) &&
+               old->right == items[i].right && old->field == items[i].field && old->width == items[i].width && (old->keys == nullptr) == (items[i].keys == nullptr) &&
                (old->keys == nullptr || SDL_strcmp(old->keys, items[i].keys) == 0);
     }
 
