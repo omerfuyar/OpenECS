@@ -1110,6 +1110,29 @@ static const luaL_Reg OPENECS_BINDINGS_CLIPBOARD[] = {
 
 #pragma endregion Clipboard
 
+#pragma region Paths
+
+static int ECSIBindings_PathFull(lua_State *state)
+{
+    char *fullPath = nullptr;
+
+    if (ECSPath_GetFull(&fullPath, ECSILua_CheckString(state, 1)) != SHUResult_Ok)
+    {
+        return luaL_error(state, "out of memory");
+    }
+
+    lua_pushstring(state, fullPath);
+    ECSPath_Free(fullPath);
+    return 1;
+}
+
+static const luaL_Reg OPENECS_BINDINGS_PATH[] = {
+    {"full", ECSIBindings_PathFull},
+    {nullptr, nullptr},
+};
+
+#pragma endregion Paths
+
 #pragma region Dialogs
 
 /// @brief Names of the dialog types in Lua, in the order of ECSDialogType.
@@ -2577,6 +2600,7 @@ static void ECSIBindings_PushEcs(lua_State *state, ECSPlugin plugin)
     ECSIBindings_AddTable(state, plugin, "profile", OPENECS_BINDINGS_PROFILE);
     ECSIBindings_AddTable(state, plugin, "clipboard", OPENECS_BINDINGS_CLIPBOARD);
     ECSIBindings_AddTable(state, plugin, "dialog", OPENECS_BINDINGS_DIALOG);
+    ECSIBindings_AddTable(state, plugin, "path", OPENECS_BINDINGS_PATH);
     ECSIBindings_AddTable(state, plugin, "event", OPENECS_BINDINGS_EVENT);
     ECSIBindings_AddTable(state, plugin, "handle", OPENECS_BINDINGS_HANDLE);
     ECSIBindings_AddTable(state, plugin, "struct", OPENECS_BINDINGS_STRUCT);

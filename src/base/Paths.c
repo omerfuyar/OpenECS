@@ -46,6 +46,89 @@ const char *ECSPath_FindLastSeparator(const char *path)
     return last;
 }
 
+/// @brief The length of a path's root, which stays as it is: "/", a drive such as "C:/", or on Windows the "//" of a share, such as "//server/share".
+static usz ECSIPath_GetRootLength(const char *path)
+{
+#if defined(_WIN32)
+    if (path[0] == '/' && path[1] == '/')
+    {
+        return 2;
+    }
+#endif
+
+    if (path[0] == '/')
+    {
+        return 1;
+    }
+
+    return path[0] != '\0' && path[1] == ':' && path[2] == '/' ? 3 : 0;
+}
+
+/// @brief Adds a name of a path to what is written of it: a name, after a separator, goes on; . stays; .. goes back to the folder above, but
+/// never above the root. A separator goes before each name after the root's, so the path never grows past what was read.
+static usz ECSIPath_AddName(char *path, usz root, usz write, usz read, usz size)
+{
+    if (size == 0 || (size == 1 && path[read] == '.'))
+    {
+        return write;
+    }
+
+    if (size == 2 && path[read] == '.' && path[read + 1] == '.')
+    {
+        while (write > root && path[write - 1] != '/')
+        {
+            write--;
+        }
+
+        return write > root ? write - 1 : root;
+    }
+
+    if (write > root)
+    {
+        path[write++] = '/';
+    }
+
+    SDL_memmove(path + write, path + read, size);
+    return write + size;
+}
+
+/// @brief Writes an absolute path again in place, as ECSPath_GetFull gives it: with / between folders, without the . and .. it passes
+/// through, and with a / at its end only when it had a separator there (DESIGN 16).
+static void ECSIPath_Normalize(char *path)
+{
+    usz length = SDL_strlen(path);
+    bool folder = length > 0 && ECSPath_IsSeparator(path[length - 1]);
+
+    for (char *character = path; *character != '\0'; character++)
+    {
+        *character = ECSPath_IsSeparator(*character) ? '/' : *character;
+    }
+
+    usz root = ECSIPath_GetRootLength(path);
+    usz write = root;
+    usz read = root;
+
+    while (path[read] != '\0')
+    {
+        usz end = read;
+
+        while (path[end] != '\0' && path[end] != '/')
+        {
+            end++;
+        }
+
+        write = ECSIPath_AddName(path, root, write, read, end - read);
+        read = path[end] == '\0' ? end : end + 1;
+    }
+
+    if (folder && write > root)
+    {
+        path[write++] = '/';
+    }
+
+    path[write] = '\0';
+}
+
 SHUResult ECSPath_GetFull(char **retFullPath, const char *path)
 {
     ECSILog_Check(retFullPath != nullptr, SHUResult_ErrAssertion);
@@ -57,6 +140,7 @@ SHUResult ECSPath_GetFull(char **retFullPath, const char *path)
         return SHUResult_ErrAllocation;
     }
 
+    ECSIPath_Normalize(*retFullPath);
     return SHUResult_Ok;
 }
 
