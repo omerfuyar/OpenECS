@@ -32,6 +32,11 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 - **The console's test fails with a long build folder.** `examples/s23_console/test.lua:143`, "the long console follows its last entry", gets the first entries when the build is in a folder with a long path, such as one in `/tmp/` named with `-o`, whose log lines wrap; with `build/` it passes. Find whether the console stops following its last entry when entries wrap, or the test depends on the lines' length.
 - **Tabs a shade apart from the background.** A tab row's tabs, which are not shown, would be a little lighter or darker than the room between panels, so they read as tabs (12.4's `tab` and `background`).
 
+The owner's ideas of 2026-12-03, from ONLR, not chosen or planned yet:
+
+- **The core's own log lines at Debug.** Lines that the core writes as it works, such as the plugins it enabled, are at Info, among what a tool tells its user; at Debug, the Info level would hold what tools say.
+- **The pointer's shape on a number's drag,** asked again: the item above, for a number field that drags, in ui.
+
 What follows comes from an audit of the documents against what the code does, each checked at the lines it names. "Doc" is the side the item recommends changing when it says so.
 
 - **A second setting of a name is not a misuse in C.** `include/OpenECS.h:736` and `DESIGN.md:200` make an invalid description or a taken name a misuse, but `ECSISettings_Declare` (`src/runtime/Settings.c:262-272`) only warns and returns `SHUResult_ErrBadData`, so a C callback runs on. Use `ECS_Check`, as `ECSIEvents_Declare` does.
@@ -71,6 +76,8 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 - **ui: hex in the colour picker.** A field in the picker where a colour is typed as `#RRGGBB` or `#RRGGBBAA`.
 - **ui: a curve editor.** An element that edits a curve by its points and their handles, such as an easing or a gradient over time.
 - **settings: a path setting's button.** A setting of the type `path` shows a button beside its field that opens the system's file dialog, as ONLR's `onlr.love` wants.
+- **launcher: the folders that OpenECS keeps.** Buttons that open each folder, its sessions, settings, state and logs, in the system's file manager, and that clear one, after asking; with the item above on removing everything OpenECS stores.
+- **history: the newest change first.** The History panel lists the oldest change at the top; the owner wants the newest there, where the eye starts.
 - **ui: a row's overflow in a popup.** A row with `wrap` could put what does not fit its height into a » button at its end, which opens the hidden controls in a popup, for any tool's bar. For now, a bar's row wraps onto more lines.
 
 From the audit of the documents against the code; paths are OpenECS-std's.
