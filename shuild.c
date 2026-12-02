@@ -49,11 +49,12 @@ static struct
     {
         int type; // a BuildType
         const char *compiler;
-        bool noStd;        // do not build the standard plugins, from std/
-        bool examples;     // also build the examples, from examples/
-        SHUFlagList tests; // run the tests of the examples it names, or of every example, after the build
-        const char *jobs;  // how many tests run at once
-        bool help;         // print the help, and build nothing
+        bool noStd;         // do not build the standard plugins, from std/
+        bool examples;      // also build the examples, from examples/
+        SHUFlagList tests;  // run the tests of the examples it names, or of every example, after the build
+        const char *jobs;   // how many tests run at once
+        const char *output; // the folder the build goes into, named from OpenECS's folder, such as build/
+        bool help;          // print the help, and build nothing
     } FLAGS;
 
     // the build's folders, from the build type and the system the compiler compiles for
@@ -76,7 +77,7 @@ static struct
         int failed;
         int jobs; // how many run at once
     } TESTS;
-} CONFIG = {.FLAGS = {.type = BuildType_Debug, .compiler = SHUM_HOST_WINDOWS || SHUM_HOST_MACOS ? "clang" : "gcc", .jobs = "0"}};
+} CONFIG = {.FLAGS = {.type = BuildType_Debug, .compiler = SHUM_HOST_WINDOWS || SHUM_HOST_MACOS ? "clang" : "gcc", .jobs = "0", .output = "build/"}};
 
 // the flags, which shuild reads and prints the help of
 static const SHUFlag FLAGS[] = {
@@ -89,9 +90,12 @@ static const SHUFlag FLAGS[] = {
     SHU_FLAG_STRING("-j", "--jobs", "N", &CONFIG.FLAGS.jobs,
                     "How many tests run at once, up to 64; 0, the default, runs as many as the computer has processors.\n"
                     "The tests of one example run one after another"),
+    SHU_FLAG_STRING("-o", "--output", "FOLDER", &CONFIG.FLAGS.output,
+                    "Where the build goes, named from this folder: build/, the default, or another, such as ../out/.\n"
+                    "Each build type has a folder in it, such as ../out/Debug/"),
     SHU_FLAG_STRING("-c", "--compiler", "CC", &CONFIG.FLAGS.compiler,
                     "The compiler: gcc (default for linux), clang, or on Windows LLVM-MinGW's clang (default for windows).\n"
-                    "A cross compiler, such as x86_64-w64-mingw32-gcc, builds for its system into build/TYPE-SYSTEM/"),
+                    "A cross compiler, such as x86_64-w64-mingw32-gcc, builds for its system into TYPE-SYSTEM/ of the output folder"),
     SHU_FLAG_SWITCH("-h", "--help", &CONFIG.FLAGS.help, "Show this help"),
 };
 
@@ -178,9 +182,23 @@ int main(int argc, char **argv)
     return 0;
 }
 
-/// @brief Checks what the flags cannot check alone: the examples that -t names.
+/// @brief Checks what the flags cannot check alone: the examples that -t names, the number of jobs and the output folder.
 static void CheckArguments(void)
 {
+    // shuild names every path from this folder, so the output folder is one too; a folder ends with a slash
+    const char *output = CONFIG.FLAGS.output;
+    usz outputLength = strlen(output);
+
+    if (outputLength == 0 || output[0] == '/' || output[0] == '\\' || (outputLength > 1 && output[1] == ':'))
+    {
+        SHU_UtilFail("-o takes a folder named from OpenECS's folder, such as ../out/, not " SHUM_LOG_VALUE("%s"), output);
+    }
+
+    if (output[outputLength - 1] != '/')
+    {
+        CONFIG.FLAGS.output = SHU_UtilFormat("%s/", output);
+    }
+
     for (int i = 0; i < CONFIG.FLAGS.tests.count; i++)
     {
         if (SHU_UtilFileExists(SHU_UtilFormat("examples/%s/", CONFIG.FLAGS.tests.values[i])) != SHUFileType_Directory)
@@ -221,12 +239,12 @@ static void CheckArguments(void)
 /// @brief Names the build's folders from the configured compiler, and configures shuild's cache.
 static void Configure(void)
 {
-    // a build for another system goes to folders of its own, such as build/Debug-Windows/
+    // a build for another system goes to folders of its own, such as build/Debug-Windows/; -o names the folder in place of build/
     SHUPlatform target = SHU_CompilerGetTarget();
     const char *system = SHUM_PLATFORM_IS_HOST(target) ? "" : SHU_UtilFormat("-%s", SHUPlatform_GetString(target));
     CONFIG.windows = target == SHUPlatform_Windows;
     CONFIG.DIRS.build = SHU_UtilFormat(".shu/%s%s/", BuildType_String(CONFIG.FLAGS.type), system);
-    CONFIG.DIRS.output = SHU_UtilFormat("build/%s%s/", BuildType_String(CONFIG.FLAGS.type), system);
+    CONFIG.DIRS.output = SHU_UtilFormat("%s%s%s/", CONFIG.FLAGS.output, BuildType_String(CONFIG.FLAGS.type), system);
     CONFIG.DIRS.dependencies = SHU_UtilFormat("%sdependencies/", CONFIG.DIRS.build);
 
     // a program built for another system cannot run here
