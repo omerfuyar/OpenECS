@@ -864,7 +864,8 @@ function ecs.struct.register(name, fields) end
 ---@param functionName string The local name of one of the plugin's functions, registered with ecs.service.register, whose first parameter is a struct of the type.
 function ecs.struct.addMethod(type, method, functionName) end
 
----Makes a struct from a table of its fields, or a copy of a struct of its type. Other fields of the table are left out.
+---Makes a struct from a table of its fields, or a copy of a struct of its type. Other fields of the table are left out. Lua only: in C, a struct is a
+---C structure with the fields in their order, which C declares and copies as any other.
 ---@param name string The struct type, by its full name, such as "geometry.vec2".
 ---@param fields table|ecs.Struct A table with every field of the type, or a struct of the type.
 ---@return ecs.Struct struct The new struct.
