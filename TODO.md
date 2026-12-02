@@ -15,6 +15,9 @@ What the owner wants worked on, in no fixed order. Each one is described further
 - **The Wayland tests one at a time.** The checks run the tests on Wayland one at a time (DESIGN 19.3): run at once in one headless sway, about a third of them fail, as their windows share its screen and its focus and sway tiles them to other sizes. That run takes about 3.5 minutes here, and 5 in the checks. A sway for each test that runs at once would let them run together, but each test then needs its own `WAYLAND_DISPLAY`, which shuild's `--test` does not give.
 - **A session that the launcher opened names its preset by its path.** A session names its preset by the name or the path it was started with (DESIGN 13.4). The launcher opens a preset by its path (`std/plugins/launcher/init.lua:89`), and `ECSSession_OpenPreset` restarts with the found path even for a name, so such a session names the first-party preset by an absolute path, which is lost when OpenECS moves; the session then opens as it was saved. Open: the launcher passes the entry's name, and `ECSSession_OpenPreset` restarts with `--preset NAME` for a name.
 - **Releases for other platforms.** The release workflow has entries for Linux on aarch64 and macOS, commented out; they are not worked on for now, and aarch64 waits for 1.0.0 (DESIGN 19.4). macOS would need libffi's configuration for it, and its own linker flags.
+- **draw's images and gpu's textures differ in alpha.** draw's images are ARGB without premultiplied alpha (std DESIGN 2), and gpu's `texture` takes premultiplied pixels "as draw's images have" (std DESIGN 15); ui uploads an image's pixels as they are (`std/plugins/ui/init.lua`, `onGpu.image`), so a half-transparent pixel of an image is brighter on the GPU than on pixels. Opaque images look the same. Open: whether draw's images become premultiplied, or gpu takes either.
+- **A C plugin's image that Lua holds.** `UI_PICTURE` gives ui an image of draw that the C plugin made, and ui holds its Lua handle until the next show; Lua's collector then frees the image, while the plugin may still hold its pointer (std DESIGN 5, OpenECS DESIGN 10.6). So the plugin describes it at each draw and frees it when it stops, and ui's `forget` runs before the type's `Destroy`, where a collection between the two could free the image first. Open: a way for C to keep an object it shares with Lua, such as the provider counting a C plugin's references.
+- **Images of draw in labels.** A label's span takes an image's path, `image` in Lua and `UiSpan.image` in C (std DESIGN 5, Labels), not an image of draw, as `ui.image` and `UI_PICTURE` take.
 
 The owner's ideas of 2026-12-01, not chosen or planned yet:
 
@@ -28,6 +31,11 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 - **Shuild links again when an object is newer.** A module links only when a file of it compiled in this run, or its linked libraries are newer than it (`dependencies/shuild/shuild.h`, `needsLink`); so after a build into another folder with `-o`, the folder built before keeps an old program and old plugins until a file changes (DESIGN 17.2). Shuild would link when one of the module's objects is newer than its output.
 - **The console's test fails with a long build folder.** `examples/s23_console/test.lua:143`, "the long console follows its last entry", gets the first entries when the build is in a folder with a long path, such as one in `/tmp/` named with `-o`, whose log lines wrap; with `build/` it passes. Find whether the console stops following its last entry when entries wrap, or the test depends on the lines' length.
 - **Tabs a shade apart from the background.** A tab row's tabs, which are not shown, would be a little lighter or darker than the room between panels, so they read as tabs (12.4's `tab` and `background`).
+
+The owner's ideas of 2026-12-03, from ONLR, not chosen or planned yet:
+
+- **The core's own log lines at Debug.** Lines that the core writes as it works, such as the plugins it enabled, are at Info, among what a tool tells its user; at Debug, the Info level would hold what tools say.
+- **The pointer's shape on a number's drag,** asked again: the item above, for a number field that drags, in ui.
 
 What follows comes from an audit of the documents against what the code does, each checked at the lines it names. "Doc" is the side the item recommends changing when it says so.
 
@@ -68,6 +76,8 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 - **ui: hex in the colour picker.** A field in the picker where a colour is typed as `#RRGGBB` or `#RRGGBBAA`.
 - **ui: a curve editor.** An element that edits a curve by its points and their handles, such as an easing or a gradient over time.
 - **settings: a path setting's button.** A setting of the type `path` shows a button beside its field that opens the system's file dialog, as ONLR's `onlr.love` wants.
+- **launcher: the folders that OpenECS keeps.** Buttons that open each folder, its sessions, settings, state and logs, in the system's file manager, and that clear one, after asking; with the item above on removing everything OpenECS stores.
+- **history: the newest change first.** The History panel lists the oldest change at the top; the owner wants the newest there, where the eye starts.
 - **ui: a row's overflow in a popup.** A row with `wrap` could put what does not fit its height into a » button at its end, which opens the hidden controls in a popup, for any tool's bar. For now, a bar's row wraps onto more lines.
 
 From the audit of the documents against the code; paths are OpenECS-std's.
