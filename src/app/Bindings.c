@@ -1841,26 +1841,215 @@ static int ECSIBindings_PanelSetBadge(lua_State *state)
     return 0;
 }
 
-static int ECSIBindings_PanelStartDrag(lua_State *state)
+/// @brief Starts a drag of the type and value at indexes 2 and 3, from a panel, or from a popup when popup is not nullptr.
+static int ECSIBindings_StartDrag(lua_State *state, ECSPanel panel, ECSPopup popup)
 {
-    ECSPanel panel = ECSIBindings_CheckPanel(1);
     const char *type = ECSILua_CheckString(state, 2);
     ECSValue *value = nullptr;
     SHUResult result = ECSValue_Create(&value);
     result = result ? result : ECSILua_GetValue(state, 3, value);
-    result = result ? result : ECSPanel_StartDrag(panel, type, value);
+    result = result ? result : popup != nullptr ? ECSPopup_StartDrag(popup, type, value)
+                                                : ECSPanel_StartDrag(panel, type, value);
     ECSValue_Destroy(&value);
 
     if (result)
     {
         lua_pushnil(state);
-        lua_pushfstring(state, "no drag of '%s' (%s)", type, result == SHUResult_Err ? "no pointer button pressed on the panel is held" : SHUResult_String(result));
+        lua_pushfstring(state, "no drag of '%s' (%s)", type, result == SHUResult_Err ? (popup != nullptr ? "no pointer button pressed on the popup is held" : "no pointer button pressed on the panel is held") : SHUResult_String(result));
         return 2;
     }
 
     lua_pushboolean(state, true);
     return 1;
 }
+
+static int ECSIBindings_PanelStartDrag(lua_State *state)
+{
+    return ECSIBindings_StartDrag(state, ECSIBindings_CheckPanel(1), nullptr);
+}
+
+#pragma region Menus and Tooltips
+
+/// @brief The onClick of an entry of a Lua menu: its function, and the plugin of the menu's panel, which an error is reported to.
+typedef struct ECSILuaMenuClick
+{
+    ECSPlugin plugin;
+    int function; // registry reference of the function
+} ECSILuaMenuClick;
+
+/// @brief stb_ds array of the onClick functions of the last Lua menu, kept until the next one opens, as an entry runs after its menu closes.
+static ECSILuaMenuClick **OPENECS_LUA_MENU_CLICKS = nullptr;
+
+static void ECSIBindings_MenuClick(void *data)
+{
+    ECSILuaMenuClick *click = data;
+    lua_State *state = ECSILua_GetState();
+    lua_rawgeti(state, LUA_REGISTRYINDEX, click->function);
+
+    if (ECSILua_Call(state, 0, 0))
+    {
+        ECSIBindings_ReportError(state, click->plugin);
+    }
+}
+
+/// @brief Forgets the onClick functions of the last Lua menu.
+static void ECSIBindings_ForgetMenuClicks(lua_State *state)
+{
+    for (usz i = 0; i < arrlenu(OPENECS_LUA_MENU_CLICKS); i++)
+    {
+        luaL_unref(state, LUA_REGISTRYINDEX, OPENECS_LUA_MENU_CLICKS[i]->function);
+        SDL_free(OPENECS_LUA_MENU_CLICKS[i]);
+    }
+
+    arrfree(OPENECS_LUA_MENU_CLICKS);
+}
+
+/// @brief Reads a string field of the table at an index, or nullptr; the text stays valid while the table holds it.
+static const char *ECSIBindings_GetOptionalStringField(lua_State *state, int index, const char *name)
+{
+    lua_getfield(state, index, name);
+    const char *text = lua_isnil(state, -1) ? nullptr : ECSILua_CheckString(state, -1);
+    lua_pop(state, 1);
+    return text;
+}
+
+/// @brief Reads a boolean field of the table at an index, or a default if it is missing.
+static bool ECSIBindings_GetOptionalBoolField(lua_State *state, int index, const char *name, bool fallback)
+{
+    lua_getfield(state, index, name);
+    bool value = lua_isnil(state, -1) ? fallback : lua_toboolean(state, -1);
+    lua_pop(state, 1);
+    return value;
+}
+
+/// @brief Reads a Lua menu's entries, from the list at an index, into an stb_ds array of entries; each submenu's array, and the array itself, go into
+/// arrays so they can be freed. Their texts stay valid while the list holds them.
+static ECSMenuEntry *ECSIBindings_ReadMenuEntries(lua_State *state, int index, ECSPlugin plugin, ECSMenuEntry ***arrays)
+{
+    ECSMenuEntry *entries = nullptr;
+    index = lua_absindex(state, index);
+
+    for (int i = 1; lua_rawgeti(state, index, i) != LUA_TNIL; i++)
+    {
+        int item = lua_gettop(state);
+        ECSILua_ArgCheck(state, lua_istable(state, item), 2, "each entry is a table");
+        ECSMenuEntry entry = {
+            .label = ECSIBindings_GetOptionalStringField(state, item, "label"),
+            .keys = ECSIBindings_GetOptionalStringField(state, item, "keys"),
+            .function = ECSIBindings_GetOptionalStringField(state, item, "run"),
+            .tooltip = ECSIBindings_GetOptionalStringField(state, item, "tooltip"),
+            .disabled = !ECSIBindings_GetOptionalBoolField(state, item, "enabled", true),
+            .checked = ECSIBindings_GetOptionalBoolField(state, item, "checked", false),
+            .line = ECSIBindings_GetOptionalBoolField(state, item, "line", false),
+            .heading = ECSIBindings_GetOptionalBoolField(state, item, "heading", false),
+        };
+
+        if (lua_getfield(state, item, "onClick") == LUA_TFUNCTION)
+        {
+            ECSILuaMenuClick *click = SDL_calloc(1, sizeof(ECSILuaMenuClick));
+
+            if (click == nullptr)
+            {
+                luaL_error(state, "out of memory");
+            }
+
+            click->plugin = plugin;
+            click->function = luaL_ref(state, LUA_REGISTRYINDEX);
+            arrput(OPENECS_LUA_MENU_CLICKS, click);
+            entry.Click = ECSIBindings_MenuClick;
+            entry.data = click;
+        }
+        else
+        {
+            lua_pop(state, 1);
+        }
+
+        if (lua_getfield(state, item, "entries") == LUA_TTABLE)
+        {
+            entry.entries = ECSIBindings_ReadMenuEntries(state, -1, plugin, arrays);
+            entry.count = arrlenu(entry.entries);
+        }
+
+        lua_pop(state, 2);
+        arrput(entries, entry);
+    }
+
+    lua_pop(state, 1);
+    arrput(*arrays, entries);
+    return entries;
+}
+
+/// @brief panel:openMenu(entries): a menu at the pointer; true, or nil and why when the panel is not shown.
+static int ECSIBindings_PanelOpenMenu(lua_State *state)
+{
+    ECSPanel panel = ECSIBindings_CheckPanel(1);
+    ECSILua_CheckType(state, 2, LUA_TTABLE);
+    ECSILua_ArgCheck(state, panel->type != nullptr, 1, "the panel has no type");
+
+    // the last menu's functions go: opening this one closes it
+    ECSIBindings_ForgetMenuClicks(state);
+    ECSMenuEntry **arrays = nullptr;
+    ECSMenuEntry *entries = ECSIBindings_ReadMenuEntries(state, 2, panel->type->plugin, &arrays);
+    SHUResult result = ECSPanel_OpenMenu(panel, entries, arrlenu(entries));
+
+    for (usz i = 0; i < arrlenu(arrays); i++)
+    {
+        arrfree(arrays[i]);
+    }
+
+    arrfree(arrays);
+
+    if (result && result != SHUResult_ErrNotFound)
+    {
+        ECSIServices_Raise(state, result, "the menu is not opened");
+    }
+
+    if (result)
+    {
+        lua_pushnil(state);
+        lua_pushstring(state, "the menu is not opened: the panel is not shown");
+        return 2;
+    }
+
+    lua_pushboolean(state, true);
+    return 1;
+}
+
+/// @brief Shows a tooltip of a panel, or of a popup when popup is not nullptr, from the rectangle and texts at indexes 2 to 7.
+static int ECSIBindings_ShowTooltip(lua_State *state, ECSPanel panel, ECSPopup popup)
+{
+    f32 x = (f32)ECSILua_CheckNumber(state, 2);
+    f32 y = (f32)ECSILua_CheckNumber(state, 3);
+    f32 height = (f32)ECSILua_CheckNumber(state, 4);
+    const char *text = lua_isnoneornil(state, 5) ? nullptr : ECSILua_CheckString(state, 5);
+    const char *keys = lua_isnoneornil(state, 6) ? nullptr : ECSILua_CheckString(state, 6);
+    ECSILua_ArgCheck(state, text != nullptr || keys != nullptr, 5, "a tooltip needs a text or keys");
+    SHUResult result = popup != nullptr ? ECSPopup_ShowTooltip(popup, x, y, height, text, keys) : ECSPanel_ShowTooltip(panel, x, y, height, text, keys);
+
+    if (result && result != SHUResult_ErrNotFound)
+    {
+        ECSIServices_Raise(state, result, "the tooltip is not shown");
+    }
+
+    lua_pushboolean(state, result == SHUResult_Ok);
+    return 1;
+}
+
+/// @brief panel:showTooltip(x, y, height, text, keys): the tool's tooltip below an anchor of the panel; false when the panel is not shown.
+static int ECSIBindings_PanelShowTooltip(lua_State *state)
+{
+    return ECSIBindings_ShowTooltip(state, ECSIBindings_CheckPanel(1), nullptr);
+}
+
+/// @brief panel:hideTooltip(): hides the tool's tooltip, if the panel or one of its popups showed it.
+static int ECSIBindings_PanelHideTooltip(lua_State *state)
+{
+    (void)state;
+    ECSPanel_HideTooltip(ECSIBindings_CheckPanel(1));
+    return 0;
+}
+
+#pragma endregion Menus and Tooltips
 
 #pragma region Popups
 
@@ -2061,6 +2250,28 @@ static int ECSIBindings_PopupSetTextInput(lua_State *state)
     return 0;
 }
 
+/// @brief popup:showTooltip(x, y, height, text, keys): the tool's tooltip below an anchor of the popup; false when it has closed or is not shown yet.
+static int ECSIBindings_PopupShowTooltip(lua_State *state)
+{
+    ECSPopup popup = ECSIBindings_CheckPopup(1);
+    return ECSIBindings_ShowTooltip(state, popup->panel, popup);
+}
+
+/// @brief popup:startDrag(type, value): drags data from the popup, while a button pressed on it is held.
+static int ECSIBindings_PopupStartDrag(lua_State *state)
+{
+    ECSPopup popup = ECSIBindings_CheckPopup(1);
+    return ECSIBindings_StartDrag(state, popup->panel, popup);
+}
+
+/// @brief popup:hideTooltip(): hides the tool's tooltip, if this popup showed it.
+static int ECSIBindings_PopupHideTooltip(lua_State *state)
+{
+    (void)state;
+    ECSPopup_HideTooltip(ECSIBindings_CheckPopup(1));
+    return 0;
+}
+
 /// @brief popup:setItems(items): each item is { label, keys, enabled, chosen }; enabled is true when missing.
 static int ECSIBindings_PopupSetItems(lua_State *state)
 {
@@ -2107,6 +2318,9 @@ static const luaL_Reg OPENECS_BINDINGS_POPUP[] = {
     {"setItems", ECSIBindings_PopupSetItems},
     {"setTextInput", ECSIBindings_PopupSetTextInput},
     {"openPopup", ECSIBindings_PopupOpenPopup},
+    {"showTooltip", ECSIBindings_PopupShowTooltip},
+    {"hideTooltip", ECSIBindings_PopupHideTooltip},
+    {"startDrag", ECSIBindings_PopupStartDrag},
     {nullptr, nullptr},
 };
 
@@ -2142,6 +2356,9 @@ static const luaL_Reg OPENECS_BINDINGS_PANEL_METHODS[] = {
     {"setBadge", ECSIBindings_PanelSetBadge},
     {"acceptDrops", ECSIBindings_PanelAcceptDrops},
     {"startDrag", ECSIBindings_PanelStartDrag},
+    {"openMenu", ECSIBindings_PanelOpenMenu},
+    {"showTooltip", ECSIBindings_PanelShowTooltip},
+    {"hideTooltip", ECSIBindings_PanelHideTooltip},
     {nullptr, nullptr},
 };
 

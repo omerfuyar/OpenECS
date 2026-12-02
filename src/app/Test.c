@@ -7,6 +7,7 @@
 #include "interface/Menus.h"
 #include "interface/Panels.h"
 #include "interface/Popups.h"
+#include "interface/Tooltips.h"
 #include "interface/Window.h"
 #include "runtime/Plugins.h"
 #include "runtime/Services.h"
@@ -872,6 +873,26 @@ static int ECSITest_Popup(lua_State *state)
     return 1;
 }
 
+/// @brief test.tooltip(): what the tool's tooltip says, its text and its keys, or nil when none shows.
+static int ECSITest_Tooltip(lua_State *state)
+{
+    const char *text = nullptr;
+    const char *keys = nullptr;
+
+    if (!ECSITooltips_Get(&text, &keys))
+    {
+        lua_pushnil(state);
+        return 1;
+    }
+
+    lua_createtable(state, 0, 2);
+    lua_pushstring(state, text);
+    lua_setfield(state, -2, "text");
+    lua_pushstring(state, keys);
+    lua_setfield(state, -2, "keys");
+    return 1;
+}
+
 /// @brief test.dialog(): the message dialog that waits for an answer, or nil: its title, message and buttons, the chosen button, and each button's rectangle in its OS window.
 static int ECSITest_Dialog(lua_State *state)
 {
@@ -1210,6 +1231,7 @@ static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
     {"menu", ECSITest_Menu},
     {"fileDialog", ECSITest_FileDialog},
     {"popup", ECSITest_Popup},
+    {"tooltip", ECSITest_Tooltip},
     {"dialog", ECSITest_Dialog},
     {"window", ECSITest_Window},
     {"titleBar", ECSITest_TitleBar},

@@ -1,6 +1,7 @@
 #include "interface/Popups.h"
 
 #include "base/Log.h"
+#include "interface/Tooltips.h"
 #include "runtime/Events.h"
 #include "runtime/Services.h"
 
@@ -9,10 +10,10 @@
 
 #pragma region Source Only
 
-/// @brief Marks the start of a popup's callback: it is its panel's (DESIGN 14.2). A popup of a placeholder, whose plugin is gone, is not entered.
+/// @brief Marks the start of a popup's callback: it is its panel's (DESIGN 14.2). A popup of a placeholder, whose plugin is gone, and the core's own are not entered.
 static void ECSIPopup_Enter(ECSICallback *callback, ECSPopup popup, ECSICallbackType type)
 {
-    callback->plugin = popup->panel->type != nullptr ? popup->panel->type->plugin : nullptr;
+    callback->plugin = popup->panel->type != nullptr && !popup->core ? popup->panel->type->plugin : nullptr;
 
     if (callback->plugin != nullptr)
     {
@@ -340,6 +341,20 @@ static SHUResult ECSIPopup_Open(ECSPanel panel, ECSPopup parent, ECSPopup *retPo
     return SHUResult_Ok;
 }
 
+SHUResult ECSIPopup_OpenCore(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc)
+{
+    SDL_assert(panel != nullptr && retPopup != nullptr && desc != nullptr);
+
+    SHUResult result = ECSIPopup_Open(panel, nullptr, retPopup, desc);
+
+    if (result == SHUResult_Ok)
+    {
+        (*retPopup)->core = true;
+    }
+
+    return result;
+}
+
 SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc)
 {
     ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
@@ -389,6 +404,8 @@ void ECSPopup_Close(ECSPopup *popup)
         }
     }
 
+    // the tooltip it showed goes with it
+    ECSITooltips_PopupClosed(closing);
     closing->closed = true;
     arrput(POPUPS.closed, closing);
     ECSILayout_RequestFrame();

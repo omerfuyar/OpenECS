@@ -21,6 +21,7 @@ struct ECSIPopup
     ECSPopupItem *items; // stb_ds array of the entries a menu says it shows, with texts it owns, for tests
     bool textInput;      // a menu that accepts typed text while it is the newest
     SDL_FRect textArea;  // its text cursor's rectangle, in its surface pixels
+    bool core;           // the core's own, such as the tooltip: its functions are the core's, not its panel's plugin's
 };
 
 /// @brief Function that frees what the window shows a popup with, before the popup is freed.
@@ -41,6 +42,10 @@ ECSPopup *ECSIPopups_GetOpen(usz *retCount);
 /// @brief Gets the newest open menu, which takes the key presses.
 /// @return The menu, or nullptr if no menu is open.
 ECSPopup ECSIPopups_GetMenu(void);
+
+/// @brief Opens a popup of the core's own on a panel, such as the tooltip, whose functions are the core's; it closes as a plugin's popup does.
+/// @return SHUResult_Ok, SHUResult_ErrNotFound if the panel is not shown, or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSIPopup_OpenCore(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc);
 
 /// @brief Closes every open popup, as a press outside them does.
 void ECSIPopups_CloseAll(void);

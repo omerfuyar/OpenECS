@@ -3,7 +3,9 @@
 #include "base/Log.h"
 #include "interface/Keys.h"
 #include "interface/Layout.h"
+#include "interface/Input.h"
 #include "interface/Panels.h"
+#include "interface/Tooltips.h"
 #include "interface/Window.h"
 #include "runtime/Plugins.h"
 #include "runtime/Services.h"
@@ -17,8 +19,11 @@
 /// @brief What a menu entry that opens a submenu shows instead of keys.
 #define OPENECS_SUBMENU_MARK "\u203A"
 
-/// @brief What the entry of the shown tab, or of the current workspace, shows in a menu.
+/// @brief What an entry that is on shows in place of its keys, such as the shown tab or the current workspace.
 #define OPENECS_SHOWN_MARK "\u2022"
+
+/// @brief How long the pointer rests on a menu's entry before its tooltip shows.
+#define OPENECS_MENU_TOOLTIP_DELAY SDL_MS_TO_NS(500)
 
 /// @brief How far from the focused panel's corner a menu that keys open is, in layout units.
 #define OPENECS_MENU_OFFSET 24.0f
@@ -39,23 +44,29 @@
 #define OPENECS_TOOLS_SOURCE SIZE_MAX
 #define OPENECS_WORKSPACES_SOURCE (SIZE_MAX - 1)
 
-/// @brief An entry of a menu: it runs a function, shows a tab or opens a submenu.
+/// @brief An entry of a menu: it runs a function or a plugin's Click, shows a tab or opens a submenu; or a heading or a line sets entries apart.
 typedef struct ECSIMenuEntry
 {
     char *label;
     bool heading;                  // it only names the entries below it, which a line sets apart
+    bool line;                     // a line between entries
+    bool disabled;                 // shown dimmed; it runs nothing
+    bool checked;                  // it is on, and shows a mark in place of its keys
     char *keys;                    // text of the keys that run it, or nullptr
-    char *function;                // the function it runs on the focused panel, or nullptr
+    char *tooltip;                 // what its tooltip says, such as why it cannot be used now, or nullptr
+    char *function;                // the function it runs on the menu's panel, or the focused one, or nullptr
+    ECSMenuClickFunction Click;    // what a plugin's entry runs instead, or nullptr
+    void *data;                    // passed to Click
     ECSPanel tab;                  // the panel whose tab it shows, or nullptr
     u32 tabID;                     // its id, as a new panel may get the address of one that closed while the menu is open
     struct ECSIMenuEntry *submenu; // stb_ds array of the entries of the submenu it opens, or nullptr
 } ECSIMenuEntry;
 
-/// @brief An open menu: the panel menu or a submenu. The window shows it and keeps its highlighted entry.
+/// @brief An open menu: the first menu or a submenu. The window shows it and keeps its highlighted entry.
 typedef struct ECSIMenuLevel
 {
-    ECSIMenuEntry *entries; // owned by the panel menu's entries
-    const char **lines;     // stb_ds array of each entry's key text and label, which the window shows
+    ECSIMenuEntry *entries; // owned by the first menu's entries
+    ECSIMenuRow *rows;      // stb_ds array of what the window shows of each entry
 } ECSIMenuLevel;
 
 /// @brief An entry of ecs.titleMenus or ecs.titleButtons, as read from the setting.
@@ -81,7 +92,15 @@ static struct
     ECSIMenuEntry *entries;     // stb_ds array of the panel menu's entries
     ECSIToolEntry *toolEntries; // stb_ds array of the functions plugins add to the menu Tools
     char *workspaceLabel;       // the workspaces' menu's label in the title bar
-    ECSIMenuLevel *levels;      // stb_ds array of the open menus, the panel menu first; while any is open, it gets the pointer and the keys
+    ECSIMenuLevel *levels;      // stb_ds array of the open menus, the first menu first; while any is open, it gets the pointer and the keys
+    ECSPanel panel;             // the panel a plugin's menu is for, which its entries run on, or nullptr for the core's own menus
+    u32 panelID;
+
+    // the entry under the pointer, whose tooltip shows once the pointer rested on it
+    usz tipLevel;
+    usz tipIndex;
+    u64 tipSince; // 0 when the pointer is on no entry with a tooltip
+    bool tipShown;
 
     ECSITitleItem *titleItems;  // stb_ds array of the title bar's menus and buttons, made again before each frame
     char **titleKeys;           // stb_ds array of the texts of the fields' keys, freed when the items are made again
@@ -91,12 +110,16 @@ static struct
     bool tooltipMade;
 } MENUS = {.titleMenu = -1};
 
+static bool ECSIMenus_IsUsable(usz level, usz index);
+static usz ECSIMenus_Step(usz level, usz from, usz step);
+
 static void ECSIMenus_FreeEntries(ECSIMenuEntry **entries)
 {
     for (usz i = 0; i < arrlenu(*entries); i++)
     {
         SDL_free((*entries)[i].label);
         SDL_free((*entries)[i].keys);
+        SDL_free((*entries)[i].tooltip);
         SDL_free((*entries)[i].function);
         ECSIMenus_FreeEntries(&(*entries)[i].submenu);
     }
@@ -104,12 +127,29 @@ static void ECSIMenus_FreeEntries(ECSIMenuEntry **entries)
     arrfree(*entries);
 }
 
-/// @brief Closes the menus from a level on. Level 0 closes the panel menu and frees its entries.
+/// @brief Forgets the entry whose tooltip waits or shows, and hides the tooltip.
+static void ECSIMenus_ForgetTip(void)
+{
+    if (MENUS.tipShown)
+    {
+        ECSITooltips_HideCore();
+    }
+
+    MENUS.tipSince = 0;
+    MENUS.tipShown = false;
+}
+
+/// @brief Closes the menus from a level on. Level 0 closes the first menu and frees its entries.
 static void ECSIMenus_CloseFrom(usz level)
 {
+    if (MENUS.tipSince != 0 && MENUS.tipLevel >= level)
+    {
+        ECSIMenus_ForgetTip();
+    }
+
     for (usz i = level; i < arrlenu(MENUS.levels); i++)
     {
-        arrfree(MENUS.levels[i].lines);
+        arrfree(MENUS.levels[i].rows);
     }
 
     if (level < arrlenu(MENUS.levels))
@@ -123,6 +163,8 @@ static void ECSIMenus_CloseFrom(usz level)
         arrfree(MENUS.levels);
         ECSIMenus_FreeEntries(&MENUS.entries);
         MENUS.titleMenu = -1;
+        MENUS.panel = nullptr;
+        MENUS.panelID = 0;
     }
 }
 
@@ -137,14 +179,24 @@ static ECSIMenuEntry *ECSIMenus_Add(ECSIMenuEntry **entries, const char *label, 
     return &arrlast(*entries);
 }
 
-/// @brief Adds an entry that runs a function, with the keys that run it after the prefix.
-/// @param label Its label, or nullptr for the function's label.
-static void ECSIMenus_AddFunction(ECSIMenuEntry **entries, const char *function, const char *label, ECSPanel panel)
+/// @brief Gives the text of the keys that run a function: after the prefix, or bound for a panel's type.
+/// @return The text, which the caller frees, or nullptr.
+static char *ECSIMenus_KeysOf(const char *function, ECSPanel panel)
 {
-    if (ECSIMenus_Offers(function, panel))
-    {
-        ECSIMenus_Add(entries, label != nullptr ? label : ECSIMenus_LabelOf(function, panel), ECSIKeys_PrefixTextOf(function), function);
-    }
+    char *keys = ECSIKeys_PrefixTextOf(function);
+    return keys == nullptr && panel != nullptr ? ECSIKeys_BoundTextOf(panel->typeName, function) : keys;
+}
+
+/// @brief Adds an entry that runs a function, with the keys that run it; one that cannot be used now is dimmed, with why in its tooltip.
+/// @param label Its label, or nullptr for the function's label.
+/// @return The entry, valid until the next entry is added.
+static ECSIMenuEntry *ECSIMenus_AddFunction(ECSIMenuEntry **entries, const char *function, const char *label, ECSPanel panel)
+{
+    const char *why = ECSIMenus_WhyNot(function, panel);
+    ECSIMenuEntry *entry = ECSIMenus_Add(entries, label != nullptr ? label : ECSIMenus_LabelOf(function, panel), ECSIMenus_KeysOf(function, panel), function);
+    entry->disabled = why != nullptr;
+    entry->tooltip = why != nullptr ? SDL_strdup(why) : nullptr;
+    return entry;
 }
 
 /// @brief Adds an entry that opens a submenu, unless the submenu is empty. The submenu is taken over.
@@ -163,17 +215,27 @@ static void ECSIMenus_OpenLevel(ECSIMenuEntry *entries, ECSPanel panel, SDL_FRec
 {
     ECSIMenuLevel level = {.entries = entries};
 
-    // an entry that opens a submenu shows an arrow instead of keys, and a heading shows no keys
+    // an entry that opens a submenu shows an arrow instead of keys, one that is on a mark, and a heading or a line none
     for (usz i = 0; i < arrlenu(entries); i++)
     {
-        const char *keys = entries[i].submenu != nullptr ? OPENECS_SUBMENU_MARK : entries[i].keys != nullptr ? entries[i].keys
-                                                                                                             : "";
-        arrput(level.lines, entries[i].heading ? nullptr : keys);
-        arrput(level.lines, entries[i].label != nullptr ? entries[i].label : "");
+        const ECSIMenuEntry *entry = &entries[i];
+        const char *keys = entry->submenu != nullptr ? OPENECS_SUBMENU_MARK : entry->checked ? OPENECS_SHOWN_MARK
+                                                                                             : entry->keys;
+        ECSIMenuRowKind kind = entry->line ? ECSIMenuRowKind_Line : entry->heading ? ECSIMenuRowKind_Heading
+                                                                                   : ECSIMenuRowKind_Entry;
+        ECSIMenuRow row = {.label = entry->label != nullptr ? entry->label : "", .keys = kind == ECSIMenuRowKind_Entry ? keys : nullptr, .kind = kind, .disabled = entry->disabled};
+        arrput(level.rows, row);
     }
 
     arrput(MENUS.levels, level);
-    ECSIWindow_ShowMenu(arrlenu(MENUS.levels) - 1, panel, anchor, level.lines, arrlenu(entries));
+    usz shown = arrlenu(MENUS.levels) - 1;
+    ECSIWindow_ShowMenu(shown, panel, anchor, level.rows, arrlenu(entries));
+
+    // the first entry that can be chosen is highlighted
+    if (arrlenu(entries) > 0 && !ECSIMenus_IsUsable(shown, 0))
+    {
+        ECSIWindow_SelectMenuItem(shown, ECSIMenus_Step(shown, 0, 1));
+    }
 }
 
 /// @brief Adds the entries of a panel's type, with the keys its plugin bound to the same functions for the type, under a heading with the plugin's name.
@@ -214,7 +276,8 @@ static ECSIMenuEntry *ECSIMenus_BuildPanelMenu(ECSPanel panel)
 
         for (usz i = 0; i < count; i++)
         {
-            ECSIMenuEntry *entry = ECSIMenus_Add(&tabs, panels[i]->title, i == shown ? SDL_strdup(OPENECS_SHOWN_MARK) : nullptr, nullptr);
+            ECSIMenuEntry *entry = ECSIMenus_Add(&tabs, panels[i]->title, nullptr, nullptr);
+            entry->checked = i == shown;
             entry->tab = panels[i];
             entry->tabID = panels[i]->id;
         }
@@ -284,7 +347,7 @@ static ECSIMenuEntry *ECSIMenus_BuildWorkspaceMenu(void)
         char label[256];
         SDL_snprintf(function, sizeof(function), "ecs.workspace.switch%zu", number);
         SDL_snprintf(label, sizeof(label), "%zu: %s", number, ECSWorkspace_GetName(number));
-        ECSIMenus_Add(&entries, label, number == ECSWorkspace_GetCurrent() ? SDL_strdup(OPENECS_SHOWN_MARK) : ECSIKeys_PrefixTextOf(function), function);
+        ECSIMenus_Add(&entries, label, ECSIKeys_PrefixTextOf(function), function)->checked = number == ECSWorkspace_GetCurrent();
     }
 
     return entries;
@@ -302,12 +365,33 @@ static void ECSIMenus_SelectAndOpen(usz level, usz index)
     }
 }
 
-/// @brief Uses an entry: opens its submenu, shows its tab, or closes the menus and runs its function on the focused panel.
+/// @brief Gives the panel a plugin's menu is for, while it is open and shown, or nullptr.
+static ECSPanel ECSIMenus_GetPanel(void)
+{
+    ECSPanel panel = MENUS.panel;
+    return panel != nullptr && ECSILayout_HasPanel(panel) && panel->id == MENUS.panelID && !panel->closed && panel->visible ? panel : nullptr;
+}
+
+/// @brief Runs a plugin's entry, as the panel's plugin.
+static void ECSIMenus_Click(ECSPanel panel, ECSMenuClickFunction Click, void *data)
+{
+    ECSICallback callback;
+    ECSPlugin plugin = panel->type != nullptr ? panel->type->plugin : nullptr;
+
+    if (plugin != nullptr)
+    {
+        ECSIPlugin_Enter(&callback, plugin, panel, ECSICallbackType_Panel);
+        Click(data);
+        (void)ECSIPlugin_Leave(&callback);
+    }
+}
+
+/// @brief Uses an entry: opens its submenu, shows its tab, or closes the menus and runs its function or its Click, on the menu's panel or the focused one.
 static void ECSIMenus_Run(usz level, usz index)
 {
     const ECSIMenuEntry *entry = &MENUS.levels[level].entries[index];
 
-    if (entry->heading)
+    if (entry->heading || entry->line || entry->disabled)
     {
         return;
     }
@@ -321,6 +405,10 @@ static void ECSIMenus_Run(usz level, usz index)
     // closing the menus frees the entry, so what it does is copied first
     ECSPanel tab = entry->tab != nullptr && ECSILayout_HasPanel(entry->tab) && entry->tab->id == entry->tabID ? entry->tab : nullptr;
     char *function = entry->function == nullptr ? nullptr : SDL_strdup(entry->function);
+    ECSMenuClickFunction Click = entry->Click;
+    void *data = entry->data;
+    ECSPanel panel = ECSIMenus_GetPanel();
+    bool plugins = MENUS.panel != nullptr;
     ECSIMenus_CloseFrom(0);
 
     if (tab != nullptr)
@@ -328,11 +416,18 @@ static void ECSIMenus_Run(usz level, usz index)
         ECSLayout_Focus(tab);
     }
 
-    if (function != nullptr)
+    // a plugin's entry runs only while its panel is shown
+    if (function != nullptr && (!plugins || panel != nullptr))
     {
-        ECSIServices_CallBound(function, ECSILayout_GetFocus());
-        SDL_free(function);
+        ECSIServices_CallBound(function, plugins ? panel : ECSILayout_GetFocus());
     }
+
+    if (Click != nullptr && panel != nullptr)
+    {
+        ECSIMenus_Click(panel, Click, data);
+    }
+
+    SDL_free(function);
 }
 
 /// @brief Closes the open menus, and shows a menu at a point with its first entry highlighted. The menu's entries are taken over.
@@ -340,6 +435,7 @@ static void ECSIMenus_Run(usz level, usz index)
 static void ECSIMenus_Show(ECSIMenuEntry *entries, ECSPanel panel, f32 x, f32 y)
 {
     ECSIMenus_CloseFrom(0);
+    ECSITooltips_Hide();
     MENUS.entries = entries;
     ECSIMenus_OpenLevel(entries, panel, (SDL_FRect){x, y, 0.0f, 0.0f});
 }
@@ -361,7 +457,7 @@ static bool ECSIMenus_ReadSource(const ECSValue *entry, ECSIMenuSource *retSourc
     return retSource->function != nullptr && ECSIServices_GetDescription(retSource->function) != nullptr;
 }
 
-/// @brief Builds the entries of a menu of ecs.titleMenus: the functions it names that can be used now, an entry that is on marked.
+/// @brief Builds the entries of a menu of ecs.titleMenus: the functions it names, those that cannot be used now dimmed, an entry that is on marked.
 /// @return stb_ds array of the entries.
 static ECSIMenuEntry *ECSIMenus_BuildTitleMenu(const ECSValue *menu, ECSPanel focus)
 {
@@ -371,10 +467,9 @@ static ECSIMenuEntry *ECSIMenus_BuildTitleMenu(const ECSValue *menu, ECSPanel fo
     {
         ECSIMenuSource source = {0};
 
-        if (ECSIMenus_ReadSource(ECSValue_GetListItem(menu, i), &source) && ECSIMenus_Offers(source.function, focus))
+        if (ECSIMenus_ReadSource(ECSValue_GetListItem(menu, i), &source))
         {
-            const char *label = source.label != nullptr ? source.label : ECSIMenus_LabelOf(source.function, focus);
-            ECSIMenus_Add(&entries, label, source.on ? SDL_strdup(OPENECS_SHOWN_MARK) : ECSIKeys_PrefixTextOf(source.function), source.function);
+            ECSIMenus_AddFunction(&entries, source.function, source.label, focus)->checked = source.on;
         }
     }
 
@@ -448,8 +543,7 @@ static void ECSIMenus_MakeTooltip(void)
 
     // the keys after the prefix, or the key bound for the focused panel's type
     ECSPanel focus = ECSILayout_GetFocus();
-    char *keys = ECSIKeys_PrefixTextOf(function);
-    keys = keys == nullptr && focus != nullptr ? ECSIKeys_BoundTextOf(focus->typeName, function) : keys;
+    char *keys = ECSIMenus_KeysOf(function, focus);
     ECSIWindow_SetTooltip(ECSIMenus_LabelOf(function, focus), keys);
     SDL_free(keys);
 }
@@ -835,13 +929,7 @@ static void ECSIMenus_PutTitleButtons(const ECSValue *buttons, ECSPanel focus)
         {
             const char *label = source.label != nullptr ? source.label : ECSIMenus_LabelOf(source.function, focus);
             // a field shows the keys that run its function, as its tooltip names them: after the prefix, or bound for the focused panel's type
-            char *keys = nullptr;
-
-            if (source.field)
-            {
-                keys = ECSIKeys_PrefixTextOf(source.function);
-                keys = keys == nullptr && focus != nullptr ? ECSIKeys_BoundTextOf(focus->typeName, source.function) : keys;
-            }
+            char *keys = source.field ? ECSIMenus_KeysOf(source.function, focus) : nullptr;
 
             if (keys != nullptr)
             {
@@ -869,7 +957,7 @@ void ECSIMenus_UpdateTitleBar(void)
     const ECSValue *menus = ECSSetting_Get(OPENECS_TITLE_MENUS);
     const ECSValue *buttons = ECSSetting_Get(OPENECS_TITLE_BUTTONS);
 
-    // a menu shows when it has an entry that can be used now
+    // a menu shows when it names a function that a plugin of the tool registered; what cannot be used now is dimmed in it
     for (usz i = 0; i < ECSValue_GetListCount(menus); i++)
     {
         const ECSValue *menu = ECSValue_GetListItem(menus, i);
@@ -879,7 +967,7 @@ void ECSIMenus_UpdateTitleBar(void)
         for (usz j = 0; label != nullptr && !offered && j < ECSValue_GetListCount(menu); j++)
         {
             ECSIMenuSource source = {0};
-            offered = ECSIMenus_ReadSource(ECSValue_GetListItem(menu, j), &source) && ECSIMenus_Offers(source.function, focus);
+            offered = ECSIMenus_ReadSource(ECSValue_GetListItem(menu, j), &source);
         }
 
         if (offered)
@@ -956,6 +1044,12 @@ bool ECSIMenus_PressTitle(f32 x, f32 y)
 
 void ECSIMenus_RemovePlugin(ECSPlugin plugin)
 {
+    // the plugin's menu runs its code, so it closes with it
+    if (MENUS.panel != nullptr && ECSIMenus_GetPanel() != nullptr && MENUS.panel->type != nullptr && MENUS.panel->type->plugin == plugin)
+    {
+        ECSIMenus_CloseFrom(0);
+    }
+
     for (usz i = arrlenu(MENUS.toolEntries); i > 0; i--)
     {
         if (MENUS.toolEntries[i - 1].plugin == plugin)
@@ -1016,43 +1110,59 @@ bool ECSPanel_FindTitleButton(ECSPanel panel, const char *function, f32 *retX, f
     return false;
 }
 
-bool ECSIMenus_Offers(const char *function, ECSPanel panel)
+const char *ECSIMenus_WhyNot(const char *function, ECSPanel panel)
 {
+    SDL_assert(function != nullptr);
+
+    bool acts = SDL_strcmp(function, "ecs.panel.restart") == 0 || SDL_strcmp(function, "ecs.panel.reloadPlugin") == 0 || SDL_strcmp(function, "ecs.layout.popOut") == 0 ||
+                SDL_strcmp(function, "ecs.layout.close") == 0 || SDL_strcmp(function, "ecs.layout.closeGroup") == 0 || SDL_strncmp(function, "ecs.layout.move", SDL_strlen("ecs.layout.move")) == 0;
+
+    if (acts && panel == nullptr)
+    {
+        return "No panel has the focus.";
+    }
+
     if (SDL_strcmp(function, "ecs.panel.restart") == 0)
     {
-        return panel != nullptr && ECSIPanel_CanRestart(panel);
+        return ECSIPanel_CanRestart(panel) ? nullptr : "Only a panel that failed restarts.";
     }
 
     if (SDL_strcmp(function, "ecs.layout.reopen") == 0)
     {
-        return ECSILayout_CanReopen();
+        return ECSILayout_CanReopen() ? nullptr : "No panel was closed.";
     }
 
     // the panel's menu offers a reload while plugins reload, as a plugin's author works then
     if (SDL_strcmp(function, "ecs.panel.reloadPlugin") == 0)
     {
-        return panel != nullptr && ECSValue_GetBool(ECSSetting_Get("ecs.reloadPlugins"), false);
+        return ECSValue_GetBool(ECSSetting_Get("ecs.reloadPlugins"), false) ? nullptr : "Plugins reload only while the setting ecs.reloadPlugins is on.";
     }
 
-    // a panel alone in its OS window stays, and so does a locked one
+    // the functions that move or close panels; the user cannot do that to a locked group
+    if (acts && ECSILayout_IsLocked(panel))
+    {
+        return "The group is locked.";
+    }
+
+    // a panel alone in its OS window stays
     if (SDL_strcmp(function, "ecs.layout.popOut") == 0)
     {
-        return panel != nullptr && ECSILayout_CanPopOut(panel);
+        return ECSILayout_CanPopOut(panel) ? nullptr : "The panel is alone in its window.";
     }
 
     // a tool has as many workspaces as their functions
     if (SDL_strcmp(function, "ecs.layout.moveToNewWorkspace") == 0 && ECSWorkspace_GetCount() >= OPENECS_WORKSPACE_LIMIT)
     {
-        return false;
+        return "The tool has as many workspaces as it can.";
     }
 
-    // the functions that move or close panels; the user cannot do that to a locked group
-    if (SDL_strcmp(function, "ecs.layout.close") == 0 || SDL_strcmp(function, "ecs.layout.closeGroup") == 0 || SDL_strncmp(function, "ecs.layout.move", SDL_strlen("ecs.layout.move")) == 0)
-    {
-        return panel != nullptr && !ECSILayout_IsLocked(panel);
-    }
+    // a plugin's function that is gone, as when its plugin stopped
+    return ECSIServices_GetDescription(function) != nullptr ? nullptr : "Its plugin is not running.";
+}
 
-    return true;
+bool ECSIMenus_Offers(const char *function, ECSPanel panel)
+{
+    return ECSIMenus_WhyNot(function, panel) == nullptr;
 }
 
 const char *ECSIMenus_LabelOf(const char *function, ECSPanel panel)
@@ -1091,6 +1201,33 @@ void ECSIMenus_OpenPanelMenu(ECSPanel panel, f32 x, f32 y)
     ECSIMenus_Show(ECSIMenus_BuildPanelMenu(panel), nullptr, x, y);
 }
 
+/// @brief Checks whether an entry can be chosen: it is no heading or line, and is not dimmed.
+static bool ECSIMenus_IsUsable(usz level, usz index)
+{
+    const ECSIMenuEntry *entry = &MENUS.levels[level].entries[index];
+    return !entry->heading && !entry->line && !entry->disabled;
+}
+
+/// @brief Notes the entry under the pointer, whose tooltip shows once the pointer rested on it; another entry, or none, hides it.
+static void ECSIMenus_PointTip(bool over, usz level, usz index)
+{
+    over = over && MENUS.levels[level].entries[index].tooltip != nullptr;
+
+    if (over && MENUS.tipSince != 0 && MENUS.tipLevel == level && MENUS.tipIndex == index)
+    {
+        return;
+    }
+
+    ECSIMenus_ForgetTip();
+
+    if (over)
+    {
+        MENUS.tipLevel = level;
+        MENUS.tipIndex = index;
+        MENUS.tipSince = SDL_GetTicksNS();
+    }
+}
+
 /// @brief Handles a move of the pointer while a menu is open: pointing at another menu of the title bar opens it, and pointing at an entry highlights it and opens its submenu.
 static void ECSIMenus_Point(f32 x, f32 y)
 {
@@ -1105,8 +1242,10 @@ static void ECSIMenus_Point(f32 x, f32 y)
 
     usz level = 0;
     usz index = 0;
+    bool over = ECSIWindow_MenuItemAt(x, y, &level, &index);
 
-    if (ECSIWindow_MenuItemAt(x, y, &level, &index) && !MENUS.levels[level].entries[index].heading)
+    // a dimmed entry is not highlighted, but its tooltip shows, which may say why it is dimmed
+    if (over && ECSIMenus_IsUsable(level, index))
     {
         bool hasSubmenu = MENUS.levels[level].entries[index].submenu != nullptr;
 
@@ -1115,16 +1254,20 @@ static void ECSIMenus_Point(f32 x, f32 y)
             ECSIMenus_SelectAndOpen(level, index);
         }
     }
+
+    // opening a submenu may have closed the level of the entry
+    ECSIMenus_PointTip(over && level < arrlenu(MENUS.levels), level, index);
 }
 
-/// @brief Finds the entry a step away from another, passing over headings.
+/// @brief Finds the entry a step away from another, passing over headings, lines and dimmed entries.
 /// @param step 1 for the next entry, or the count less 1 for the one before.
+/// @return The entry, or the one it started from when no other can be chosen.
 static usz ECSIMenus_Step(usz level, usz from, usz step)
 {
     usz count = arrlenu(MENUS.levels[level].entries);
     usz index = (from + step) % count;
 
-    while (MENUS.levels[level].entries[index].heading && index != from)
+    while (!ECSIMenus_IsUsable(level, index) && index != from)
     {
         index = (index + step) % count;
     }
@@ -1135,6 +1278,51 @@ static usz ECSIMenus_Step(usz level, usz from, usz step)
 bool ECSIMenus_IsOpen(void)
 {
     return arrlenu(MENUS.levels) > 0;
+}
+
+/// @brief Handles a key pressed while a menu is open: Up and Down choose, Right opens a submenu or the next title menu, Return runs, Left and
+/// Escape close.
+static void ECSIMenus_PressKey(SDL_Keycode key, usz deepest, usz selected, usz count)
+{
+    switch (key)
+    {
+    case SDLK_UP:
+        ECSIMenus_Select(deepest, ECSIMenus_Step(deepest, selected, count - 1));
+        break;
+    case SDLK_DOWN:
+        ECSIMenus_Select(deepest, ECSIMenus_Step(deepest, selected, 1));
+        break;
+    case SDLK_RIGHT:
+        if (MENUS.levels[deepest].entries[selected].submenu != nullptr)
+        {
+            ECSIMenus_Run(deepest, selected);
+        }
+        else if (MENUS.titleMenu >= 0)
+        {
+            ECSIMenus_OpenTitleMenuBeside(1);
+        }
+        break;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+    case SDLK_SPACE:
+        ECSIMenus_Run(deepest, selected);
+        break;
+    case SDLK_LEFT:
+        if (deepest > 0)
+        {
+            ECSIMenus_CloseFrom(deepest);
+        }
+        else if (MENUS.titleMenu >= 0)
+        {
+            ECSIMenus_OpenTitleMenuBeside(-1);
+        }
+        break;
+    case SDLK_ESCAPE:
+        ECSIMenus_CloseFrom(deepest);
+        break;
+    default:
+        break;
+    }
 }
 
 bool ECSIMenus_Handle(const SDL_Event *event)
@@ -1172,51 +1360,23 @@ bool ECSIMenus_Handle(const SDL_Event *event)
 
         return true;
 
-    case SDL_EVENT_KEY_DOWN:
-        switch (event->key.key)
+    case SDL_EVENT_MOUSE_WHEEL:
+        // the wheel scrolls the menu under the pointer, when it is longer than its window
+        if (ECSIWindow_MenuItemAt(event->wheel.mouse_x, event->wheel.mouse_y, &level, &index))
         {
-        case SDLK_UP:
-            ECSIMenus_Select(deepest, ECSIMenus_Step(deepest, selected, count - 1));
-            break;
-        case SDLK_DOWN:
-            ECSIMenus_Select(deepest, ECSIMenus_Step(deepest, selected, 1));
-            break;
-        case SDLK_RIGHT:
-            if (MENUS.levels[deepest].entries[selected].submenu != nullptr)
-            {
-                ECSIMenus_Run(deepest, selected);
-            }
-            else if (MENUS.titleMenu >= 0)
-            {
-                ECSIMenus_OpenTitleMenuBeside(1);
-            }
-            break;
-        case SDLK_RETURN:
-        case SDLK_KP_ENTER:
-        case SDLK_SPACE:
-            ECSIMenus_Run(deepest, selected);
-            break;
-        case SDLK_LEFT:
-            if (deepest > 0)
-            {
-                ECSIMenus_CloseFrom(deepest);
-            }
-            else if (MENUS.titleMenu >= 0)
-            {
-                ECSIMenus_OpenTitleMenuBeside(-1);
-            }
-            break;
-        case SDLK_ESCAPE:
-            ECSIMenus_CloseFrom(deepest);
-            break;
-        default:
-            break;
+            ECSIMenus_ForgetTip();
+            ECSIMenus_CloseFrom(level + 1);
+            ECSIWindow_ScrollMenu(level, event->wheel.y > 0.0f ? -3 : event->wheel.y < 0.0f ? 3
+                                                                                            : 0);
         }
 
         return true;
 
+    case SDL_EVENT_KEY_DOWN:
+        ECSIMenus_PressKey(event->key.key, deepest, selected, count);
+        return true;
+
     case SDL_EVENT_MOUSE_BUTTON_UP:
-    case SDL_EVENT_MOUSE_WHEEL:
     case SDL_EVENT_KEY_UP:
     case SDL_EVENT_TEXT_INPUT:
         return true;
@@ -1229,6 +1389,148 @@ bool ECSIMenus_Handle(const SDL_Event *event)
     default:
         return false;
     }
+}
+
+void ECSIMenus_Update(void)
+{
+    // a plugin's menu closes when its panel closes, fails or is hidden, as its popups do
+    if (MENUS.panel != nullptr && (ECSIMenus_GetPanel() == nullptr || MENUS.panel->fault != nullptr))
+    {
+        ECSIMenus_CloseFrom(0);
+    }
+
+    // the tooltip of the entry under the pointer shows once the pointer rested on it, right of the pointer's entry
+    if (MENUS.tipSince != 0 && !MENUS.tipShown && SDL_GetTicksNS() >= MENUS.tipSince + OPENECS_MENU_TOOLTIP_DELAY && MENUS.tipLevel < arrlenu(MENUS.levels))
+    {
+        const ECSIMenuEntry *entry = &MENUS.levels[MENUS.tipLevel].entries[MENUS.tipIndex];
+        SDL_FRect rect = ECSIWindow_MenuItemRect(MENUS.tipLevel, MENUS.tipIndex);
+        ECSPanel panel = ECSIWindow_MenuPanel();
+
+        if (panel != nullptr)
+        {
+            ECSITooltips_ShowCore(panel, rect.x + rect.w / 2.0f - panel->x, rect.y - panel->y, rect.h, entry->tooltip, nullptr);
+            MENUS.tipShown = true;
+        }
+    }
+}
+
+i32 ECSIMenus_GetWait(void)
+{
+    if (MENUS.tipSince == 0 || MENUS.tipShown)
+    {
+        return -1;
+    }
+
+    u64 due = MENUS.tipSince + OPENECS_MENU_TOOLTIP_DELAY;
+    u64 now = SDL_GetTicksNS();
+    return now >= due ? 0 : (i32)((due - now + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS);
+}
+
+static SHUResult ECSIMenus_CopyEntries(ECSIMenuEntry **retEntries, const ECSMenuEntry *entries, usz count, ECSPanel panel);
+
+/// @brief Copies an entry of a plugin's menu that is no line, with its submenu.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion if it has no label and no function, or SHUResult_ErrAllocation.
+static SHUResult ECSIMenus_CopyEntry(ECSIMenuEntry **retEntries, const ECSMenuEntry *source, ECSPanel panel)
+{
+    if (source->label == nullptr && source->function == nullptr)
+    {
+        return SHUResult_ErrAssertion;
+    }
+
+    // an entry that runs a function shows its label and keys, unless it gives its own, and is dimmed with why when it cannot run now
+    const char *why = source->function != nullptr ? ECSIMenus_WhyNot(source->function, panel) : nullptr;
+    const char *label = source->label != nullptr ? source->label : ECSIMenus_LabelOf(source->function, panel);
+    char *keys = source->keys != nullptr ? SDL_strdup(source->keys) : source->function != nullptr && !source->heading ? ECSIMenus_KeysOf(source->function, panel)
+                                                                                                                      : nullptr;
+    const char *tooltip = source->tooltip != nullptr ? source->tooltip : why;
+    ECSIMenuEntry *entry = ECSIMenus_Add(retEntries, label, keys, source->function);
+    entry->heading = source->heading;
+    entry->disabled = source->disabled || why != nullptr;
+    entry->checked = source->checked;
+    entry->tooltip = tooltip != nullptr ? SDL_strdup(tooltip) : nullptr;
+    entry->Click = source->Click;
+    entry->data = source->data;
+
+    if (entry->label == nullptr || (tooltip != nullptr && entry->tooltip == nullptr) || (source->function != nullptr && entry->function == nullptr))
+    {
+        return SHUResult_ErrAllocation;
+    }
+
+    if (source->count > 0 && source->entries != nullptr)
+    {
+        SHUResult result = ECSIMenus_CopyEntries(&entry->submenu, source->entries, source->count, panel);
+
+        if (result)
+        {
+            return result;
+        }
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief Copies a plugin's entries into the core's, which it owns.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion if an entry has no label and no function, or SHUResult_ErrAllocation.
+static SHUResult ECSIMenus_CopyEntries(ECSIMenuEntry **retEntries, const ECSMenuEntry *entries, usz count, ECSPanel panel)
+{
+    for (usz i = 0; i < count; i++)
+    {
+        const ECSMenuEntry *source = &entries[i];
+
+        if (source->line)
+        {
+            ECSIMenuEntry line = {.line = true};
+            arrput(*retEntries, line);
+            continue;
+        }
+
+        SHUResult result = ECSIMenus_CopyEntry(retEntries, source, panel);
+
+        if (result)
+        {
+            return result;
+        }
+    }
+
+    return SHUResult_Ok;
+}
+
+SHUResult ECSPanel_OpenMenu(ECSPanel panel, const ECSMenuEntry *entries, usz count)
+{
+    ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(entries != nullptr || count == 0, SHUResult_ErrAssertion);
+
+    if (panel->closed || !panel->visible)
+    {
+        return SHUResult_ErrNotFound;
+    }
+
+    ECSIMenuEntry *copied = nullptr;
+    SHUResult result = ECSIMenus_CopyEntries(&copied, entries, count, panel);
+
+    if (result)
+    {
+        ECSIMenus_FreeEntries(&copied);
+        (void)(result == SHUResult_ErrAssertion && ECS_Check(nullptr, false, "A menu's entry needs a label or a function."));
+        return result;
+    }
+
+    // at the pointer when it is over the panel, as after a right click; else near the panel's top left corner, as a menu that keys open
+    f32 pointerX = 0.0f;
+    f32 pointerY = 0.0f;
+    f32 x = panel->x + OPENECS_MENU_OFFSET * ECSIPanels_GetScale();
+    f32 y = panel->y + OPENECS_MENU_OFFSET * ECSIPanels_GetScale();
+
+    if (ECSIInput_GetPointer(&pointerX, &pointerY) && ECSIWindow_PanelAt(pointerX, pointerY, &pointerX, &pointerY) == panel)
+    {
+        x = pointerX;
+        y = pointerY;
+    }
+
+    ECSIMenus_Show(copied, panel, x, y);
+    MENUS.panel = panel;
+    MENUS.panelID = panel->id;
+    return SHUResult_Ok;
 }
 
 bool ECSIMenus_GetItems(ECSPopupItem **retItems, SDL_FRect *retRect, usz *retWindow)
@@ -1245,16 +1547,22 @@ bool ECSIMenus_GetItems(ECSPopupItem **retItems, SDL_FRect *retRect, usz *retWin
     }
 
     usz deepest = arrlenu(MENUS.levels) - 1;
-    const ECSIMenuEntry *entries = MENUS.levels[deepest].entries;
+    const ECSIMenuLevel *level = &MENUS.levels[deepest];
     usz selected = ECSIWindow_GetSelectedMenuItem(deepest);
     ECSIWindow_MenuRect(deepest, retRect, retWindow);
 
-    for (usz i = 0; i < arrlenu(entries); i++)
+    // a line is no entry; the others show their keys, or the mark of one that is on
+    for (usz i = 0; i < arrlenu(level->entries); i++)
     {
+        if (level->entries[i].line)
+        {
+            continue;
+        }
+
         ECSPopupItem item = {
-            .label = entries[i].label != nullptr ? entries[i].label : "",
-            .keys = entries[i].submenu == nullptr && !entries[i].heading ? entries[i].keys : nullptr,
-            .enabled = !entries[i].heading,
+            .label = level->rows[i].label,
+            .keys = level->entries[i].submenu == nullptr ? level->rows[i].keys : nullptr,
+            .enabled = ECSIMenus_IsUsable(deepest, i),
             .chosen = i == selected,
         };
         arrput(*retItems, item);

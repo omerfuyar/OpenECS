@@ -24,4 +24,10 @@ bool ECSIInput_Handle(const SDL_Event *event);
 /// @brief Turns the system's text input on while the focused panel accepts text, and tells the input method where its text cursor is. Call it once each pass of the loop, after events are delivered.
 void ECSIInput_UpdateTextInput(void);
 
+/// @brief Gets where the pointer was at its last move or press, in the OS window of that event.
+/// @param retX Gets its horizontal position, in layout units.
+/// @param retY Gets its vertical position.
+/// @return false before the pointer moved over a window of the tool.
+bool ECSIInput_GetPointer(f32 *retX, f32 *retY);
+
 #pragma endregion Declarations

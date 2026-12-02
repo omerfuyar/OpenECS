@@ -51,6 +51,12 @@ void ECSIWindow_Focused(SDL_WindowID id);
 /// @param id SDL's id of the window; an unknown id chooses the main window.
 void ECSIWindow_SetEventWindow(SDL_WindowID id);
 
+/// @brief Turns a point of the event being handled into a point of its OS window, which becomes the event window: an SDL popup window's events are
+/// in the popup's positions, as a drag from a popup needs them in the window's (DESIGN 7.9).
+/// @param x The point's x, which it changes.
+/// @param y The point's y, which it changes.
+void ECSIWindow_EventToWindow(f32 *x, f32 *y);
+
 /// @brief Finds the popup under a point of the event window: the popup whose SDL popup window it is, or the newest popup drawn inside it that holds the
 /// point, other than a tooltip.
 /// @param x Horizontal position in layout units.
@@ -160,15 +166,40 @@ void ECSIWindow_ShowDataDrag(const char *type, f32 x, f32 y);
 /// @brief Keeps the preset's hint at its start, even when it does not fit, as a test needs; it does not slide from now on.
 void ECSIWindow_HoldHint(void);
 
-/// @brief Shows, changes or hides a menu: the panel menu at level 0, and its submenus at the next levels. The menus at deeper levels close. It is kept inside the OS window.
-/// @param level The menu's level, below 4.
-/// @param panel At level 0: the panel whose OS window shows the menu, for a menu that a function opens, or nullptr for the OS window of the event that opens it.
-/// @param anchor In layout units: the point the panel menu opens at, or the entry a submenu opens beside.
-/// @param lines Each entry's key text and label, one after the other; a nullptr key text makes the label a heading, with a line above it. They must stay valid while they are shown.
-/// @param count Number of entries; 0 hides the menu. The first entry is highlighted.
-void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const char *const *lines, usz count);
+/// @brief What a row of a menu is: an entry, a heading that names the entries below it, or a line between entries.
+typedef enum ECSIMenuRowKind
+{
+    ECSIMenuRowKind_Entry = 0,
+    ECSIMenuRowKind_Heading,
+    ECSIMenuRowKind_Line,
+} ECSIMenuRowKind;
 
-/// @brief Highlights an entry of a shown menu.
+/// @brief What a menu shows of an entry.
+typedef struct ECSIMenuRow
+{
+    const char *label;
+    const char *keys; // what an entry shows at its end: its keys, the mark of one that is on, or a submenu's arrow; nullptr for none
+    ECSIMenuRowKind kind;
+    bool disabled; // an entry shown dimmed, which is not highlighted
+} ECSIMenuRow;
+
+/// @brief Shows, changes or hides a menu: the first menu at level 0, and its submenus at the next levels. The menus at deeper levels close. It is kept
+/// inside the OS window, and a menu longer than the window is as tall as the window, and scrolls.
+/// @param level The menu's level, below 4.
+/// @param panel At level 0: the panel whose OS window shows the menu, for a menu that a function or a plugin opens, or nullptr for the OS window of the event that opens it.
+/// @param anchor In layout units: the point the first menu opens at, or the entry a submenu opens beside.
+/// @param rows What each entry shows. They must stay valid while they are shown.
+/// @param count Number of rows; 0 hides the menu. The first row is highlighted.
+void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const ECSIMenuRow *rows, usz count);
+
+/// @brief Scrolls a shown menu by rows, up for a negative count, as far as its rows go.
+void ECSIWindow_ScrollMenu(usz level, i32 rows);
+
+/// @brief Gives a shown panel of the OS window that shows the menus, which a tooltip of a menu's entry goes with.
+/// @return The panel, or nullptr.
+ECSPanel ECSIWindow_MenuPanel(void);
+
+/// @brief Highlights an entry of a shown menu, and scrolls it into view.
 void ECSIWindow_SelectMenuItem(usz level, usz index);
 
 /// @brief Gets the highlighted entry of a shown menu.
@@ -184,7 +215,7 @@ SDL_FRect ECSIWindow_MenuItemRect(usz level, usz index);
 /// @param retWindow Gets the number of that OS window, as ECSIWindow_Get counts them.
 void ECSIWindow_MenuRect(usz level, SDL_FRect *retRect, usz *retWindow);
 
-/// @brief Finds the menu entry at a point of the event window, in the deepest menu that holds it.
+/// @brief Finds the menu's row at a point of the event window, in the deepest menu that holds it; a row scrolled out of view is on none.
 /// @return true if there is an entry at the point.
 bool ECSIWindow_MenuItemAt(f32 x, f32 y, usz *retLevel, usz *retIndex);
 
@@ -249,10 +280,18 @@ bool ECSIWindow_TitleItemAt(f32 x, f32 y, ECSIDrawnTitleItem *retItem);
 /// @return true if a tooltip is due.
 bool ECSIWindow_GetDueTooltip(ECSIDrawnTitleItem *retItem);
 
-/// @brief Sets the text of the due tooltip, which shows below its part of the title bar. The texts are copied.
+/// @brief Shows the due tooltip below its part of the title bar, or hides it. The texts are copied.
 /// @param text What the part does, or nullptr for no tooltip.
 /// @param keys The keys that run it, or nullptr.
 void ECSIWindow_SetTooltip(const char *text, const char *keys);
+
+/// @brief Measures the tooltip of a text and keys, as ECSIWindow_DrawTooltip draws it.
+/// @param retWidth Gets its width, in layout units.
+/// @param retHeight Gets its height, in layout units.
+void ECSIWindow_MeasureTooltip(const char *text, const char *keys, f32 *retWidth, f32 *retHeight);
+
+/// @brief Draws a tooltip into a popup's pixels surface: the text, wrapped, and the keys dimmed below it, in the overlay's colour with a frame.
+void ECSIWindow_DrawTooltip(ECSSurface *surface, const char *text, const char *keys);
 
 /// @brief Draws a frame and gets the parts of an OS window's title bar, as it drew them, for tests.
 /// @param number The window's number, as ECSIWindow_Get counts them.
