@@ -600,7 +600,7 @@ After every operation:
 
 ### 6.5 Operations
 
-- Besides the operations in 6.5, there are cycling tabs, reopening the last closed panel, and moving a panel to another workspace or to a new one.
+- Besides dragging panels (6.7), maximizing and popping out (6.10), there are cycling tabs, reopening the last closed panel, and moving a panel to another workspace or to a new one.
 - `ecs.layout.reset` builds the layout again from the preset or session the tool started from, which is read again, a session with the keys of its preset's workspaces (13.5): it asks about unsaved work, closes every panel and opens the file's panels in every workspace.
 - The core remembers the last `ecs.reopenLimit` closed panels with their type and saved state. `ecs.layout.reopen` opens the last one again next to a panel that stayed in its group, wherever that panel is now, or else in the focused group, and shows its workspace.
 - `ecs.layout.moveToWorkspace1` to `ecs.layout.moveToWorkspace10` move the focused panel into that workspace's focused group; the current workspace stays shown.
@@ -616,7 +616,7 @@ After every operation:
 ### 6.6 Placement of new panels
 
 - The caller can name a group, a side of a panel (split), or a new OS window: `ECSLayout_Open(plugin, &panel, "text.editor", state, target, ECSZone_Right)`.
-- Without a target, a new panel joins the group of the most recently focused panel of its type, or else the focused group (6.6). It opens in the current workspace and gets the focus.
+- Without a target, a new panel joins the group of the most recently focused panel of its type, or else the focused group. It opens in the current workspace and gets the focus.
 
 ### 6.7 Drop zones
 
@@ -782,7 +782,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 
 ### 7.8 Binding keys
 
-- Keys are bound in keys tables (7.8). A field whose value is the name of a function binds a key combination to it, and `false` removes the key from the layers below. A field named `prefix` holds the keys after the core prefix (7.5). A field named after a panel type holds the keys that work while a panel of that type has focus, and a field named after a plugin the keys that work while a panel of any of the plugin's types has focus. A plugin's name has no dot and is never `prefix` (9.2), and a panel type's has one (9.9), so the field's name tells them apart.
+- Keys are bound in keys tables. A field whose value is the name of a function binds a key combination to it, and `false` removes the key from the layers below. A field named `prefix` holds the keys after the core prefix (7.5). A field named after a panel type holds the keys that work while a panel of that type has focus, and a field named after a plugin the keys that work while a panel of any of the plugin's types has focus. A plugin's name has no dot and is never `prefix` (9.2), and a panel type's has one (9.9), so the field's name tells them apart.
 
   ```lua
   keys = {
