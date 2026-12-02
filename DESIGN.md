@@ -1171,7 +1171,10 @@ Every call from the core into Lua is a protected call. A caught error becomes an
 | `ecs.service`                 | register and look up functions                   |
 | `ecs.setting`                 | declare, get, set, list and explain              |
 | `ecs.session`                 | saving, opening and listing sessions and presets |
-| `ecs.plugin`                  | information about plugins                        |
+| `ecs.plugin`                  | the plugin's own name, version and folder        |
+| `ecs.plugins`                 | list, enable, disable and reload plugins (9.10)  |
+| `ecs.profile`                 | where the time went (3.5)                        |
+| `ecs.app`                     | the Tools menu's entries (6.8), and quitting     |
 | `ecs.clipboard`, `ecs.dialog` | clipboard and dialogs                            |
 | `ecs.path`                    | full paths (16)                                  |
 | `ecs.log`                     | `debug`, `info`, `warn` and `error`              |
