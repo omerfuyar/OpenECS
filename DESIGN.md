@@ -685,7 +685,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 
 - OpenECS draws the OS windows' frames itself, so they look and work the same on every system and desktop: the setting `ecs.titleBar`, on by default, makes each OS window borderless, with a title bar `ecs.titleBarHeight` layout units tall above the layout.
 - The title bar shows, from the left: the tool's name; the title bar's menus, then the menu Tools; the tool's buttons; the preset's hint; and at the right, the workspaces' menu, when the tool has two or more workspaces, then the buttons minimize, maximize or restore, and close. Dragging the rest of it moves the window; the tool's name is a label, and drags it too.
-- The title bar's menus come from the core's setting `ecs.titleMenus`, a list of menus such as `{ label = "File", "ecs.session.open", "ecs.session.save" }`: a click on one opens its menu below it, and while it is open, pointing at another of them opens that one instead. The core's settings file gives File (opening and saving sessions, quit) and Window (reopen, maximize, pop out, lock, move to a new workspace, reset the layout). After them, the menu Tools holds the plugins' entries for the tool (6.8), when there are any.
+- The title bar's menus come from the core's setting `ecs.titleMenus`, a list of menus such as `{ label = "File", "ecs.app.quit" }`: a click on one opens its menu below it, and while it is open, pointing at another of them opens that one instead. The core's settings file gives File (quit) and Window (reopen, maximize, pop out, lock, move to a new workspace, reset the layout, and add the tool to the system's launcher or remove it, 13.9). After them, the menu Tools holds the plugins' entries for the tool (6.8), when there are any.
 - The tool's buttons come from the core's setting `ecs.titleButtons`, a list that is empty in the core's settings file, so a preset adds buttons without repeating the menus. A button runs a function, as a menu entry does.
 - A button with `side = "right"` shows at the right, before the workspaces' menu, in the list's order; the others follow the menus. A button with `look = "field"` looks like a text field: a box with the button's label dimmed at its start and the keys that run its function at its end, after the prefix or bound for the focused panel's type, as a search box shows them. A button is as wide as its label, and a field's keys, with padding; `width`, in layout units, makes it wider, as a search box is. Any number of buttons go at the right, as many as fit. It is still a button: a click runs its function, which opens what it needs, such as a popup with a real field below it (4.6). `{ "picker.find", label = "Find a colour", side = "right", look = "field", width = 200 }` is one.
 - `ECSPanel_FindTitleButton(panel, function, &x, &y, &width, &height)`, in Lua `panel:findTitleButton(function)`, gives the rectangle of the button that runs a function in the title bar of the panel's OS window, in the panel's surface pixels, as a popup's anchor takes it; false, or nil in Lua, when the title bar does not show the button, so the function opens its popup somewhere else, such as at the panel's top.
@@ -765,8 +765,8 @@ On release, the matching operation is called. In small panels, the edge bands sh
   | `ecs.panel.reloadPlugin`                                        | Reload the plugin of the focused panel's type (9.11)                                                     |
   | `ecs.layout.reset`                                              | Build every workspace again from the preset or the session (6.5)                                         |
   | `ecs.app.quit`                                                  | Quit, after asking about unsaved work (6.11)                                                             |
-  | `ecs.session.save`                                              | Save the session to a file, which a save dialog asks for (13.4)                                          |
-  | `ecs.session.open`                                              | Open a session, which an open dialog asks for (13.5)                                                     |
+  | `ecs.app.addToLauncher`                                         | Add the tool to the system's launcher, as `--install` does (13.9)                                        |
+  | `ecs.app.removeFromLauncher`                                    | Remove the tool from the system's launcher, as `--uninstall` does (13.9)                                 |
   | `ecs.workspace.switch1` to `ecs.workspace.switch10`             | Switch to workspace 1 to 10                                                                              |
   | `ecs.layout.moveToWorkspace1` to `ecs.layout.moveToWorkspace10` | Move the focused panel to workspace 1 to 10                                                              |
   | `ecs.layout.moveToNewWorkspace`                                 | Move the focused panel to a new workspace (6.5)                                                          |
@@ -819,7 +819,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 - A function bound by name takes no arguments, or one argument: the focused panel. Its signature is `void()` or `void(handle<ecs.panel>)`.
 - The core registers its own bindable actions as functions under `ecs`, for example `ecs.layout.focusLeft` and `ecs.layout.maximize`. So keys tables name them like any plugin function.
 - Each of them is also a function of the `ecs` module with the same name, such as `ecs.layout.maximize()`. A key calls it with no arguments, which is the user's action: it acts on the focused panel, and locks stop it (6.4).
-- Three names are functions of the `ecs` module that take an argument: `ecs.layout.close(panel)`, `ecs.session.save(path)` and `ecs.session.open(path)`. A key runs the user's action of the same name: it closes the focused panel, unless it is locked, or asks for the file with a dialog.
+- One name is a function of the `ecs` module that takes an argument: `ecs.layout.close(panel)`. A key runs the user's action of the same name: it closes the focused panel, unless it is locked.
 - C runs them by name with `ECSService_GetFunction`.
 
 ### 7.9 Drag and drop of data
@@ -1186,7 +1186,7 @@ Every call from the core into Lua is a protected call. A caught error becomes an
 | `ecs.profile`                 | where the time went (3.5)                        |
 | `ecs.app`                     | the Tools menu's entries (6.8), and quitting     |
 | `ecs.clipboard`, `ecs.dialog` | clipboard and dialogs                            |
-| `ecs.path`                    | full paths (16)                                  |
+| `ecs.path`                    | full paths and the tool's data folder (16)       |
 | `ecs.log`                     | `debug`, `info`, `warn` and `error`              |
 | `ecs.fail`, `ecs.check`       | a service's failure and a check of misuse (10.8) |
 
@@ -1234,23 +1234,26 @@ Settings come in four layers, each above the ones before it: the defaults of the
 ### 12.2 Interface
 
 - `get(name)`, `set(name, value)` (writes the user's settings file), `list()` (every declared setting) and `explain(name)`: the setting's description with its default, the value in effect, the layer it came from (`default`, `theme`, `preset`, `user` or `run`), and what each layer says. An explanation is the description that declared the setting plus where its value comes from, so `ecs.SettingExplanation` extends `ecs.SettingDesc` in `ecs.lua`. In C: `ECSSetting_Get`, `ECSSetting_Set`, `ECSSetting_List` and `ECSSetting_Explain`; lists and explanations are values.
-- `set` changes the tool's own part of the user's settings file if that part already has the setting; otherwise it changes the part for every tool. `set` with nil takes the setting out of both parts, so the value of the layers below the user's applies: the theme's, the preset's or the default. It rewrites the whole file (13.4), so comments in it are not kept. Without a configuration folder, as in a test, the change lasts until the program exits. So it does when the file is there but cannot be read: the file is reported and never written over, so the user corrects it and loses nothing.
+- `set` changes the user's settings file of the tool if it already has the setting; otherwise it changes the file for every tool. `set` with nil takes the setting out of both files, so the value of the layers below the user's applies: the theme's, the preset's or the default. It rewrites the whole file (13.4), so comments in it are not kept, and makes the tool's folder if it is not there. An explanation's `file` is the file that gives the value, the tool's when it has the setting. Without a folder for OpenECS, as in a test, the change lasts until the program exits. So it does when the file is there but cannot be read: the file is reported and never written over, so the user corrects it and loses nothing.
 - `setForRun(name, value)`, in C `ECSSetting_SetForRun`, sets a setting in the run's layer, above the user's, which no file keeps: a plugin shows a state with it, such as an editor that tints `ecs.colorFrame` while a game plays, and the user's own value comes back when it sets nil, or when the program exits. An explanation names its layer `run`.
 - The settings window uses `list`, `explain` and `set` (12.5).
 
 ### 12.3 User files
 
-The user's settings file is `settings.lua` in the configuration folder (16). The part for one tool is keyed by the tool's app id and wins over the general part of the same file. A field whose name has a dot is a setting.
+The user's settings are in two files of the same format (16): `settings.lua` in OpenECS's folder, for every tool, and `settings.lua` in the tool's folder, for the tool, which wins over the first. A field whose name has a dot is a setting.
 
 ```lua
--- ~/.config/OpenECS/settings.lua
+-- ~/.local/share/OpenECS/settings.lua: for every tool
 return {
   ["ecs.focus"] = "hover",
   keys = { ["Ctrl+Alt+T"] = "terminal.open", prefix = { Q = false } }, -- keys for every tool (7.8)
   plugins = { "my-scripts" },                                         -- extra plugins for every tool
-  tools = {
-    ["org.example.Paint"] = { ["canvas.grid"] = false, keys = { ["canvas.view"] = { G = "canvas.grid" } } },
-  },
+}
+
+-- ~/.local/share/OpenECS/tools/org.example.Paint/settings.lua: for the tool Paint
+return {
+  ["canvas.grid"] = false,
+  keys = { ["canvas.view"] = { G = "canvas.grid" } },
 }
 ```
 
@@ -1380,12 +1383,14 @@ The core converts only layout data.
 - A session names its preset in `preset`: by the name the preset was found by, so it is found again when OpenECS moves, or by its absolute path. A session that does not know its preset keeps the `preset` it was read with, or has none.
 - `pluginsDir` is written as an absolute path, resolved from the preset's folder and the current folder, so a session opened from another folder, such as the launcher's, finds the preset's plugins.
 - A file is written to a temporary file, then renamed over the old one, so it is never left half-written.
-- `ECSSession_Save(path)`, and in Lua `ecs.session.save(path)`, write the session to a file at any time. Keys run `ecs.session.save`, which asks for the file with a save dialog that starts in the folder of saved sessions (16) and suggests a file named after the preset. A chosen name without `.lua` gets it.
+- A tool keeps one session, its last, in its folder (16). OpenECS has no folder of saved sessions, and no keys or dialogs that save or open one: a tool that wants named layouts makes them itself, such as with an entry of its title bar's menus.
+- `ECSSession_Save(path)`, and in Lua `ecs.session.save(path)`, write the session to a file at any time. A tool that keeps a session for each of its documents, such as a project, writes it there, and opens it with `ECSSession_Open`.
 - The core's setting `ecs.keepSession`, off by default, keeps the tool's session between runs: quitting saves it as the tool's last session, and the next start of the same tool opens it instead of the preset, with the preset's menus, keys and settings as the preset gives them then (13.5). The core reads the setting before it chooses what to open, and again when the tool quits. A last session that cannot be read, such as one of a newer format, is reported and renamed with `.unreadable` after its name, and the tool starts from its preset.
+- A session names the version of the tool that wrote it: the preset's `version`, which it keeps (13.5). When the tool's last session is of another version than its preset now, the tool asks once, with a message box before its window opens, whether to keep the user's settings of the tool, its `settings.lua` in its folder; the settings for every tool are kept either way. It starts its layout from its preset, so a new version never carries an old one's layout, or its problems, silently. The last session is set aside as `session-<version>.lua`, with the old version in its name, and the tool's settings that the user does not keep as `settings-<version>.lua`; the next quit writes a session of the new version, so the question comes once. A system that cannot show the message box keeps the settings. The mark is in the last session, so a tool without `ecs.keepSession` is not asked: it starts from its preset anyway.
 
 ### 13.5 Opening a session or a preset
 
-- `ECSSession_Open(path)`, and in Lua `ecs.session.open(path)`, open a session in place of the current one. They refuse a preset, which `ECSSession_OpenPreset` opens. Keys run `ecs.session.open`, which asks for the file with an open dialog that starts in the folder of saved sessions (16).
+- `ECSSession_Open(path)`, and in Lua `ecs.session.open(path)`, open a session in place of the current one. They refuse a preset, which `ECSSession_OpenPreset` opens.
 - `ECSSession_OpenPreset(nameOrPath)`, and in Lua `ecs.session.openPreset(nameOrPath)`, open a preset's tool in place of the current one. The name is looked up as `--preset` looks it up (13.6). The tool starts as at a start from the desktop: from its last session if `ecs.keepSession` is on and it has one (13.4).
 - A file without a list of workspaces is reported, and nothing changes.
 - A session that names its preset takes the preset's fields from the preset again, so a tool that changes its preset, such as its menus, shows the change in a kept session too. The session keeps what the user made: `workspaces`, with their panels, places, locks and the panels' saved state, `currentWorkspace`, `pluginState`, `enabled` and `disabled` (9.10). The preset gives every other field: its identity, `depends`, `pluginsDir`, `open`, `settings`, `keys` and `hint`. A workspace takes the `keys` of the preset's workspace of the same name; one that the preset does not have keeps its own. The user's own settings and keys stay above the preset's, in the user's settings file (12.3).
@@ -1413,22 +1418,20 @@ OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-t|--test FILE
 - Files are passed to the function that the preset or session names in `open`. Its signature is `void(string)`. It is called once for each file, in order, once the session is built (2.3). Without an `open` function, the files are reported and not opened.
 - A tool's `.desktop` file runs, for example, `OpenECS --preset paint %F` (13.9).
 
-### 13.7 Lists of presets and sessions
+### 13.7 The list of presets
 
 - `ECSSession_ListPresets(&list)`, and in Lua `ecs.session.listPresets()`, list the presets that `--preset` finds by name (13.6). A name in both folders is listed once, from the user's presets.
-- `ECSSession_ListSessions(&list)`, and in Lua `ecs.session.listSessions()`, list the `.lua` files in the folder of saved sessions (16).
-- Both lists are sorted by name. Each entry is a table:
+- The list is sorted by name. Each entry is a table:
 
-  | Field              | Holds                                                                                                  |
-  | ------------------ | ------------------------------------------------------------------------------------------------------ |
-  | `name`             | The file's name without `.lua`. For a preset, it is the name that `--preset` takes.                    |
-  | `path`             | The file's path.                                                                                       |
-  | `appID`, `appName` | The tool's identity (13.2).                                                                            |
-  | `lastUsed`         | Presets only: when the tool's last session was written, in seconds since 1970. Missing if it has none. |
-  | `saved`            | Sessions only: when the file was written, in seconds since 1970.                                       |
+  | Field              | Holds                                                                                   |
+  | ------------------ | --------------------------------------------------------------------------------------- |
+  | `name`             | The file's name without `.lua`, the name that `--preset` takes.                         |
+  | `path`             | The file's path.                                                                        |
+  | `appID`, `appName` | The tool's identity (13.2).                                                             |
+  | `lastUsed`         | When the tool's last session was written, in seconds since 1970. Missing if it has none. |
 
 - A file that cannot be read is reported and left out, and so is a preset with `listed = false`.
-- A test lists only the first-party presets, and the sessions in the folder that its `sessions` field names (17.5).
+- A test lists the first-party presets and those of the folder that its `presets` field names (17.5). Its tools have no folders, so no entry has `lastUsed`.
 
 ### 13.8 The launcher
 
@@ -1437,6 +1440,8 @@ When the command line names no preset and no session, OpenECS starts with the fi
 ### 13.9 Desktop entries
 
 - `OpenECS --preset paint --install` writes the tool's desktop entry, so the system's launcher lists the tool, and offers it in "Open with" for the file types its `open` function takes. Without `--preset`, it installs the launcher (13.8). `--uninstall` removes the entry.
+- A running tool does the same with the core's functions `ecs.app.addToLauncher` and `ecs.app.removeFromLauncher`, the last entries of the title bar's menu Window (6.11). They add the preset the tool started from, or the preset its session names; a session that names none has nothing to add. A test changes no launcher.
+- An installed tool writes its entry again each time it starts, silently, with the program that runs now. So a tool whose program moved, or was unpacked anew, such as a new release, fixes its entry by starting once.
 - The entry is `$XDG_DATA_HOME/applications/<app id>.desktop` (default `~/.local/share`), as the Desktop Entry specification says. It holds:
 
   | Key              | From the preset                                                                                                |
@@ -1449,7 +1454,7 @@ When the command line names no preset and no session, OpenECS starts with the fi
   | `Categories`     | `app.categories`, such as `{ "Graphics" }`                                                                     |
   | `MimeType`       | `app.mimeTypes`, such as `{ "image/png" }`                                                                     |
 
-- A preset named by its name stays found when the program moves; the entry names the program by its full path, so moving the program needs `--install` again.
+- A preset named by its name stays found when the program moves; the entry names the program by its full path, which the next start writes again.
 - On Windows, `--install` writes a shortcut in the Start menu's programs, `<app name>.lnk`, without the characters a file name cannot hold. It runs the program with `--preset` as `Exec` does, starts in the program's folder, and has the hint as its description and `app.id` as its AppUserModelID. The program gives itself the same id when it starts, so the taskbar groups the tool's windows under the shortcut, as SDL's notifications use that id too.
 - A PNG `app.icon` becomes the icon file `%LOCALAPPDATA%\OpenECS\icons\<app id>.ico`, which holds the PNG as it is, as shortcuts take no PNG; another kind of image leaves the tool without an icon.
 - For "Open with", it registers the class `OpenECS.<app id>` in the user's classes in the registry, whose command opens a file with the tool, and adds the class to the `OpenWithProgids` of each file extension whose content type in the registry is one of `app.mimeTypes`, such as `.jpg` and `.jpeg` for `image/jpeg`.
@@ -1508,22 +1513,25 @@ When the command line names no preset and no session, OpenECS starts with the fi
 
 ## 16. Files and directories
 
-OpenECS follows the XDG Base Directory specification:
+Everything of the user's is in one folder, OpenECS's, the same tree on every system: `$XDG_DATA_HOME/OpenECS/` on Linux (default `~/.local/share/OpenECS/`), and SDL's pref path, `%APPDATA%\OpenECS\`, on Windows. So nothing of a tool is spread over the system's folders.
 
-| What                            | Where                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------- |
-| The user's settings             | `$XDG_CONFIG_HOME/OpenECS/settings.lua` (default `~/.config`)             |
-| The user's presets              | `$XDG_CONFIG_HOME/OpenECS/presets/`                                       |
-| The user's plugins              | `$XDG_DATA_HOME/OpenECS/plugins/` (default `~/.local/share`)              |
-| Saved sessions (default folder) | `$XDG_DATA_HOME/OpenECS/sessions/`                                        |
-| A tool's last session           | `$XDG_STATE_HOME/OpenECS/<app id>/session.lua` (default `~/.local/state`) |
-| The log                         | `$XDG_STATE_HOME/OpenECS/OpenECS.log`                                     |
-| First-party plugins and presets | `plugins/` and `presets/` next to the executable                          |
-| Examples                        | `examples/` next to the executable                                        |
-| The core's settings             | `resources/settings.lua` next to the executable                           |
+| What                                    | Where                                                    |
+| --------------------------------------- | -------------------------------------------------------- |
+| The user's settings for every tool      | `settings.lua` in OpenECS's folder (12.3)                |
+| The user's presets                      | `presets/` in OpenECS's folder                           |
+| The user's plugins                      | `plugins/` in OpenECS's folder                           |
+| The log                                 | `OpenECS.log` in OpenECS's folder                        |
+| A tool's folder                         | `tools/<app id>/` in OpenECS's folder                    |
+| The user's settings for the tool        | `settings.lua` in the tool's folder (12.3)               |
+| The tool's last session                 | `session.lua` in the tool's folder (13.4)                |
+| What the tool's plugins keep            | `data/` in the tool's folder                             |
+| First-party plugins and presets         | `plugins/` and `presets/` next to the executable         |
+| Examples                                | `examples/` next to the executable                       |
+| The core's settings                     | `resources/settings.lua` next to the executable          |
 
-- On Linux, the core reads `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` itself, as SDL has no function for the configuration and state folders.
-- On Windows, every one of these folders is SDL's pref path, `%APPDATA%\OpenECS\`, as Windows has no XDG folders. What they hold has different names, so they share it.
+- A tool's folder is named by its app id, which no other tool has, so two tools of the same name never share one.
+- `ECSPath_GetData()`, in Lua `ecs.path.data()`, gives the tool's data folder, full and ending with `/`, which every plugin of the tool shares for what it makes or downloads, such as runtimes. It is made when it is first asked for, so a tool whose plugins keep nothing has none. Without a folder for OpenECS, as when neither `XDG_DATA_HOME` nor `HOME` is set, it gives nothing.
+- The core makes a folder when it first writes a file in it: OpenECS's folder at start, for the log; a tool's folder when its session or settings are written.
 - A relative path that the core or a plugin reads starts at the program's folder. `ECSPath_GetFull`, in Lua `ecs.path.full(path)`, gives a path's full form: absolute, with `/` between its folders on every system, without the `.` and `..` it passes through, and ending with `/` only when it ended with a separator. Two paths of one file have one full form, so a plugin compares them by it. Links are not followed.
 
 ## 17. Build and dependencies
@@ -1578,10 +1586,10 @@ OpenECS follows the XDG Base Directory specification:
 ### 17.5 Tests
 
 - The examples are the tests (17.6). A test is a Lua file of an example whose name starts with `test`. Every build runs it with `OpenECS --test FILE`: a Debug build checks memory with the sanitizers, and a Release build runs at the speed users get.
-- The file returns a table: `preset`, the preset to start from (a name, or a path relative to the test file; `launcher` if left out), `files`, paths relative to the test file that are opened as if the command line named them (13.6), `presets` and `sessions`, folders relative to the test file that stand for the user's presets and the saved sessions (16), `session`, a session relative to the test file that the test starts from in place of its preset, as `--session` does (13.6), and `run`, a function that gets the `test` table.
+- The file returns a table: `preset`, the preset to start from (a name, or a path relative to the test file; `launcher` if left out), `files`, paths relative to the test file that are opened as if the command line named them (13.6), `presets`, a folder relative to the test file that stands for the user's presets (16), `session`, a session relative to the test file that the test starts from in place of its preset, as `--session` does (13.6), and `run`, a function that gets the `test` table.
 - The examples teach plugin authors and check that the core and the standard plugins work, with one set of files. A feature of the core or of a standard plugin is checked by the test of the example that shows it.
 - Tests run from the build's copy of the examples, `bin/examples/`, so a test reads the build's copies of the plugin header, `ecs.lua` and the core's settings file.
-- A test starts from its preset, or its session, alone. It loads only the plugins its preset names, not those that the settings files name for every tool (12.3). It reads none of the user's settings, plugins or sessions, and writes no session and no log file. Its `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` are `data`, `config` and `state` in `test-home/` in the program's folder, so what a plugin under test writes there, such as what fs moves to the trash, stays out of the user's folders. Windows has no such folders, so there a test's trash is the user's Recycle Bin. SDL's offscreen video driver, software renderer and dummy audio driver are the defaults, so a test needs no display and makes no sound. It sees no real gamepad, only the virtual ones it plugs in; the variables `SDL_VIDEO_DRIVER`, `SDL_RENDER_DRIVER` and `SDL_AUDIO_DRIVER` choose others, for example to watch a test.
+- A test starts from its preset, or its session, alone. It loads only the plugins its preset names, not those that the settings files name for every tool (12.3). It reads none of the user's settings, plugins or sessions, and writes no session and no log file. Its `XDG_DATA_HOME` is `test-home/data/` in the program's folder, so what a plugin under test writes there, such as what fs moves to the trash, or what it keeps in the tool's data folder (16), stays out of the user's folders. Windows has no such folders, so there a test's trash is the user's Recycle Bin. SDL's offscreen video driver, software renderer and dummy audio driver are the defaults, so a test needs no display and makes no sound. It sees no real gamepad, only the virtual ones it plugs in; the variables `SDL_VIDEO_DRIVER`, `SDL_RENDER_DRIVER` and `SDL_AUDIO_DRIVER` choose others, for example to watch a test.
 - `run` is a coroutine in the main loop. A function that sends input or waits pauses it. Each input event gets its own pass of the loop, and `run` goes on when the last one is handled, its events are delivered and the window is drawn. While a test runs, frames are not paced (3.1).
 - The `test` table:
 
@@ -1841,7 +1849,7 @@ The standard plugins are in OpenECS-std (17.7). Their design is in [OpenECS-std 
 
 **Keybinding.** A link between a key combination and a function, written in a keys table (7.2).
 
-**Launcher.** The tool that OpenECS shows when it starts without a preset. It lists presets and saved sessions, and opens the one the user chooses.
+**Launcher.** The tool that OpenECS shows when it starts without a preset. It lists the presets, and opens the tool of the one the user chooses.
 
 **Layout tree.** The splits, groups and panels inside one OS window.
 
@@ -1989,6 +1997,6 @@ The standard plugins are in OpenECS-std (17.7). Their design is in [OpenECS-std 
 
 **X11.** The older display system used on Linux.
 
-**XDG Base Directory specification.** The freedesktop.org rules for where Linux programs keep configuration (`~/.config`), data (`~/.local/share`) and state (`~/.local/state`).
+**XDG Base Directory specification.** The freedesktop.org rules for where Linux programs keep configuration (`~/.config`), data (`~/.local/share`) and state (`~/.local/state`). OpenECS keeps everything of the user's in its data folder (16).
 
 **xdg-activation.** A Wayland protocol through which an application asks the compositor to focus one of its windows.

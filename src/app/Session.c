@@ -4,7 +4,6 @@
 #include "base/Lua.h"
 #include "base/Paths.h"
 #include "base/Values.h"
-#include "interface/Dialogs.h"
 #include "interface/Input.h"
 #include "interface/Keys.h"
 #include "interface/Layout.h"
@@ -26,7 +25,7 @@
 /// @brief Size of a pop-out window whose session gives none, in layout units.
 #define OPENECS_SESSION_POP_OUT_SIZE 400.0f
 
-/// @brief A tool's last session, in its folder in the state folder.
+/// @brief A tool's last session, in the tool's folder of OpenECS's folder (DESIGN 16).
 #define OPENECS_LAST_SESSION_FILE "session.lua"
 
 /// @brief What the fields of a preset or a session must be; a session is a preset that OpenECS wrote, with the state it was saved in.
@@ -95,8 +94,7 @@ static struct
 {
     const ECSIPresetInfo *info; // the preset or session in use, which saved sessions are written from
     char *presets;              // the user's presets, or nullptr
-    char *sessions;             // the saved sessions, where the dialogs that ask for session files start, or nullptr
-    char *state;                // the state folder, or nullptr
+    char *tools;                // the folder of the tools' folders, which hold their last sessions, or nullptr
     char *origin;               // the preset, or the session the command line named, that ecs.layout.reset builds the layout from
     char *preset;               // how a saved session names its preset, or nullptr when the session does not know it
     bool canOpen;               // false during a test
@@ -104,7 +102,7 @@ static struct
     bool nextIsPreset;          // true when next is a preset
 } SESSION = {0};
 
-/// @brief A file of a list of presets or sessions, before it is read.
+/// @brief A file of the list of presets, before it is read.
 typedef struct ECSISessionFile
 {
     char *name; // without .lua
@@ -583,41 +581,6 @@ static void ECSISession_ResetBound(void)
     SDL_Log("The layout is built again from '%s'.", SESSION.origin);
 }
 
-/// @brief Saves the session to the file the user chose, adding ".lua" if the name has no such ending; a cancelled dialog gives no file.
-static void ECSISession_SaveChosen(void *data, const char *const *files, usz count)
-{
-    (void)data;
-    usz length = count > 0 ? SDL_strlen(files[0]) : 0;
-    char *path = nullptr;
-
-    if (count == 0 || SDL_asprintf(&path, "%s%s", files[0], length >= 4 && SDL_strcmp(files[0] + length - 4, ".lua") == 0 ? "" : ".lua") < 0)
-    {
-        return;
-    }
-
-    if (ECSSession_Save(path) == SHUResult_Ok)
-    {
-        SDL_Log("Session saved to '%s'.", path);
-    }
-    else
-    {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot save the session to '%s'.", path);
-    }
-
-    SDL_free(path);
-}
-
-/// @brief Opens the session the user chose; a cancelled dialog gives no file. ECSSession_Open reports the other reasons a file is not opened.
-static void ECSISession_OpenChosen(void *data, const char *const *files, usz count)
-{
-    (void)data;
-
-    if (count > 0 && ECSSession_Open(files[0]) == SHUResult_ErrAllocation)
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot open the session '%s': out of memory.", files[0]);
-    }
-}
-
 /// @brief Refuses to open a session or a preset during a test, which cannot restart.
 static bool ECSISession_CanOpen(void)
 {
@@ -627,46 +590,6 @@ static bool ECSISession_CanOpen(void)
     }
 
     return SESSION.canOpen;
-}
-
-/// @brief Shows a dialog of saved sessions, which starts in the sessions folder. A save dialog suggests a file named after the preset, so a new file is made by pressing Save.
-static SHUResult ECSISession_ShowDialog(ECSDialogType type, ECSDialogDoneFunction Done)
-{
-    if (SESSION.sessions != nullptr && !SDL_CreateDirectory(SESSION.sessions))
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot make the sessions folder '%s': %s", SESSION.sessions, SDL_GetError());
-    }
-
-    char *location = nullptr;
-
-    if (type == ECSDialogType_SaveFile && SESSION.sessions != nullptr && SDL_asprintf(&location, "%s%s.lua", SESSION.sessions, SESSION.info->name != nullptr ? SESSION.info->name : "session") < 0)
-    {
-        location = nullptr;
-    }
-
-    ECSDialogFilter filter = {"OpenECS sessions", "lua"};
-    ECSDialogDesc desc = {.type = type, .filters = &filter, .filterCount = 1, .location = location != nullptr ? location : SESSION.sessions, .Done = Done};
-    SHUResult result = ECSIDialogs_Show(nullptr, &desc);
-    SDL_free(location);
-    return result;
-}
-
-/// @brief What keys and menus run as ecs.session.save: it asks for the file with a save dialog.
-static void ECSISession_SaveBound(void)
-{
-    if (ECSISession_ShowDialog(ECSDialogType_SaveFile, ECSISession_SaveChosen))
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot ask where to save the session.");
-    }
-}
-
-/// @brief What keys and menus run as ecs.session.open: it asks for the file with an open dialog. ECSSession_Open reports why it refuses the file.
-static void ECSISession_OpenBound(void)
-{
-    if (ECSISession_CanOpen() && ECSISession_ShowDialog(ECSDialogType_OpenFile, ECSISession_OpenChosen))
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot ask which session to open.");
-    }
 }
 
 /// @brief Adds the .lua files of a folder to a list, unless the list has a file of the same name. A folder that does not exist adds nothing.
@@ -738,22 +661,7 @@ static SHUResult ECSISession_SetFileTimeField(ECSValue *entry, const char *name,
     return SHUResult_Ok;
 }
 
-/// @brief Adds a file's entry to a list of presets or sessions, which says when it was last used or saved.
-typedef SHUResult (*ECSISessionAddEntryFunction)(ECSValue *list, const ECSISessionFile *file, const ECSIPresetInfo *info);
-
-/// @brief Adds the entry of a file to a list: its name, path, appID and appName.
-/// @param retEntry The new entry, for the fields that follow.
-static SHUResult ECSISession_AddEntry(ECSValue *list, const ECSISessionFile *file, const ECSIPresetInfo *info, ECSValue **retEntry)
-{
-    SHU_ReturnResult(ECSValue_AddListItem(list, retEntry));
-    ECSValue_SetTable(*retEntry);
-    SHU_ReturnResult(ECSISession_SetStringField(*retEntry, "name", file->name));
-    SHU_ReturnResult(ECSISession_SetStringField(*retEntry, "path", file->path));
-    SHU_ReturnResult(ECSISession_SetStringField(*retEntry, "appID", info->appID));
-    return ECSISession_SetStringField(*retEntry, "appName", info->appName);
-}
-
-/// @brief Adds a preset to the list of presets, with when its tool's last session was written, unless it says listed = false.
+/// @brief Adds a preset to the list of presets: its name, path, appID and appName, and when its tool's last session was written; unless it says listed = false.
 static SHUResult ECSISession_AddPresetEntry(ECSValue *list, const ECSISessionFile *file, const ECSIPresetInfo *info)
 {
     if (!ECSValue_GetBool(ECSValue_GetTableField(info->file, "listed"), true))
@@ -762,24 +670,20 @@ static SHUResult ECSISession_AddPresetEntry(ECSValue *list, const ECSISessionFil
     }
 
     ECSValue *entry = nullptr;
-    SHU_ReturnResult(ECSISession_AddEntry(list, file, info, &entry));
-    char *lastSession = ECSISession_GetLastPath(SESSION.state, info->appID);
+    SHU_ReturnResult(ECSValue_AddListItem(list, &entry));
+    ECSValue_SetTable(entry);
+    SHU_ReturnResult(ECSISession_SetStringField(entry, "name", file->name));
+    SHU_ReturnResult(ECSISession_SetStringField(entry, "path", file->path));
+    SHU_ReturnResult(ECSISession_SetStringField(entry, "appID", info->appID));
+    SHU_ReturnResult(ECSISession_SetStringField(entry, "appName", info->appName));
+    char *lastSession = ECSISession_GetLastPath(SESSION.tools, info->appID);
     SHUResult result = ECSISession_SetFileTimeField(entry, "lastUsed", lastSession);
     SDL_free(lastSession);
     return result;
 }
 
-/// @brief Adds a session to the list of sessions, with when it was saved.
-static SHUResult ECSISession_AddSessionEntry(ECSValue *list, const ECSISessionFile *file, const ECSIPresetInfo *info)
-{
-    ECSValue *entry = nullptr;
-    SHU_ReturnResult(ECSISession_AddEntry(list, file, info, &entry));
-    return ECSISession_SetFileTimeField(entry, "saved", file->path);
-}
-
-/// @brief Reads a list's files, sorted by name, and adds an entry for each to the list. A file that cannot be read is reported and left out.
-/// @param what "presets" or "sessions", for reports.
-static SHUResult ECSISession_FillList(ECSValue *retList, ECSISessionFile *files, const char *what, ECSISessionAddEntryFunction AddEntry)
+/// @brief Reads the presets' files, sorted by name, and adds an entry for each to the list. A file that cannot be read is reported and left out.
+static SHUResult ECSISession_FillList(ECSValue *retList, ECSISessionFile *files)
 {
     SDL_qsort(files, arrlenu(files), sizeof(*files), ECSISession_CompareFiles);
     ECSValue_SetTable(retList);
@@ -793,12 +697,12 @@ static SHUResult ECSISession_FillList(ECSValue *retList, ECSISessionFile *files,
         // the Lua module reported why the file cannot be read
         if (result && result != SHUResult_ErrAllocation)
         {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "'%s' is left out of the list of %s.", files[i].path, what);
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "'%s' is left out of the list of presets.", files[i].path);
             result = SHUResult_Ok;
         }
         else if (!result)
         {
-            result = AddEntry(retList, &files[i], &info);
+            result = ECSISession_AddPresetEntry(retList, &files[i], &info);
         }
 
         ECSISession_FreeInfo(&info);
@@ -1017,13 +921,13 @@ SHUResult ECSISession_FindPreset(char **retPath, const char *nameOrPath, const c
     return SDL_asprintf(retPath, "%spresets/%s.lua", SDL_GetBasePath(), nameOrPath) < 0 ? SHUResult_ErrAllocation : SHUResult_Ok;
 }
 
-char *ECSISession_GetLastPath(const char *stateFolder, const char *appID)
+char *ECSISession_GetLastPath(const char *toolsFolder, const char *appID)
 {
     SDL_assert(appID != nullptr);
 
     char *path = nullptr;
 
-    if (stateFolder != nullptr && SDL_asprintf(&path, "%s%s/%s", stateFolder, appID, OPENECS_LAST_SESSION_FILE) < 0)
+    if (toolsFolder != nullptr && SDL_asprintf(&path, "%s%s/%s", toolsFolder, appID, OPENECS_LAST_SESSION_FILE) < 0)
     {
         path = nullptr;
     }
@@ -1245,21 +1149,17 @@ SHUResult ECSISession_Initialize(const ECSISessionFolders *folders, bool canOpen
     SDL_assert(folders != nullptr);
 
     SESSION.presets = folders->presets == nullptr ? nullptr : SDL_strdup(folders->presets);
-    SESSION.sessions = folders->sessions == nullptr ? nullptr : SDL_strdup(folders->sessions);
-    SESSION.state = folders->state == nullptr ? nullptr : SDL_strdup(folders->state);
+    SESSION.tools = folders->tools == nullptr ? nullptr : SDL_strdup(folders->tools);
     SESSION.origin = SDL_strdup(folders->origin);
     SESSION.preset = folders->preset == nullptr ? nullptr : SDL_strdup(folders->preset);
     SESSION.canOpen = canOpen;
 
-    if ((folders->presets != nullptr && SESSION.presets == nullptr) || (folders->sessions != nullptr && SESSION.sessions == nullptr) || (folders->state != nullptr && SESSION.state == nullptr) ||
+    if ((folders->presets != nullptr && SESSION.presets == nullptr) || (folders->tools != nullptr && SESSION.tools == nullptr) ||
         SESSION.origin == nullptr || (folders->preset != nullptr && SESSION.preset == nullptr))
     {
         return SHUResult_ErrAllocation;
     }
 
-    // keys run the same names as the Lua functions, and ask for the file with a dialog
-    SHU_ReturnResult(ECSIServices_RegisterCore("ecs.session.save", (ECSFunction)ECSISession_SaveBound, "void()", "Save session"));
-    SHU_ReturnResult(ECSIServices_RegisterCore("ecs.session.open", (ECSFunction)ECSISession_OpenBound, "void()", "Open session"));
     return ECSIServices_RegisterCore("ecs.layout.reset", (ECSFunction)ECSISession_ResetBound, "void()", "Reset layout");
 }
 
@@ -1276,8 +1176,7 @@ const char *ECSISession_GetNextOption(void)
 void ECSISession_Terminate(void)
 {
     SDL_free(SESSION.presets);
-    SDL_free(SESSION.sessions);
-    SDL_free(SESSION.state);
+    SDL_free(SESSION.tools);
     SDL_free(SESSION.origin);
     SDL_free(SESSION.preset);
     SDL_free(SESSION.next);
@@ -1322,22 +1221,10 @@ SHUResult ECSSession_ListPresets(ECSValue *retList)
     SHUResult result = SDL_asprintf(&firstParty, "%spresets/", SDL_GetBasePath()) < 0 ? SHUResult_ErrAllocation : SHUResult_Ok;
     result = result ? result : ECSISession_FindFiles(&files, SESSION.presets);
     result = result ? result : ECSISession_FindFiles(&files, firstParty);
-    result = result ? result : ECSISession_FillList(retList, files, "presets", ECSISession_AddPresetEntry);
+    result = result ? result : ECSISession_FillList(retList, files);
 
     ECSISession_FreeFiles(&files);
     SDL_free(firstParty);
-    return result;
-}
-
-SHUResult ECSSession_ListSessions(ECSValue *retList)
-{
-    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
-
-    ECSISessionFile *files = nullptr;
-    SHUResult result = ECSISession_FindFiles(&files, SESSION.sessions);
-    result = result ? result : ECSISession_FillList(retList, files, "sessions", ECSISession_AddSessionEntry);
-
-    ECSISession_FreeFiles(&files);
     return result;
 }
 

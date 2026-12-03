@@ -520,6 +520,13 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPath_GetFull(char **retFullPath, const char *
 /// @lua none: Lua code gives paths to the functions that take them
 OPENECS_EXPORT void ECSPath_Free(char *path);
 
+/// @brief Gets the tool's data folder, where its plugins keep what they make or download for the tool, such as runtimes: data/ in the tool's
+/// folder of OpenECS's folder (DESIGN 16). Every plugin of the tool shares it; it is made when this is first called.
+/// @return The folder, full as ECSPath_GetFull makes it and ending with /, valid until the program exits; or nullptr if there is no folder for OpenECS,
+/// as when neither XDG_DATA_HOME nor HOME is set, or it cannot be made.
+/// @lua ecs.path.data
+OPENECS_EXPORT const char *ECSPath_GetData(void);
+
 /// @brief Registers a plugin's description: how it saves and restores its own state in sessions, and what it does before the program exits. Call it once, from ECSPlugin_Init. Main thread only.
 /// @param plugin The plugin.
 /// @param desc Description of the plugin. The core copies it.
@@ -996,21 +1003,20 @@ OPENECS_EXPORT void ECSWorkspace_Switch(usz number);
 /// @brief Writes the session to a file: the plugins' state, the workspaces and the panels with their saved state. Quitting still saves the tool's last session. Main thread only.
 /// @param path Path of the file. Missing folders are created.
 /// @return SHUResult_Ok, SHUResult_ErrFile if the file cannot be written, or SHUResult_ErrAllocation.
-/// @note Keys run ecs.session.save, which asks for the file with a save dialog that starts in the folder of saved sessions.
+/// @note A tool that keeps a session for each of its documents, such as a project, saves it there and opens it with ECSSession_Open; the tool's
+/// own last session is in its folder of OpenECS's folder (DESIGN 13.4).
 /// @lua ecs.session.save
 OPENECS_EXPORT SHUWUR SHUResult ECSSession_Save(const char *path);
 
 /// @brief Opens a session in place of the current one: it asks about unsaved work, and once the current pass of the main loop ends, OpenECS saves the tool's last session, stops and starts again from the session. Main thread only.
 /// @param path Path of the session file. A preset is refused; ECSSession_OpenPreset opens it.
 /// @return SHUResult_Ok if OpenECS restarts into the session, SHUResult_ErrFile or SHUResult_ErrBadData if the file is not a session, SHUResult_Err if the user keeps the unsaved work, SHUResult_ErrPrivileges during a test, which cannot restart, or SHUResult_ErrAllocation.
-/// @note Keys run ecs.session.open, which asks for the file with an open dialog that starts in the folder of saved sessions.
 /// @lua ecs.session.open
 OPENECS_EXPORT SHUWUR SHUResult ECSSession_Open(const char *path);
 
 /// @brief Opens a preset's tool in place of the current one, as ECSSession_Open opens a session. The tool starts from its last session if it has one. Main thread only.
 /// @param nameOrPath A preset's name, looked up in the user's presets, then in the first-party presets; or a path, which has a '/' or ends with .lua.
 /// @return SHUResult_Ok if OpenECS restarts into the tool, SHUResult_ErrFile or SHUResult_ErrBadData if the file is not a preset, SHUResult_Err if the user keeps the unsaved work, SHUResult_ErrPrivileges during a test, which cannot restart, or SHUResult_ErrAllocation.
-/// @note Keys run ecs.session.open, which asks for the file with an open dialog that starts in the folder of saved sessions.
 /// @lua ecs.session.openPreset
 OPENECS_EXPORT SHUWUR SHUResult ECSSession_OpenPreset(const char *nameOrPath);
 
@@ -1019,12 +1025,6 @@ OPENECS_EXPORT SHUWUR SHUResult ECSSession_OpenPreset(const char *nameOrPath);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.session.listPresets
 OPENECS_EXPORT SHUWUR SHUResult ECSSession_ListPresets(ECSValue *retList);
-
-/// @brief Lists the .lua files in the folder of saved sessions. A file that cannot be read is reported and left out. Main thread only.
-/// @param retList The value to set to a list sorted by name. Each entry is a table: name (the file's name without .lua), path, appID, appName, and saved, when the file was written, in seconds since 1970.
-/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
-/// @lua ecs.session.listSessions
-OPENECS_EXPORT SHUWUR SHUResult ECSSession_ListSessions(ECSValue *retList);
 
 /// @brief Adds one of the plugin's functions to the title bar's menu Tools (DESIGN 6.8). The entry shows the function's description and its keys after the prefix. Main thread only.
 /// @param plugin The plugin. It owns the function.
