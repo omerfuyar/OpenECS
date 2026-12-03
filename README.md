@@ -32,12 +32,12 @@ Download the archive for your system from [Releases](https://github.com/omerfuya
 ``` text
 Usage: OpenECS [OPTION...] [FILE...]
 
-Starts the launcher, which lists the presets of the presets folders and the saved sessions,
+Starts the launcher, which lists the presets of the presets folders,
 or the tool of a preset or a session. The preset's open function opens each FILE.
 
 Options:
   -p, --preset NAME|FILE  Start from a preset: a name from the presets folders, or a file
-  -s, --session FILE      Open a saved session
+  -s, --session FILE      Open a session that a tool saved
   -f, --fresh             Start from the preset, not from the tool's last session
   -t, --test FILE         Run a test
   -d, --definitions DIR   Write the plugin interface and every plugin's definitions into DIR, and exit

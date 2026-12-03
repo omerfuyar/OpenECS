@@ -702,14 +702,13 @@ function ecs.profile.get() end
 ecs.session = {}
 
 ---Writes the session to a file: the plugins' state, the workspaces and the panels with their saved state. Quitting still saves the tool's last session.
----Keys run ecs.session.save, which asks for the file with a save dialog.
+---A tool that keeps a session for each of its documents, such as a project, saves it there and opens it with ecs.session.open.
 ---@param path string The file. Missing folders are created.
 ---@return true|nil ok true if the session is written.
 ---@return string? message Why the session is not saved.
 function ecs.session.save(path) end
 
 ---Opens a session in place of the current one: it asks about unsaved work, and once the current pass of the main loop ends, OpenECS saves the tool's last session, stops and starts again from the session.
----Keys run ecs.session.open, which asks for the file with an open dialog.
 ---@param path string A session file. A preset is refused; ecs.session.openPreset opens it.
 ---@return true|nil ok true if the session will open once the current pass of the main loop ends.
 ---@return string? message Why the session is not opened: the file is not a session, the user keeps the unsaved work, or a test runs.
@@ -721,23 +720,18 @@ function ecs.session.open(path) end
 ---@return string? message Why the preset is not opened: the file is not a preset, the user keeps the unsaved work, or a test runs.
 function ecs.session.openPreset(nameOrPath) end
 
----A preset or a saved session in a list.
----@class ecs.SessionEntry
+---A preset in the list of presets.
+---@class ecs.PresetEntry
 ---@field name string The file's name without .lua. For a preset, the name that ecs.session.openPreset takes.
 ---@field path string The file's path.
 ---@field appID string The tool's app id.
 ---@field appName string The tool's name.
----@field lastUsed? integer Presets only: when the tool's last session was written, in seconds since 1970. Missing if it has none.
----@field saved? integer Sessions only: when the file was written, in seconds since 1970.
+---@field lastUsed? integer When the tool's last session was written, in seconds since 1970. Missing if it has none.
 
 ---Lists the presets that a name finds: the user's presets, then the first-party presets. A name in both is listed once, from the user's presets.
 ---A file that cannot be read is reported and left out, and so is a preset with listed = false.
----@return ecs.SessionEntry[] presets Sorted by name.
+---@return ecs.PresetEntry[] presets Sorted by name.
 function ecs.session.listPresets() end
-
----Lists the .lua files in the folder of saved sessions. A file that cannot be read is reported and left out.
----@return ecs.SessionEntry[] sessions Sorted by name.
-function ecs.session.listSessions() end
 
 -- Keys
 
@@ -950,6 +944,11 @@ ecs.path = {}
 ---@param path string Such as "art/../levels/one" or "C:\\Game\\art".
 ---@return string full Such as "/home/me/tool/levels/one" or "C:/Game/art".
 function ecs.path.full(path) end
+
+---Gets the tool's data folder, where its plugins keep what they make or download for the tool, such as runtimes: data/ in the tool's
+---folder of OpenECS's folder. Every plugin of the tool shares it; it is made when this is first called.
+---@return string? folder Such as "/home/me/.local/share/OpenECS/tools/org.example.Paint/data/", or nil if there is none.
+function ecs.path.data() end
 
 -- Dialogs
 

@@ -17,4 +17,12 @@ int ECSIPath_GetFolderLength(const char *file, const char *path);
 /// @return The absolute path, which the caller frees with SDL_free, or nullptr if there is no memory.
 char *ECSIPath_GetAbsolute(const char *path);
 
+/// @brief Keeps the tool's data folder, which ECSPath_GetData gives (DESIGN 16). Called once at start, before any plugin loads.
+/// @param folder The folder, ending with a separator, or nullptr if there is none. Paths copies it.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSIPath_SetData(const char *folder);
+
+/// @brief Frees what Paths keeps.
+void ECSIPath_Terminate(void);
+
 #pragma endregion Declarations

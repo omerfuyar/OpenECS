@@ -21,11 +21,11 @@
 #define OPENECS_USAGE(H, O, V, R)                                                                                                                        \
     H "Usage:" R " OpenECS [" O "OPTION" R "...] [" V "FILE" R "...]\n"                                                                                  \
       "\n"                                                                                                                                               \
-      "Starts the launcher, which lists the presets of the presets folders and the saved sessions,\n"                                                    \
+      "Starts the launcher, which lists the presets of the presets folders,\n"                                                                           \
       "or the tool of a preset or a session. The preset's open function opens each " V "FILE" R ".\n"                                                    \
       "\n" H "Options:\n" R                                                                                                                              \
       "  " O "-p" R ", " O "--preset" R " " V "NAME" R "|" V "FILE" R "  Start from a preset: a name from the presets folders, or a file\n"              \
-      "  " O "-s" R ", " O "--session" R " " V "FILE" R "      Open a saved session\n"                                                                   \
+      "  " O "-s" R ", " O "--session" R " " V "FILE" R "      Open a session that a tool saved\n"                                                       \
       "  " O "-f" R ", " O "--fresh" R "             Start from the preset, not from the tool's last session\n"                                          \
       "  " O "-t" R ", " O "--test" R " " V "FILE" R "         Run a test\n"                                                                             \
       "  " O "-d" R ", " O "--definitions" R " " V "DIR" R "   Write the plugin interface and every plugin's definitions into " V "DIR" R ", and exit\n" \

@@ -10,8 +10,14 @@
 /// @param info What ECSISession_ReadInfo read from the preset.
 /// @param presetPath The preset's file.
 /// @param presetName The name the command line gave the preset, or nullptr if it gave a path; the entry starts the tool by that name.
+/// @param quiet true when an installed tool writes its entry again as it starts (DESIGN 13.9): only a failure is logged.
 /// @return SHUResult_Ok, SHUResult_ErrNotFound if there is no folder for desktop entries, SHUResult_ErrAllocation, SHUResult_ErrFile.
-SHUWUR SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath, const char *presetName);
+SHUWUR SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath, const char *presetName, bool quiet);
+
+/// @brief Tells whether a preset's tool has an entry in the system's launcher: its desktop entry, or on Windows its shortcut in the Start menu.
+/// @param info What ECSISession_ReadInfo read from the preset.
+/// @return true if it has one.
+bool ECSIDesktop_IsInstalled(const ECSIPresetInfo *info);
 
 /// @brief Removes the desktop entry of a preset's tool.
 /// @param info What ECSISession_ReadInfo read from the preset.

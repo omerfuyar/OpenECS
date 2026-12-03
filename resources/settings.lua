@@ -33,8 +33,6 @@ return {
       ["Ctrl+R"] = "ecs.panel.reloadPlugin",
       ["Shift+R"] = "ecs.layout.reset",
       ["Q"] = "ecs.app.quit",
-      ["S"] = "ecs.session.save",
-      ["O"] = "ecs.session.open",
       ["1"] = "ecs.workspace.switch1",
       ["2"] = "ecs.workspace.switch2",
       ["3"] = "ecs.workspace.switch3",
@@ -70,8 +68,9 @@ return {
   -- or { "name", label = "Label", setting = "a bool setting" }, which shows the entry on while the setting is true;
   -- functions that no plugin of the tool registered are left out
   ["ecs.titleMenus"] = {
-    { label = "File", "ecs.session.open", "ecs.session.save", "ecs.app.quit" },
-    { label = "Window", "ecs.layout.reopen", "ecs.layout.maximize", "ecs.layout.popOut", "ecs.layout.lock", "ecs.layout.moveToNewWorkspace", "ecs.layout.reset" },
+    { label = "File", "ecs.app.quit" },
+    { label = "Window", "ecs.layout.reopen", "ecs.layout.maximize", "ecs.layout.popOut", "ecs.layout.lock", "ecs.layout.moveToNewWorkspace", "ecs.layout.reset",
+      "ecs.app.addToLauncher", "ecs.app.removeFromLauncher" },
   },
 
   -- the tool's own buttons, after the menus, in the same form; a preset gives them

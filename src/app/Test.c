@@ -57,7 +57,6 @@ static struct
     char **files;            // stb_ds array of the paths that the test's files field names
     char **keptTexts;        // stb_ds array of the files and texts the test drops or types, kept until it ends because their events point to them
     char *presets;           // the folder that the test's presets field names, ending with a separator, or nullptr
-    char *sessions;          // the folder that the test's sessions field names, ending with a separator, or nullptr
     char *session;           // the session that the test's session field names, which the test starts from in place of its preset, or nullptr
     char **misuses;          // stb_ds array of the misuses that test.misuses did not take; the test fails on them
     bool collecting;         // a test runs, so misuses are kept
@@ -1410,9 +1409,8 @@ SHUResult ECSITest_Load(const char *path, char **retPreset)
     // the loop leaves the first value that is not a file on the stack, above the table
     lua_pop(state, lua_istable(state, -2) ? 2 : 1);
 
-    // the folders that stand for the user's presets and the saved sessions, and the session to start from, are relative to the test file too
+    // the folder that stands for the user's presets, and the session to start from, are relative to the test file too
     ECSITest_ReadPath(state, "presets", path, "/", &TEST.presets);
-    ECSITest_ReadPath(state, "sessions", path, "/", &TEST.sessions);
     ECSITest_ReadPath(state, "session", path, "", &TEST.session);
 
     // the run function and the test table wait on the coroutine's stack until its first resume
@@ -1456,11 +1454,6 @@ const char *ECSITest_GetPresetsFolder(void)
     return TEST.presets;
 }
 
-const char *ECSITest_GetSessionsFolder(void)
-{
-    return TEST.sessions;
-}
-
 const char *ECSITest_GetSession(void)
 {
     return TEST.session;
@@ -1486,7 +1479,6 @@ void ECSITest_Terminate(void)
 
     arrfree(TEST.keptTexts);
     SDL_free(TEST.presets);
-    SDL_free(TEST.sessions);
     SDL_free(TEST.session);
     SDL_zero(TEST);
 }

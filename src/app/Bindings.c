@@ -976,11 +976,6 @@ static int ECSIBindings_SessionListPresets(lua_State *state)
     return ECSIBindings_PushFilled(state, ECSSession_ListPresets);
 }
 
-static int ECSIBindings_SessionListSessions(lua_State *state)
-{
-    return ECSIBindings_PushFilled(state, ECSSession_ListSessions);
-}
-
 #pragma region Plugins
 
 static int ECSIBindings_PluginsList(lua_State *state)
@@ -1057,7 +1052,6 @@ static const luaL_Reg OPENECS_BINDINGS_SESSION[] = {
     {"open", ECSIBindings_SessionOpen},
     {"openPreset", ECSIBindings_SessionOpenPreset},
     {"listPresets", ECSIBindings_SessionListPresets},
-    {"listSessions", ECSIBindings_SessionListSessions},
     {nullptr, nullptr},
 };
 
@@ -1126,8 +1120,25 @@ static int ECSIBindings_PathFull(lua_State *state)
     return 1;
 }
 
+static int ECSIBindings_PathData(lua_State *state)
+{
+    const char *folder = ECSPath_GetData();
+
+    if (folder == nullptr)
+    {
+        lua_pushnil(state);
+    }
+    else
+    {
+        lua_pushstring(state, folder);
+    }
+
+    return 1;
+}
+
 static const luaL_Reg OPENECS_BINDINGS_PATH[] = {
     {"full", ECSIBindings_PathFull},
+    {"data", ECSIBindings_PathData},
     {nullptr, nullptr},
 };
 

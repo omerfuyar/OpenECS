@@ -4,6 +4,13 @@
 
 #include "SDL3/SDL.h"
 
+/// @brief The tool's data folder, full and ending with /, or nullptr; made is true once it was made (DESIGN 16).
+static struct
+{
+    char *data;
+    bool made;
+} PATHS = {0};
+
 bool ECSPath_IsSeparator(char character)
 {
 #if defined(_WIN32)
@@ -177,4 +184,38 @@ char *ECSIPath_GetAbsolute(const char *path)
 
     SDL_free(folder);
     return full;
+}
+
+SHUResult ECSIPath_SetData(const char *folder)
+{
+    ECSIPath_Terminate();
+
+    if (folder == nullptr)
+    {
+        return SHUResult_Ok;
+    }
+
+    return ECSPath_GetFull(&PATHS.data, folder);
+}
+
+void ECSIPath_Terminate(void)
+{
+    ECSPath_Free(PATHS.data);
+    SDL_zero(PATHS);
+}
+
+const char *ECSPath_GetData(void)
+{
+    // the folder is made when it is first asked for, so a tool whose plugins keep nothing has none
+    if (PATHS.data != nullptr && !PATHS.made)
+    {
+        PATHS.made = SDL_CreateDirectory(PATHS.data);
+
+        if (!PATHS.made)
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot make the tool's data folder '%s': %s", PATHS.data, SDL_GetError());
+        }
+    }
+
+    return PATHS.made ? PATHS.data : nullptr;
 }

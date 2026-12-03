@@ -530,7 +530,22 @@ static bool ECSIDesktop_StartCom(void)
 
 #pragma endregion Source Only
 
-SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath, const char *presetName)
+bool ECSIDesktop_IsInstalled(const ECSIPresetInfo *info)
+{
+    SDL_assert(info != nullptr);
+
+#if defined(SDL_PLATFORM_WINDOWS)
+    char *path = ECSIDesktop_FindShortcut(info->appName);
+#else
+    char *path = ECSIDesktop_FindEntry(info->appID);
+#endif
+
+    bool installed = path != nullptr && SDL_GetPathInfo(path, nullptr);
+    SDL_free(path);
+    return installed;
+}
+
+SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath, const char *presetName, bool quiet)
 {
     SDL_assert(info != nullptr && presetPath != nullptr);
 
@@ -558,7 +573,7 @@ SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot add '%s' to \"Open with\" in the registry.", info->appName);
         result = SHUResult_ErrFile;
     }
-    else
+    else if (!quiet)
     {
         SDL_Log("Added '%s' to the Start menu: '%s'.", info->appName, path);
     }
@@ -614,7 +629,7 @@ SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath
         result = SHUResult_ErrFile;
     }
 
-    if (result == SHUResult_Ok)
+    if (result == SHUResult_Ok && !quiet)
     {
         SDL_Log("Added '%s' to the system's launcher: '%s'.", info->appName, path);
     }

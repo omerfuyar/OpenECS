@@ -20,9 +20,13 @@ A tool made with OpenECS, such as a paint program or a log viewer, is OpenECS wi
 
 - From the desktop's application menu, if the tool was added there (`OpenECS --preset PRESET --install`).
 - From a terminal: `OpenECS --preset PRESET`, with the name of a preset or the path of a preset file.
-- Started without a preset, OpenECS shows the **launcher**, which lists the presets and the saved sessions, and opens the one you choose.
+- Started without a preset, OpenECS shows the **launcher**, which lists the tools, the ones you used last first, and opens the one you choose.
 
-A tool starts as its preset arranges it. With the setting `ecs.keepSession` on, it saves its arrangement when you quit and comes back to it next time; `--fresh` starts from the preset all the same. Your arrangement keeps your workspaces, panels and what they hold; the menus, keys and settings come from the preset, so a new version of the tool shows its changes. A saved session does the same when you open it. See `OpenECS --help`.
+A tool starts as its preset arranges it. With the setting `ecs.keepSession` on, it saves its arrangement, its **session**, when you quit and comes back to it next time; `--fresh` starts from the preset all the same. Your arrangement keeps your workspaces, panels and what they hold; the menus, keys and settings come from the preset, so a new version of the tool shows its changes. A tool keeps one session; a tool that keeps one for each of its documents, such as a project, opens it with the document. See `OpenECS --help`.
+
+When a new version of a tool starts for the first time, it starts with its preset's arrangement, and asks once whether to keep your settings of the tool. Set aside, they stay in the tool's folder as `settings-<old version>.lua`, and your settings for every tool are kept either way.
+
+To add a tool to your system's application menu, or to take it out, choose **Add to launcher** or **Remove from launcher** in the title bar's menu Window. A tool in the menu writes its entry again each time it starts, so a tool you moved or unpacked anew fixes its entry by starting once.
 
 ## 3. Panels and workspaces
 
@@ -69,55 +73,50 @@ OpenECS's own keys come after one key combination, the **prefix**: Alt+W unless 
 | /                | The launcher                                  |
 | F                | The profiler                                  |
 | H                | The history of changes, to undo and redo them |
-| S, O             | Save the session, open one                    |
 | Q                | Quit                                          |
 
 Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes the last change of the focused panel, in every tool. Other keys belong to the panels: each panel's keys work while it has the focus. Click a panel to focus it, or set `ecs.focus` to `"hover"` so the panel under the pointer has it. The key list (the prefix, then K) shows every key by where it works, and changes, removes or adds one.
 
 ## 5. Settings
 
-The settings window (the prefix, then ,) shows every setting with its value and what it does, and changes it. Its changes go to your settings file, which you can also edit by hand; it is a Lua file:
+The settings window (the prefix, then ,) shows every setting with its value and what it does, and changes it. Its changes go to your settings files, which you can also edit by hand. They are Lua files: `settings.lua` in OpenECS's folder for every tool, and `settings.lua` in a tool's folder for that tool alone (6).
 
 ```lua
+-- settings.lua in OpenECS's folder: for every tool
 return {
   ["ecs.focus"] = "hover",        -- the panel under the pointer has the focus
   keys = { prefix = { Q = false } }, -- no quit key after the prefix
-  tools = {
-    ["org.example.Paint"] = { ["ecs.keepSession"] = true }, -- for one tool only
-  },
+}
+
+-- tools/org.example.Paint/settings.lua in OpenECS's folder: for Paint alone
+return {
+  ["ecs.keepSession"] = true,
 }
 ```
 
-What you set wins over the tool's preset and over the defaults. A setting for one tool goes under `tools`, by the tool's id. DESIGN.md, section 12, explains the file.
+What you set wins over the tool's preset and over the defaults, and a tool's file wins over the file for every tool. The settings window changes a setting in the tool's file if it is there, else in the file for every tool. DESIGN.md, section 12, explains the files.
 
 ## 6. Where the files are
 
-On Linux:
+Everything of yours is in one folder, **OpenECS's folder**: `~/.local/share/OpenECS/` on Linux, which `XDG_DATA_HOME` moves as for other Linux programs, and `%APPDATA%\OpenECS\` on Windows. In it:
 
-| What                       | Where                                           |
-| -------------------------- | ----------------------------------------------- |
-| Your settings              | `~/.config/OpenECS/settings.lua`                |
-| Your presets               | `~/.config/OpenECS/presets/`                    |
-| Your plugins               | `~/.local/share/OpenECS/plugins/`               |
-| Saved sessions             | `~/.local/share/OpenECS/sessions/`              |
-| A tool's last session      | `~/.local/state/OpenECS/<tool id>/session.lua`  |
-| The log                    | `~/.local/state/OpenECS/OpenECS.log`            |
-| A tool's application entry | `~/.local/share/applications/<tool id>.desktop` |
+| What                         | Where                            |
+| ---------------------------- | -------------------------------- |
+| Your settings for every tool | `settings.lua`                   |
+| Your presets                 | `presets/`                       |
+| Your plugins                 | `plugins/`                       |
+| The log                      | `OpenECS.log`                    |
+| A tool's folder              | `tools/<tool id>/`               |
+| Your settings for the tool   | `tools/<tool id>/settings.lua`   |
+| The tool's last session      | `tools/<tool id>/session.lua`    |
+| What the tool keeps          | `tools/<tool id>/data/`          |
 
-The `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` variables move them, as for other Linux programs.
+A tool's entry in the system's application menu is outside it, where the system looks:
 
-On Windows:
-
-| What                      | Where                                        |
-| ------------------------- | -------------------------------------------- |
-| Your settings             | `%APPDATA%\OpenECS\settings.lua`             |
-| Your presets              | `%APPDATA%\OpenECS\presets\`                 |
-| Your plugins              | `%APPDATA%\OpenECS\plugins\`                 |
-| Saved sessions            | `%APPDATA%\OpenECS\sessions\`                |
-| A tool's last session     | `%APPDATA%\OpenECS\<tool id>\session.lua`    |
-| The log                   | `%APPDATA%\OpenECS\OpenECS.log`              |
-| A tool's Start menu entry | the Start menu's programs, `<tool name>.lnk` |
-| A tool's icon             | `%LOCALAPPDATA%\OpenECS\icons\<tool id>.ico` |
+| System  | A tool's entry                                                                                     |
+| ------- | -------------------------------------------------------------------------------------------------- |
+| Linux   | `~/.local/share/applications/<tool id>.desktop`                                                    |
+| Windows | the Start menu's programs, `<tool name>.lnk`, and its icon `%LOCALAPPDATA%\OpenECS\icons\<tool id>.ico` |
 
 Next to the program, on every system:
 
@@ -128,7 +127,7 @@ Next to the program, on every system:
 | The examples                       | `examples/`              |
 | OpenECS's own settings and keys    | `resources/settings.lua` |
 
-A tool looks for a plugin in its preset's plugin folder first, if the preset names one, then in your plugins folder, then in `plugins/` next to the program. A plugin is a folder of the plugin's name, with its `manifest.lua` in it, so `my-scripts/manifest.lua` in your plugins folder is the plugin `my-scripts`. A preset in your presets folder is a tool that the launcher lists and `--preset` finds by name. The application entries are written by `--install` and removed by `--uninstall`.
+A tool looks for a plugin in its preset's plugin folder first, if the preset names one, then in your plugins folder, then in `plugins/` next to the program. A plugin is a folder of the plugin's name, with its `manifest.lua` in it, so `my-scripts/manifest.lua` in your plugins folder is the plugin `my-scripts`. A preset in your presets folder is a tool that the launcher lists and `--preset` finds by name. The application entries are written by `--install` or Add to launcher, and removed by `--uninstall` or Remove from launcher.
 
 ## 7. Adding plugins
 
