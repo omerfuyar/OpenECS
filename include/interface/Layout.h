@@ -98,6 +98,15 @@ typedef struct ECSIDivider
     usz index; // position of the child before the divider
 } ECSIDivider;
 
+/// @brief What a dragged divider lines up with (6.3), so the window can mark it: another divider, a share of its split, or both where they meet.
+typedef struct ECSIDividerSnap
+{
+    bool snapped;        // it lines up with something
+    ECSIDivider divider; // the other divider it lines up with, or one whose split is nullptr
+    u32 numerator;       // the share of its split or of the two children beside it, such as 1 and 2 for a half; 0 for none
+    u32 denominator;
+} ECSIDividerSnap;
+
 /// @brief Function called for each visible group.
 
 typedef void (*ECSILayoutGroupFunction)(ECSINode *group, void *userData);
@@ -295,8 +304,9 @@ SDL_FRect ECSILayout_DividerRect(ECSIDivider divider);
 /// @param draggedCount How many there are.
 /// @param vertical The direction of the splits whose dividers it lines up with: true for dividers across a vertical split, at a height.
 /// @param position The position across those dividers, a height for a vertical split, in layout units.
+/// @param retSnap Gets what it lines up with, or nullptr.
 /// @return The middle it lines up with, or the position itself.
-f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz draggedCount, bool vertical, f32 position);
+f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz draggedCount, bool vertical, f32 position, ECSIDividerSnap *retSnap);
 
 /// @brief Moves a divider to a point. Fixed children keep fixed sizes; shared children turn their sizes into shares.
 /// @param split The split.

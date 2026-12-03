@@ -157,12 +157,6 @@ bool ECSIWindow_WheelTabs(f32 x, f32 y, f32 steps);
 /// @return true if a panel was being dragged.
 bool ECSIWindow_CancelDrag(void);
 
-/// @brief Shows or hides the marks of a data drag: every visible panel that accepts the data's type is marked, and the one under the pointer is filled.
-/// @param type The data's type, or nullptr to hide the marks. It must stay valid while it is shown.
-/// @param x Horizontal position of the pointer in the event window's layout units.
-/// @param y Vertical position of the pointer in layout units.
-void ECSIWindow_ShowDataDrag(const char *type, f32 x, f32 y);
-
 /// @brief Keeps the preset's hint at its start, even when it does not fit, as a test needs; it does not slide from now on.
 void ECSIWindow_HoldHint(void);
 

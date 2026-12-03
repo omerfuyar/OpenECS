@@ -409,12 +409,11 @@ static void ECSIInput_LeaveDragOver(void)
     INPUT.dragOverPanel = nullptr;
 }
 
-/// @brief Moves dragged data to a position of the event window: the core marks where it can land, the panel under the pointer gets the move unless it
-/// started the drag, and gets DragOver if it accepts the type, even if it started the drag; the panel the data left gets DragLeave. The focus stays.
+/// @brief Moves dragged data to a position of the event window: the panel under the pointer gets the move unless it started the drag, and gets
+/// DragOver if it accepts the type, even if it started the drag, so it marks where the data lands; the panel the data left gets DragLeave. The
+/// focus stays.
 static void ECSIInput_MoveDataDrag(f32 x, f32 y)
 {
-    ECSIWindow_ShowDataDrag(INPUT.dragType, x, y);
-
     ECSPanel over = ECSIWindow_PanelAt(x, y, &x, &y);
     ECSIPanels_SetPointer(over);
 
@@ -445,7 +444,6 @@ static void ECSIInput_EndDataDrag(void)
     SDL_free(INPUT.dragType);
     ECSValue_Destroy(&INPUT.dragValue);
     INPUT.dragType = nullptr;
-    ECSIWindow_ShowDataDrag(nullptr, 0.0f, 0.0f);
 }
 
 /// @brief Drops data on the panel at a position of the event window, or of another OS window under it, if the panel accepts its type.
@@ -758,7 +756,7 @@ static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
     }
 }
 
-/// @brief Handles a move of the pointer: it marks where dragged data can land, moves what the window drags, or goes to a panel.
+/// @brief Handles a move of the pointer: it moves dragged data, moves what the window drags, or goes to a panel.
 static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
 {
     INPUT.pointerX = motion->x;
@@ -1153,6 +1151,14 @@ bool ECSIInput_Handle(const SDL_Event *event)
     else if (menusTake && event->type == SDL_EVENT_KEY_UP)
     {
         INPUT.swallowText = false;
+    }
+
+    // the menus take a release, but the press it ends still ends, such as the press that opened them: the panel or popup that got it gets its
+    // release, so the next press goes where it is (7.2)
+    if (menusTake && event->type == SDL_EVENT_MOUSE_BUTTON_UP)
+    {
+        (void)ECSIInput_ReleasePopupPointer(&event->button);
+        ECSIInput_ReleasePointer(&event->button);
     }
 
     // a move that the menus or a popup take leaves the panels

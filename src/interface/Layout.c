@@ -17,8 +17,8 @@
 /// @brief How far beyond each side of a divider's gap a press still grabs it, in layout units, so a thin divider is easy to hit.
 #define OPENECS_DIVIDER_REACH 2.0f
 
-/// @brief How near a dragged divider comes to a divider of the same direction before it lines up with it, in layout units.
-#define OPENECS_DIVIDER_SNAP 6.0f
+/// @brief How near a dragged divider comes to a place it lines up with before it does (6.3), in layout units.
+#define OPENECS_DIVIDER_SNAP 12.0f
 
 /// @brief Smallest size of a new pop-out window, in layout units.
 #define OPENECS_MIN_POP_OUT_SIZE 200.0f
@@ -1769,28 +1769,58 @@ SDL_FRect ECSILayout_DividerRect(ECSIDivider divider)
 }
 
 /// @brief Finds the middle nearest to a position across the dividers of the given direction, among those a dragged divider lines up with.
-typedef struct ECSIDividerSnap
+typedef struct ECSIDividerSearch
 {
     const ECSIDivider *dragged;
     usz draggedCount;
-    bool vertical; // the direction of the splits whose dividers it lines up with
-    f32 position;  // the position across the dividers
-    f32 best;      // the nearest middle so far
-    f32 distance;  // how far it is; it lines up only within the snap distance
-} ECSIDividerSnap;
+    bool vertical;        // the direction of the splits whose dividers it lines up with
+    f32 position;         // the position across the dividers
+    f32 best;             // the nearest middle so far
+    f32 distance;         // how far it is; it lines up only within the snap distance
+    ECSIDividerSnap snap; // what is at the nearest middle
+} ECSIDividerSearch;
 
-/// @brief Takes a middle that a dragged divider can line up with, if it is the nearest so far.
-static void ECSILayout_OfferSnap(ECSIDividerSnap *snap, f32 middle)
+/// @brief Takes a middle that a dragged divider can line up with, if it is the nearest so far; at the same middle, it adds what is there, so a
+/// divider and a share that meet are both marked.
+/// @param divider The other divider at the middle, or one whose split is nullptr.
+/// @param numerator The share at the middle, or 0.
+static void ECSILayout_OfferSnap(ECSIDividerSearch *search, f32 middle, ECSIDivider divider, u32 numerator, u32 denominator)
 {
-    if (SDL_fabsf(middle - snap->position) < snap->distance)
+    f32 distance = SDL_fabsf(middle - search->position);
+
+    if (search->snap.snapped && SDL_fabsf(middle - search->best) < 0.5f)
     {
-        snap->best = middle;
-        snap->distance = SDL_fabsf(middle - snap->position);
+        search->snap.divider = search->snap.divider.split == nullptr ? divider : search->snap.divider;
+
+        if (search->snap.numerator == 0)
+        {
+            search->snap.numerator = numerator;
+            search->snap.denominator = denominator;
+        }
+    }
+    else if (distance < search->distance)
+    {
+        search->best = middle;
+        search->distance = distance;
+        search->snap = (ECSIDividerSnap){.snapped = true, .divider = divider, .numerator = numerator, .denominator = denominator};
     }
 }
 
+/// @brief Gives the greatest common divisor, so a share is named in its lowest terms, such as a half for two of four.
+static u32 ECSILayout_Divisor(u32 first, u32 second)
+{
+    while (second != 0)
+    {
+        u32 rest = first % second;
+        first = second;
+        second = rest;
+    }
+
+    return first;
+}
+
 /// @brief Offers the middles where a dragged divider's split has equal children, and where the two children beside it are equal.
-static void ECSILayout_OfferShares(ECSIDivider divider, ECSIDividerSnap *snap)
+static void ECSILayout_OfferShares(ECSIDivider divider, ECSIDividerSearch *search)
 {
     const ECSINode *split = divider.split;
     f32 size = ECSILayout_GetDividerSize();
@@ -1801,7 +1831,8 @@ static void ECSILayout_OfferShares(ECSIDivider divider, ECSIDividerSnap *snap)
     // the k-th divider of n equal children
     for (usz k = 1; k < count; k++)
     {
-        ECSILayout_OfferSnap(snap, start + (equal + size) * (f32)k - size / 2.0f);
+        u32 divisor = ECSILayout_Divisor((u32)k, (u32)count);
+        ECSILayout_OfferSnap(search, start + (equal + size) * (f32)k - size / 2.0f, (ECSIDivider){0}, (u32)k / divisor, (u32)count / divisor);
     }
 
     // the middle of the two children beside it
@@ -1809,23 +1840,23 @@ static void ECSILayout_OfferShares(ECSIDivider divider, ECSIDividerSnap *snap)
     const ECSINode *second = split->children[divider.index + 1];
     f32 low = split->vertical ? first->y : first->x;
     f32 high = split->vertical ? second->y + second->height : second->x + second->width;
-    ECSILayout_OfferSnap(snap, (low + high) / 2.0f);
+    ECSILayout_OfferSnap(search, (low + high) / 2.0f, (ECSIDivider){0}, 1, 2);
 }
 
-static void ECSILayout_FindSnap(const ECSINode *node, ECSIDividerSnap *snap)
+static void ECSILayout_FindSnap(ECSINode *node, ECSIDividerSearch *search)
 {
     if (node == nullptr || node->type == ECSINodeType_Group)
     {
         return;
     }
 
-    for (usz i = 0; node->vertical == snap->vertical && i + 1 < arrlenu(node->children); i++)
+    for (usz i = 0; node->vertical == search->vertical && i + 1 < arrlenu(node->children); i++)
     {
         bool dragged = false;
 
-        for (usz j = 0; j < snap->draggedCount; j++)
+        for (usz j = 0; j < search->draggedCount; j++)
         {
-            dragged = dragged || (snap->dragged[j].split == node && snap->dragged[j].index == i);
+            dragged = dragged || (search->dragged[j].split == node && search->dragged[j].index == i);
         }
 
         SDL_FRect gap = ECSILayout_GapOf(node, i);
@@ -1833,32 +1864,37 @@ static void ECSILayout_FindSnap(const ECSINode *node, ECSIDividerSnap *snap)
 
         if (!dragged)
         {
-            ECSILayout_OfferSnap(snap, middle);
+            ECSILayout_OfferSnap(search, middle, (ECSIDivider){node, i}, 0, 0);
         }
     }
 
     for (usz i = 0; i < arrlenu(node->children); i++)
     {
-        ECSILayout_FindSnap(node->children[i], snap);
+        ECSILayout_FindSnap(node->children[i], search);
     }
 }
 
-f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz draggedCount, bool vertical, f32 position)
+f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz draggedCount, bool vertical, f32 position, ECSIDividerSnap *retSnap)
 {
     SDL_assert(dragged != nullptr || draggedCount == 0);
 
-    ECSIDividerSnap snap = {dragged, draggedCount, vertical, position, position, OPENECS_DIVIDER_SNAP * ECSIPanels_GetScale()};
-    ECSILayout_FindSnap(root == nullptr || root->maximized != nullptr ? nullptr : root->tree, &snap);
+    ECSIDividerSearch search = {dragged, draggedCount, vertical, position, position, OPENECS_DIVIDER_SNAP * ECSIPanels_GetScale(), {0}};
+    ECSILayout_FindSnap(root == nullptr || root->maximized != nullptr ? nullptr : root->tree, &search);
 
     for (usz i = 0; root != nullptr && root->maximized == nullptr && i < draggedCount; i++)
     {
         if (dragged[i].split->vertical == vertical)
         {
-            ECSILayout_OfferShares(dragged[i], &snap);
+            ECSILayout_OfferShares(dragged[i], &search);
         }
     }
 
-    return snap.best;
+    if (retSnap != nullptr)
+    {
+        *retSnap = search.snap;
+    }
+
+    return search.best;
 }
 
 void ECSILayout_MoveDivider(ECSINode *split, usz divider, f32 x, f32 y)
