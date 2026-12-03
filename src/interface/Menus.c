@@ -22,6 +22,12 @@
 /// @brief What an entry that is on shows in place of its keys, such as the shown tab or the current workspace.
 #define OPENECS_SHOWN_MARK "\u2022"
 
+/// @brief What joins the labels of the submenus that an entry a search found is in.
+#define OPENECS_PLACE_JOIN " \u203A "
+
+/// @brief What a search that finds no entry shows below it, as a heading.
+static char OPENECS_NO_MATCH[] = "No entry matches";
+
 /// @brief How long the pointer rests on a menu's entry before its tooltip shows.
 #define OPENECS_MENU_TOOLTIP_DELAY SDL_MS_TO_NS(500)
 
@@ -60,6 +66,8 @@ typedef struct ECSIMenuEntry
     ECSPanel tab;                  // the panel whose tab it shows, or nullptr
     u32 tabID;                     // its id, as a new panel may get the address of one that closed while the menu is open
     struct ECSIMenuEntry *submenu; // stb_ds array of the entries of the submenu it opens, or nullptr
+    char *place;                   // an entry that a search found: the labels of the submenus it is in, which it owns, or nullptr
+    bool search;                   // the search line of a menu that a search filters, a heading that shows the search
 } ECSIMenuEntry;
 
 /// @brief An open menu: the first menu or a submenu. The window shows it and keeps its highlighted entry.
@@ -95,6 +103,12 @@ static struct
     ECSIMenuLevel *levels;      // stb_ds array of the open menus, the first menu first; while any is open, it gets the pointer and the keys
     ECSPanel panel;             // the panel a plugin's menu is for, which its entries run on, or nullptr for the core's own menus
     u32 panelID;
+    SDL_FRect anchor;   // the point the first menu opened at, where it shows again while a search filters it
+    bool workspaceMenu; // the first menu is the menu of workspaces, which shows the current one chosen
+
+    // the search typed into the menus (DESIGN 6.8): the first menu shows the entries of every level that match it, in one list
+    char *search;         // the text, or nullptr while none is typed
+    ECSIMenuEntry *found; // stb_ds array: the search line, then the entries found, which share the menu's texts and own only their places
 
     // the entry under the pointer, whose tooltip shows once the pointer rested on it
     usz tipLevel;
@@ -125,6 +139,17 @@ static void ECSIMenus_FreeEntries(ECSIMenuEntry **entries)
     }
 
     arrfree(*entries);
+}
+
+/// @brief Frees the list of entries that a search found, which shares their texts with the menu's entries.
+static void ECSIMenus_FreeFound(void)
+{
+    for (usz i = 0; i < arrlenu(MENUS.found); i++)
+    {
+        SDL_free(MENUS.found[i].place);
+    }
+
+    arrfree(MENUS.found);
 }
 
 /// @brief Forgets the entry whose tooltip waits or shows, and hides the tooltip.
@@ -162,6 +187,10 @@ static void ECSIMenus_CloseFrom(usz level)
     {
         arrfree(MENUS.levels);
         ECSIMenus_FreeEntries(&MENUS.entries);
+        ECSIMenus_FreeFound();
+        SDL_free(MENUS.search);
+        MENUS.search = nullptr;
+        MENUS.workspaceMenu = false;
         MENUS.titleMenu = -1;
         MENUS.panel = nullptr;
         MENUS.panelID = 0;
@@ -215,15 +244,16 @@ static void ECSIMenus_OpenLevel(ECSIMenuEntry *entries, ECSPanel panel, SDL_FRec
 {
     ECSIMenuLevel level = {.entries = entries};
 
-    // an entry that opens a submenu shows an arrow instead of keys, one that is on a mark, and a heading or a line none
+    // an entry that opens a submenu shows an arrow instead of keys, one that is on a mark, and a heading, a line or the search none
     for (usz i = 0; i < arrlenu(entries); i++)
     {
         const ECSIMenuEntry *entry = &entries[i];
         const char *keys = entry->submenu != nullptr ? OPENECS_SUBMENU_MARK : entry->checked ? OPENECS_SHOWN_MARK
                                                                                              : entry->keys;
-        ECSIMenuRowKind kind = entry->line ? ECSIMenuRowKind_Line : entry->heading ? ECSIMenuRowKind_Heading
-                                                                                   : ECSIMenuRowKind_Entry;
-        ECSIMenuRow row = {.label = entry->label != nullptr ? entry->label : "", .keys = kind == ECSIMenuRowKind_Entry ? keys : nullptr, .kind = kind, .disabled = entry->disabled};
+        ECSIMenuRowKind kind = entry->search ? ECSIMenuRowKind_Search : entry->line  ? ECSIMenuRowKind_Line
+                                                                    : entry->heading ? ECSIMenuRowKind_Heading
+                                                                                     : ECSIMenuRowKind_Entry;
+        ECSIMenuRow row = {.label = entry->label != nullptr ? entry->label : "", .place = entry->place, .keys = kind == ECSIMenuRowKind_Entry ? keys : nullptr, .kind = kind, .disabled = entry->disabled};
         arrput(level.rows, row);
     }
 
@@ -328,6 +358,7 @@ static void ECSIMenus_Select(usz level, usz index)
 static void ECSIMenus_SelectCurrentWorkspace(void)
 {
     usz current = ECSWorkspace_GetCurrent();
+    MENUS.workspaceMenu = true;
 
     if (current >= 1 && current <= arrlenu(MENUS.entries))
     {
@@ -437,7 +468,8 @@ static void ECSIMenus_Show(ECSIMenuEntry *entries, ECSPanel panel, f32 x, f32 y)
     ECSIMenus_CloseFrom(0);
     ECSITooltips_Hide();
     MENUS.entries = entries;
-    ECSIMenus_OpenLevel(entries, panel, (SDL_FRect){x, y, 0.0f, 0.0f});
+    MENUS.anchor = (SDL_FRect){x, y, 0.0f, 0.0f};
+    ECSIMenus_OpenLevel(entries, panel, MENUS.anchor);
 }
 
 /// @brief Reads an entry of ecs.titleMenus or ecs.titleButtons: a function's name, or a table with the function's name first, and its label and setting.
@@ -1290,10 +1322,173 @@ bool ECSIMenus_IsOpen(void)
     return arrlenu(MENUS.levels) > 0;
 }
 
+/// @brief Adds the entries of a menu and its submenus that match the search to the entries found, each with the submenus it is in. Headings, lines
+/// and the entries that open submenus are not found.
+/// @param place The labels of the submenus the menu is in, or nullptr for the first menu.
+/// @param starts true for the entries whose labels start with the search, false for those that hold it elsewhere.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+static SHUResult ECSIMenus_Find(const ECSIMenuEntry *entries, const char *place, bool starts)
+{
+    usz length = SDL_strlen(MENUS.search);
+
+    for (usz i = 0; i < arrlenu(entries); i++)
+    {
+        const ECSIMenuEntry *entry = &entries[i];
+
+        if (entry->line || entry->heading || entry->label == nullptr)
+        {
+            continue;
+        }
+
+        if (entry->submenu != nullptr)
+        {
+            char *inner = nullptr;
+
+            if ((place != nullptr ? SDL_asprintf(&inner, "%s" OPENECS_PLACE_JOIN "%s", place, entry->label) : SDL_asprintf(&inner, "%s", entry->label)) < 0)
+            {
+                return SHUResult_ErrAllocation;
+            }
+
+            SHUResult result = ECSIMenus_Find(entry->submenu, inner, starts);
+            SDL_free(inner);
+            SHU_ReturnResult(result);
+            continue;
+        }
+
+        // case does not matter, by SDL's folding of UTF-8
+        bool prefix = SDL_strncasecmp(entry->label, MENUS.search, length) == 0;
+
+        if (starts ? prefix : !prefix && SDL_strcasestr(entry->label, MENUS.search) != nullptr)
+        {
+            ECSIMenuEntry found = *entry;
+            found.place = place != nullptr ? SDL_strdup(place) : nullptr;
+
+            if (place != nullptr && found.place == nullptr)
+            {
+                return SHUResult_ErrAllocation;
+            }
+
+            arrput(MENUS.found, found);
+        }
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief Shows the first menu again, at the point it opened at, with its submenus closed: the entries that match the search in one list below
+/// it, or the menu's own entries when the search is empty.
+static void ECSIMenus_ShowSearch(void)
+{
+    ECSIMenus_CloseFrom(1);
+    ECSIMenus_ForgetTip();
+    arrfree(MENUS.levels[0].rows);
+    arrsetlen(MENUS.levels, 0);
+    ECSIMenus_FreeFound();
+    // the window that shows the menus keeps them, through one of its panels
+    ECSPanel panel = ECSIWindow_MenuPanel();
+
+    if (MENUS.search == nullptr)
+    {
+        bool workspaces = MENUS.workspaceMenu;
+        ECSIMenus_OpenLevel(MENUS.entries, panel, MENUS.anchor);
+
+        if (workspaces)
+        {
+            ECSIMenus_SelectCurrentWorkspace();
+        }
+
+        return;
+    }
+
+    // those whose labels start with the search come first, then those that hold it, each in the menu's order
+    ECSIMenuEntry line = {.label = MENUS.search, .heading = true, .search = true};
+    arrput(MENUS.found, line);
+
+    if (ECSIMenus_Find(MENUS.entries, nullptr, true) || ECSIMenus_Find(MENUS.entries, nullptr, false))
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The menu's search is not complete: out of memory.");
+    }
+
+    if (arrlenu(MENUS.found) == 1)
+    {
+        ECSIMenuEntry none = {.label = OPENECS_NO_MATCH, .heading = true};
+        arrput(MENUS.found, none);
+    }
+
+    ECSIMenus_OpenLevel(MENUS.found, panel, MENUS.anchor);
+}
+
+void ECSIMenus_Type(const char *text)
+{
+    SDL_assert(text != nullptr);
+
+    // a search starts with no space, so Space with nothing typed runs the chosen entry, and types nothing
+    while (MENUS.search == nullptr && text[0] == ' ')
+    {
+        text++;
+    }
+
+    if (arrlenu(MENUS.levels) == 0 || text[0] == '\0')
+    {
+        return;
+    }
+
+    char *search = nullptr;
+
+    if (SDL_asprintf(&search, "%s%s", MENUS.search != nullptr ? MENUS.search : "", text) < 0)
+    {
+        return;
+    }
+
+    SDL_free(MENUS.search);
+    MENUS.search = search;
+    ECSIMenus_ShowSearch();
+}
+
+/// @brief Takes the last character off the search, in UTF-8; the search goes when nothing is left.
+static void ECSIMenus_EraseSearch(void)
+{
+    usz length = SDL_strlen(MENUS.search);
+
+    // a character's other bytes are 10xxxxxx
+    while (length > 0 && ((u8)MENUS.search[length - 1] & 0xC0) == 0x80)
+    {
+        length--;
+    }
+
+    if (length <= 1)
+    {
+        SDL_free(MENUS.search);
+        MENUS.search = nullptr;
+    }
+    else
+    {
+        MENUS.search[length - 1] = '\0';
+    }
+
+    ECSIMenus_ShowSearch();
+}
+
 /// @brief Handles a key pressed while a menu is open: Up and Down choose, Right opens a submenu or the next title menu, Return runs, Left and
-/// Escape close.
+/// Escape close. While a search is typed, Backspace takes its last character, Escape clears it, and Space types, as text.
 static void ECSIMenus_PressKey(SDL_Keycode key, usz deepest, usz selected, usz count)
 {
+    if (MENUS.search != nullptr && (key == SDLK_BACKSPACE || key == SDLK_ESCAPE || key == SDLK_SPACE))
+    {
+        if (key == SDLK_ESCAPE)
+        {
+            SDL_free(MENUS.search);
+            MENUS.search = nullptr;
+            ECSIMenus_ShowSearch();
+        }
+        else if (key == SDLK_BACKSPACE)
+        {
+            ECSIMenus_EraseSearch();
+        }
+
+        return;
+    }
+
     switch (key)
     {
     case SDLK_UP:
@@ -1543,13 +1738,17 @@ SHUResult ECSPanel_OpenMenu(ECSPanel panel, const ECSMenuEntry *entries, usz cou
     return SHUResult_Ok;
 }
 
-bool ECSIMenus_GetItems(ECSPopupItem **retItems, SDL_FRect *retRect, usz *retWindow)
+bool ECSIMenus_GetItems(ECSPopupItem **retItems, const char ***retPlaces, const char **retSearch, SDL_FRect *retRect, usz *retWindow)
 {
     SDL_assert(retItems != nullptr);
+    SDL_assert(retPlaces != nullptr);
+    SDL_assert(retSearch != nullptr);
     SDL_assert(retRect != nullptr);
     SDL_assert(retWindow != nullptr);
 
     *retItems = nullptr;
+    *retPlaces = nullptr;
+    *retSearch = MENUS.search;
 
     if (arrlenu(MENUS.levels) == 0)
     {
@@ -1561,13 +1760,15 @@ bool ECSIMenus_GetItems(ECSPopupItem **retItems, SDL_FRect *retRect, usz *retWin
     usz selected = ECSIWindow_GetSelectedMenuItem(deepest);
     ECSIWindow_MenuRect(deepest, retRect, retWindow);
 
-    // a line is no entry; the others show their keys, or the mark of one that is on
+    // a line and the search are no entries; the others show their keys, or the mark of one that is on, and the place of one that a search found
     for (usz i = 0; i < arrlenu(level->entries); i++)
     {
-        if (level->entries[i].line)
+        if (level->entries[i].line || level->entries[i].search)
         {
             continue;
         }
+
+        arrput(*retPlaces, level->entries[i].place);
 
         ECSPopupItem item = {
             .label = level->rows[i].label,
