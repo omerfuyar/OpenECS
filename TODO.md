@@ -62,11 +62,16 @@ What follows comes from an audit of the documents against what the code does, ea
 - **The main window is never empty, yet 6.11 describes it empty.** `DESIGN.md:637` "the main window is never empty", while `:659` describes its tree as "an empty table" with pop-out windows; `ECSILayout_RemoveEmptyRoots` (`src/interface/Layout.c:563-590`) always moves the first pop-out tree in, so the save branch for it (`:2155-2163`) cannot run. Change 6.11 to say such a file is read with its first pop-out in the main window, and drop the branch.
 - **Menus close when their window loses the focus or changes size, and Space runs an entry.** `DESIGN.md:615` closes them only on Escape or a press outside, and runs an entry on Enter; `src/interface/Menus.c:1143-1146` also closes them on focus lost and resize, and `:1107-1110` runs on Space and the keypad's Enter. Add both to 6.8.
 
+- **The owner's reports of 2026-12-03, after 0.8.0.** Each is planned with the owner before it is built.
+  - **A release ships the repository's documents.** The archive holds README.md and LICENSE.md (`package.sh`, DESIGN 17); the owner's wish is that it also ships the guide, GUIDE.md, as the repository holds it at the release. Open: GUIDE.md's links to DESIGN.md and other files that the archive lacks, which go to the repository on GitHub, or ship too.
+  - **Presets, sessions and folders, revised.** The owner finds them confusing: a tool's sessions in `sessions/` and its `<tool>/session.lua` look like two sources of truth for one thing, and the desktop entry is a third place. Linux keeps settings, state and caches apart (XDG's config, state and cache folders), while Windows keeps all in `%APPDATA%`. Moving to a newer version still keeps problems of the last session. To study what the core keeps where, how other editors do it, and propose one place for each kind of thing, with the owner.
+  - **The Panel menu opens a panel in this workspace.** Panel › a type that is open only in another workspace goes to that workspace's panel, with no way to open one here. It should open one in the shown workspace, or offer both; this is `ecs.layout.openOrFocus` (Standard plugins, the audit).
+  - **files: a drop on the path above.** Without the tree of folders, a file moves only into a folder in the grid. A drop on a folder of the path at the top moves it there.
+
 ## Standard plugins
 
 The plugins of [OpenECS-std](https://github.com/omerfuyar/OpenECS-std); [its DESIGN.md](https://github.com/omerfuyar/OpenECS-std/blob/dev/DESIGN.md) describes them.
 
-- **ui: a level wire shows a gap.** A board's wire between two pins at the same height, such as a flow wire from Every to Set in ONLR's graph panel, shows a gap of about 30 pixels near its start, at any zoom; curved wires are whole. Seen offscreen on 2026-12-03; `board.paintWire` gives its strip of triangles a normal of (0, 1) along it, so look at how draw's triangles fill or clip a strip of no height change.
 - **fs.** Watching folders on macOS reads each folder again every half second. FSEvents would tell changes as they happen.
 - **fs: a file's permissions,** such as whether it runs as a program, for a files panel.
 - **fs: the macOS trash has not been run.** `fs.trash` reaches `NSFileManager` through the Objective-C runtime (std DESIGN 10); run it on a Mac, and add macOS to the checks.
