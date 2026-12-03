@@ -1,6 +1,6 @@
 # Using OpenECS
 
-This guide is for people who use a preset made with OpenECS: how to start it, where its files are, and the first keys to learn. How OpenECS works, and every detail this guide leaves out, is in [DESIGN.md](DESIGN.md).
+This guide is for people who use a preset made with OpenECS: how to start it, where its files are, and the first keys to learn. How OpenECS works, and every detail this guide leaves out, is in [DESIGN.md](https://github.com/omerfuyar/OpenECS/blob/dev/DESIGN.md).
 
 ## Contents
 

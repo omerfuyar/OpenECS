@@ -63,10 +63,7 @@ What follows comes from an audit of the documents against what the code does, ea
 - **Menus close when their window loses the focus or changes size, and Space runs an entry.** `DESIGN.md:615` closes them only on Escape or a press outside, and runs an entry on Enter; `src/interface/Menus.c:1143-1146` also closes them on focus lost and resize, and `:1107-1110` runs on Space and the keypad's Enter. Add both to 6.8.
 
 - **The owner's reports of 2026-12-03, after 0.8.0.** Each is planned with the owner before it is built.
-  - **A release ships the repository's documents.** The archive holds README.md and LICENSE.md (`package.sh`, DESIGN 17); the owner's wish is that it also ships the guide, GUIDE.md, as the repository holds it at the release. Open: GUIDE.md's links to DESIGN.md and other files that the archive lacks, which go to the repository on GitHub, or ship too.
   - **Presets, sessions and folders, revised.** The owner finds them confusing: a tool's sessions in `sessions/` and its `<tool>/session.lua` look like two sources of truth for one thing, and the desktop entry is a third place. Linux keeps settings, state and caches apart (XDG's config, state and cache folders), while Windows keeps all in `%APPDATA%`. Moving to a newer version still keeps problems of the last session. To study what the core keeps where, how other editors do it, and propose one place for each kind of thing, with the owner.
-  - **The Panel menu opens a panel in this workspace.** Panel › a type that is open only in another workspace goes to that workspace's panel, with no way to open one here. It should open one in the shown workspace, or offer both; this is `ecs.layout.openOrFocus` (Standard plugins, the audit).
-  - **files: a drop on the path above.** Without the tree of folders, a file moves only into a folder in the grid. A drop on a folder of the path at the top moves it there.
 
 ## Standard plugins
 

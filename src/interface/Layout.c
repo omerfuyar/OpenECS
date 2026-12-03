@@ -2485,6 +2485,32 @@ ECSPanel ECSLayout_FindByType(const char *type)
     return found;
 }
 
+usz ECSPanel_GetWorkspace(ECSPanel panel)
+{
+    ECSILog_Check(panel != nullptr, 0);
+
+    usz found = 0;
+
+    for (usz i = 0; found == 0 && i < arrlenu(LAYOUT.workspaces); i++)
+    {
+        ECSPanel *panels = nullptr;
+
+        for (usz j = 0; j < arrlenu(LAYOUT.workspaces[i].roots); j++)
+        {
+            ECSILayout_CollectPanels(LAYOUT.workspaces[i].roots[j]->tree, &panels);
+        }
+
+        for (usz k = 0; found == 0 && k < arrlenu(panels); k++)
+        {
+            found = panels[k] == panel ? i + 1 : 0;
+        }
+
+        arrfree(panels);
+    }
+
+    return found;
+}
+
 ECSPanel ECSLayout_GetFocus(void)
 {
     return ECSILayout_GetFocus();

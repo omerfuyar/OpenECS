@@ -1228,6 +1228,12 @@ OPENECS_EXPORT u32 ECSPanel_GetID(ECSPanel panel);
 /// @lua panel.type
 OPENECS_EXPORT const char *ECSPanel_GetType(ECSPanel panel);
 
+/// @brief Gets the workspace that a panel is in, so a menu entry that shows a panel can tell one in the current workspace from one in another. Main thread only.
+/// @param panel The panel.
+/// @return The workspace's number, starting at 1, as ECSWorkspace_GetCurrent gives it.
+/// @lua panel.workspace
+OPENECS_EXPORT usz ECSPanel_GetWorkspace(ECSPanel panel);
+
 /// @brief Gets where a panel is in its OS window, and the window's size, in the panel's surface pixels, so a popup can be anchored anywhere in the window. Main thread only.
 /// @param panel The panel.
 /// @param retPlace Gets the place; zeros while the panel is not shown.
