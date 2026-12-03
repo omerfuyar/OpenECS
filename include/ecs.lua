@@ -199,6 +199,7 @@ function ecs.worker.send(value) end
 ---@field title string The title its tab shows; setting it changes the tab.
 ---@field id integer Read only: the panel's id, which stays the same across sessions, and which events and ecs.layout.findPanel use.
 ---@field type string Read only: the name of the panel's type, such as "canvas.view".
+---@field workspace integer Read only: the number of the workspace that the panel is in, from 1, as ecs.workspace.getCurrent gives it.
 ---@field unsaved boolean Whether the panel has unsaved work, which shows a mark on its tab; before it closes, the user is asked to save it.
 ---@field place ecs.PanelPlace Read only: where the panel is in its OS window, and the window's size, in its surface pixels, so a popup's anchor can be anywhere in the window; zeros while it is not shown.
 ---@field badge string? Read only: the badge after the title, which setBadge sets, or nil.

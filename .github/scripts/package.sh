@@ -14,7 +14,7 @@ mkdir -p "$folder/licenses"
 
 cp -r build/Release/bin/. "$folder/"
 cp -r build/Release/include "$folder/"
-cp LICENSE.md README.md "$folder/"
+cp LICENSE.md README.md GUIDE.md "$folder/"
 
 # the plugins' own import libraries are left out, as nothing links a plugin
 find "$folder" -name '*.dll.a' -delete

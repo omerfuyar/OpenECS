@@ -2562,6 +2562,11 @@ static const char *ECSIBindings_PanelType(void *panel)
     return ECSPanel_GetType(panel);
 }
 
+static i32 ECSIBindings_PanelWorkspace(void *panel)
+{
+    return (i32)ECSPanel_GetWorkspace(panel);
+}
+
 static bool ECSIBindings_PanelUnsaved(void *panel)
 {
     return ECSPanel_GetUnsaved(panel);
@@ -2618,6 +2623,7 @@ static const ECSIBindingsMember OPENECS_BINDINGS_PANEL_FIELDS[] = {
     {"id", "ecs.panel.id", (ECSFunction)ECSIBindings_PanelID, "int(handle<ecs.panel> panel)"},
     {"title", "ecs.panel.title", (ECSFunction)ECSIBindings_PanelTitle, "string(handle<ecs.panel> panel)"},
     {"type", "ecs.panel.type", (ECSFunction)ECSIBindings_PanelType, "string(handle<ecs.panel> panel)"},
+    {"workspace", "ecs.panel.workspace", (ECSFunction)ECSIBindings_PanelWorkspace, "int(handle<ecs.panel> panel)"},
     {"unsaved", "ecs.panel.unsaved", (ECSFunction)ECSIBindings_PanelUnsaved, "bool(handle<ecs.panel> panel)"},
     {"badge", "ecs.panel.badge", (ECSFunction)ECSIBindings_PanelBadge, "string(handle<ecs.panel> panel)"},
     {"badgeColor", "ecs.panel.badgeColor", (ECSFunction)ECSIBindings_PanelBadgeColor, "string(handle<ecs.panel> panel)"},
