@@ -1,6 +1,7 @@
 #include "interface/Popups.h"
 
 #include "base/Log.h"
+#include "interface/Tooltips.h"
 #include "runtime/Events.h"
 #include "runtime/Services.h"
 
@@ -9,10 +10,10 @@
 
 #pragma region Source Only
 
-/// @brief Marks the start of a popup's callback: it is its panel's (DESIGN 14.2). A popup of a placeholder, whose plugin is gone, is not entered.
+/// @brief Marks the start of a popup's callback: it is its panel's (DESIGN 14.2). A popup of a placeholder, whose plugin is gone, and the core's own are not entered.
 static void ECSIPopup_Enter(ECSICallback *callback, ECSPopup popup, ECSICallbackType type)
 {
-    callback->plugin = popup->panel->type != nullptr ? popup->panel->type->plugin : nullptr;
+    callback->plugin = popup->panel->type != nullptr && !popup->core ? popup->panel->type->plugin : nullptr;
 
     if (callback->plugin != nullptr)
     {
@@ -34,7 +35,20 @@ static struct
     ECSPopup *open;   // stb_ds array, the oldest first
     ECSPopup *closed; // stb_ds array of the popups waiting to be freed
     ECSIPopupReleaseFunction Release;
+    u32 lastID;
 } POPUPS = {0};
+
+/// @brief Frees the entries a menu said it shows.
+static void ECSIPopup_FreeItems(ECSPopup popup)
+{
+    for (usz i = 0; i < arrlenu(popup->items); i++)
+    {
+        SDL_free((char *)popup->items[i].label);
+        SDL_free((char *)popup->items[i].keys);
+    }
+
+    arrfree(popup->items);
+}
 
 /// @brief Frees a popup and what the window shows it with.
 static void ECSIPopup_Free(ECSPopup popup)
@@ -44,6 +58,7 @@ static void ECSIPopup_Free(ECSPopup popup)
         POPUPS.Release(popup);
     }
 
+    ECSIPopup_FreeItems(popup);
     SDL_DestroySurface(popup->pixels);
     SDL_free(popup);
 }
@@ -245,15 +260,56 @@ void ECSIPopup_PostEvent(ECSPopup popup, const ECSPanelEvent *event)
     SDL_assert(popup != nullptr);
     SDL_assert(event != nullptr);
 
-    ECSIEvents_Post(ECSIPopup_DeliverEvent, nullptr, popup, event);
+    ECSIEvents_Post(ECSIPopup_DeliverEvent, nullptr, popup, nullptr, event);
 }
 
-SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc)
+/// @brief Typed text for a popup, which the queue holds until it is delivered.
+typedef struct ECSIPopupText
 {
-    ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
-    ECSILog_Check(retPopup != nullptr, SHUResult_ErrAssertion);
-    ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
+    ECSPopup popup;
+    char text[];
+} ECSIPopupText;
 
+/// @brief Delivers typed text to its popup, and frees it.
+static void ECSIPopup_DeliverText(void *target, const ECSPanelEvent *event)
+{
+    ECSIPopupText *typed = target;
+    ECSIPopup_DeliverEvent(typed->popup, event);
+    SDL_free(typed);
+}
+
+void ECSIPopup_PostText(ECSPopup popup, const char *text, u32 modifiers)
+{
+    SDL_assert(popup != nullptr);
+    SDL_assert(text != nullptr);
+
+    usz size = SDL_strlen(text) + 1;
+    ECSIPopupText *typed = SDL_malloc(sizeof(ECSIPopupText) + size);
+
+    if (typed == nullptr)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Typed text is lost: out of memory.");
+        return;
+    }
+
+    typed->popup = popup;
+    SDL_memcpy(typed->text, text, size);
+
+    ECSPanelEvent event = {.type = ECSPanelEventType_Text, .modifiers = modifiers, .text = {.text = typed->text}};
+    ECSIEvents_Post(ECSIPopup_DeliverText, SDL_free, typed, nullptr, &event);
+}
+
+void ECSPopup_SetTextInput(ECSPopup popup, bool accept, f32 x, f32 y, f32 width, f32 height)
+{
+    ECSILog_Check(popup != nullptr);
+
+    popup->textInput = accept && popup->desc.type == ECSPopupType_Menu;
+    popup->textArea = (SDL_FRect){x, y, width, height};
+}
+
+/// @brief Opens a popup of a panel, from another popup or from the panel itself.
+static SHUResult ECSIPopup_Open(ECSPanel panel, ECSPopup parent, ECSPopup *retPopup, const ECSPopupDesc *desc)
+{
     *retPopup = nullptr;
 
     if (desc->Draw == nullptr || desc->width <= 0.0f || desc->height <= 0.0f)
@@ -262,7 +318,7 @@ SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *
         return SHUResult_ErrAssertion;
     }
 
-    if (panel->closed || !panel->visible)
+    if (panel->closed || !panel->visible || (parent != nullptr && parent->closed))
     {
         return SHUResult_ErrNotFound;
     }
@@ -275,12 +331,46 @@ SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *
     }
 
     popup->panel = panel;
+    popup->parent = parent;
+    popup->id = ++POPUPS.lastID;
     popup->desc = *desc;
     popup->needsDraw = true;
     arrput(POPUPS.open, popup);
     ECSILayout_RequestFrame();
     *retPopup = popup;
     return SHUResult_Ok;
+}
+
+SHUResult ECSIPopup_OpenCore(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc)
+{
+    SDL_assert(panel != nullptr && retPopup != nullptr && desc != nullptr);
+
+    SHUResult result = ECSIPopup_Open(panel, nullptr, retPopup, desc);
+
+    if (result == SHUResult_Ok)
+    {
+        (*retPopup)->core = true;
+    }
+
+    return result;
+}
+
+SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc)
+{
+    ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(retPopup != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
+
+    return ECSIPopup_Open(panel, nullptr, retPopup, desc);
+}
+
+SHUResult ECSPopup_OpenFrom(ECSPopup parent, ECSPopup *retPopup, const ECSPopupDesc *desc)
+{
+    ECSILog_Check(parent != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(retPopup != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
+
+    return ECSIPopup_Open(parent->panel, parent, retPopup, desc);
 }
 
 void ECSPopup_Close(ECSPopup *popup)
@@ -295,6 +385,16 @@ void ECSPopup_Close(ECSPopup *popup)
         return;
     }
 
+    // the popups opened from it close first, the newest first, as a submenu closes with its menu
+    for (usz i = arrlenu(POPUPS.open); i > 0; i--)
+    {
+        if (i <= arrlenu(POPUPS.open) && POPUPS.open[i - 1]->parent == closing)
+        {
+            ECSPopup child = POPUPS.open[i - 1];
+            ECSPopup_Close(&child);
+        }
+    }
+
     for (usz i = 0; i < arrlenu(POPUPS.open); i++)
     {
         if (POPUPS.open[i] == closing)
@@ -304,11 +404,13 @@ void ECSPopup_Close(ECSPopup *popup)
         }
     }
 
+    // the tooltip it showed goes with it
+    ECSITooltips_PopupClosed(closing);
     closing->closed = true;
     arrput(POPUPS.closed, closing);
     ECSILayout_RequestFrame();
     ECSPanelEvent event = {0};
-    ECSIEvents_Post(ECSIPopup_DeliverClosed, nullptr, closing, &event);
+    ECSIEvents_Post(ECSIPopup_DeliverClosed, nullptr, closing, nullptr, &event);
 }
 
 void ECSPopup_Redraw(ECSPopup popup)
@@ -325,4 +427,28 @@ void ECSPopup_SetSize(ECSPopup popup, f32 width, f32 height)
     popup->desc.width = width > 0.0f ? width : popup->desc.width;
     popup->desc.height = height > 0.0f ? height : popup->desc.height;
     popup->needsDraw = true;
+}
+
+SHUResult ECSPopup_SetItems(ECSPopup popup, const ECSPopupItem *items, usz count)
+{
+    ECSILog_Check(popup != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(items != nullptr || count == 0, SHUResult_ErrAssertion);
+
+    ECSIPopup_FreeItems(popup);
+
+    for (usz i = 0; i < count; i++)
+    {
+        ECSPopupItem item = items[i];
+        item.label = SDL_strdup(items[i].label != nullptr ? items[i].label : "");
+        item.keys = items[i].keys != nullptr ? SDL_strdup(items[i].keys) : nullptr;
+        arrput(popup->items, item);
+
+        if (item.label == nullptr || (items[i].keys != nullptr && item.keys == nullptr))
+        {
+            ECSIPopup_FreeItems(popup);
+            return SHUResult_ErrAllocation;
+        }
+    }
+
+    return SHUResult_Ok;
 }

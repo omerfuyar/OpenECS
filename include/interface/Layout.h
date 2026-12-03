@@ -51,6 +51,9 @@ typedef struct ECSIRoot
     f32 height;
 } ECSIRoot;
 
+/// @brief Most workspaces a tool has: their functions are numbered, keys 1 to 9 and 0.
+#define OPENECS_WORKSPACE_LIMIT 10
+
 /// @brief Describes a root for ECSILayout_WorkspaceAdd.
 typedef struct ECSIRootDesc
 {
@@ -88,7 +91,15 @@ typedef struct ECSIDrop
     f32 height;
 } ECSIDrop;
 
+/// @brief A divider: the gap between two children of a split.
+typedef struct ECSIDivider
+{
+    ECSINode *split;
+    usz index; // position of the child before the divider
+} ECSIDivider;
+
 /// @brief Function called for each visible group.
+
 typedef void (*ECSILayoutGroupFunction)(ECSINode *group, void *userData);
 
 /// @brief Function that forgets the nodes the window points to, because nodes may have been freed or hidden.
@@ -236,6 +247,9 @@ bool ECSILayout_RootWantsFrame(ECSIRoot *root);
 /// @brief Computes every rectangle of the current workspace's roots for their sizes, and tells the panels that became visible or hidden, or changed size. A frame starts with it, so it clears the request for one.
 void ECSILayout_Update(void);
 
+/// @brief Freezes the layout while panels and popups draw, as the frame walks its trees: opening, moving or closing a panel then is a misuse (DESIGN 14.2).
+void ECSILayout_SetFrozen(bool frozen);
+
 /// @brief Calls a function for every visible group of a root.
 /// @param root The root, or nullptr for none.
 /// @param function The function.
@@ -260,14 +274,29 @@ usz ECSILayout_IndexOf(const ECSINode *group, ECSPanel panel);
 /// @return The group, or nullptr.
 ECSINode *ECSILayout_GroupAt(const ECSIRoot *root, f32 x, f32 y);
 
-/// @brief Finds the divider of a root at a point, between two children of a split. A maximized group hides the dividers.
+/// @brief Finds the dividers of a root at a point: the divider under it, or a little beside its gap, and where splits meet, the divider of the other direction whose end is within a divider's size of it. A maximized group hides the dividers.
 /// @param root The root, or nullptr for none.
 /// @param x Horizontal position in layout units.
 /// @param y Vertical position in layout units.
-/// @param retSplit Gets the split.
-/// @param retDivider Gets the position of the child before the divider.
-/// @return true if there is a divider at the point.
-bool ECSILayout_DividerAt(const ECSIRoot *root, f32 x, f32 y, ECSINode **retSplit, usz *retDivider);
+/// @param retDividers Gets the divider under the point, then the one that meets it.
+/// @return How many dividers there are at the point: 0, 1, or 2 where splits meet.
+usz ECSILayout_DividersAt(const ECSIRoot *root, f32 x, f32 y, ECSIDivider retDividers[2]);
+
+/// @brief Gets a divider's gap, between the child before it and the next one, across its whole split.
+/// @param divider The divider.
+/// @return The gap, in layout units.
+SDL_FRect ECSILayout_DividerRect(ECSIDivider divider);
+
+/// @brief Lines a dragged divider up with what is near: the nearest, within a few layout units of a position, of the middles of the other
+/// dividers of the same direction, the places where the dragged divider's split has equal children, and the middle of the two children beside
+/// it.
+/// @param root The root, or nullptr for none.
+/// @param dragged The dragged dividers.
+/// @param draggedCount How many there are.
+/// @param vertical The direction of the splits whose dividers it lines up with: true for dividers across a vertical split, at a height.
+/// @param position The position across those dividers, a height for a vertical split, in layout units.
+/// @return The middle it lines up with, or the position itself.
+f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz draggedCount, bool vertical, f32 position);
 
 /// @brief Moves a divider to a point. Fixed children keep fixed sizes; shared children turn their sizes into shares.
 /// @param split The split.
@@ -362,5 +391,9 @@ void ECSILayout_Reopen(void);
 /// @brief Moves the focused panel into another workspace's focused group. The current workspace stays shown. Locked panels stay.
 /// @param index Position of the other workspace, starting at 0.
 void ECSILayout_MoveToWorkspace(usz index);
+
+/// @brief Moves the focused panel into a new workspace, after the last one and named after the panel's title. The current workspace stays shown. Locked panels stay,
+/// and a tool that has OPENECS_WORKSPACE_LIMIT workspaces gets no more.
+void ECSILayout_MoveToNewWorkspace(void);
 
 #pragma endregion Declarations

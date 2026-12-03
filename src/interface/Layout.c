@@ -14,6 +14,12 @@
 /// @brief Smallest size a divider drag leaves to a child.
 #define OPENECS_MIN_CHILD_SIZE 32.0f
 
+/// @brief How far beyond each side of a divider's gap a press still grabs it, in layout units, so a thin divider is easy to hit.
+#define OPENECS_DIVIDER_REACH 2.0f
+
+/// @brief How near a dragged divider comes to a divider of the same direction before it lines up with it, in layout units.
+#define OPENECS_DIVIDER_SNAP 6.0f
+
 /// @brief Smallest size of a new pop-out window, in layout units.
 #define OPENECS_MIN_POP_OUT_SIZE 200.0f
 
@@ -41,6 +47,7 @@ static struct
     bool emptied; // the user closed the last panel of every workspace
     u32 lastRootID;
     ECSILayoutForgetFunction Forget; // the window's, or nullptr
+    bool frozen;                     // panels and popups draw, while the frame walks the trees, so the layout must not change
 
     // from the settings
     f32 tabRowHeight;
@@ -1045,30 +1052,47 @@ typedef struct ECSIDividerHit
 {
     f32 x;
     f32 y;
-    ECSINode *split;
-    usz divider;
+    ECSIDivider under;   // the divider under the point
+    ECSIDivider near[2]; // a divider of each direction, by vertical, whose end the point is within a divider's size of
 } ECSIDividerHit;
 
-/// @brief Finds the divider under a point.
+/// @brief Gets the gap of a split's divider: between the child before it and the next one, across the whole split.
+static SDL_FRect ECSILayout_GapOf(const ECSINode *split, usz index)
+{
+    const ECSINode *child = split->children[index];
+    f32 size = ECSILayout_GetDividerSize();
+    return split->vertical ? (SDL_FRect){split->x, child->y + child->height, split->width, size} : (SDL_FRect){child->x + child->width, split->y, size, split->height};
+}
+
+/// @brief Finds the divider under a point, and the dividers whose ends are near it.
 static void ECSILayout_FindDivider(ECSINode *node, ECSIDividerHit *hit)
 {
-    if (node == nullptr || node->type == ECSINodeType_Group || hit->split != nullptr)
+    if (node == nullptr || node->type == ECSINodeType_Group)
     {
         return;
     }
 
+    f32 size = ECSILayout_GetDividerSize();
+    f32 reach = OPENECS_DIVIDER_REACH * ECSIPanels_GetScale();
+
     for (usz i = 0; i + 1 < arrlenu(node->children); i++)
     {
-        ECSINode *child = node->children[i];
-        bool over = node->vertical
-                        ? ECSILayout_Contains((SDL_FRect){node->x, child->y + child->height, node->width, ECSILayout_GetDividerSize()}, hit->x, hit->y)
-                        : ECSILayout_Contains((SDL_FRect){child->x + child->width, node->y, ECSILayout_GetDividerSize(), node->height}, hit->x, hit->y);
+        // a press a little beside the gap grabs it too
+        SDL_FRect gap = ECSILayout_GapOf(node, i);
+        SDL_FRect rect = node->vertical ? (SDL_FRect){gap.x, gap.y - reach, gap.w, gap.h + reach * 2.0f} : (SDL_FRect){gap.x - reach, gap.y, gap.w + reach * 2.0f, gap.h};
 
-        if (over)
+        // where splits meet, a divider ends on another one, a divider's size and its reach away at most
+        SDL_FRect longer = node->vertical ? (SDL_FRect){rect.x - size - reach, rect.y, rect.w + (size + reach) * 2.0f, rect.h}
+                                          : (SDL_FRect){rect.x, rect.y - size - reach, rect.w, rect.h + (size + reach) * 2.0f};
+
+        if (hit->under.split == nullptr && ECSILayout_Contains(rect, hit->x, hit->y))
         {
-            hit->split = node;
-            hit->divider = i;
-            return;
+            hit->under = (ECSIDivider){node, i};
+        }
+
+        if (hit->near[node->vertical].split == nullptr && ECSILayout_Contains(longer, hit->x, hit->y))
+        {
+            hit->near[node->vertical] = (ECSIDivider){node, i};
         }
     }
 
@@ -1262,7 +1286,7 @@ SHUResult ECSILayout_Initialize(void)
 {
     const ECSSettingDesc settings[] = {
         {.name = "ecs.tabRowHeight", .type = ECSSettingType_Number, .description = "Height of a tab row, in layout units", .Changed = ECSILayout_ReadSettings},
-        {.name = "ecs.dividerSize", .type = ECSSettingType_Number, .description = "Gap between the children of a split, which dragging resizes them, in layout units", .Changed = ECSILayout_ReadSettings},
+        {.name = "ecs.dividerSize", .type = ECSSettingType_Number, .description = "Gap between the children of a split, which dragging resizes them, and at the OS window's edges, in layout units", .Changed = ECSILayout_ReadSettings},
         {.name = "ecs.reopenLimit", .type = ECSSettingType_Integer, .description = "How many closed panels ecs.layout.reopen remembers", .Changed = ECSILayout_ReadSettings},
     };
 
@@ -1508,7 +1532,7 @@ void ECSILayout_RequestFrame(void)
 
 bool ECSILayout_WantsFrame(void)
 {
-    bool wants = LAYOUT.frameNeeded;
+    bool wants = ECSILayout_IsFrameRequested();
     usz count = 0;
     ECSIRoot *const *roots = ECSILayout_GetRoots(&count);
 
@@ -1522,7 +1546,7 @@ bool ECSILayout_WantsFrame(void)
 
 bool ECSILayout_IsFrameRequested(void)
 {
-    return LAYOUT.frameNeeded;
+    return LAYOUT.frameNeeded || ECSIPanels_TabsChanged();
 }
 
 bool ECSILayout_RootWantsFrame(ECSIRoot *root)
@@ -1541,6 +1565,7 @@ void ECSILayout_Update(void)
 {
     // requests made while the frame is drawn, such as a tab row that scrolls, get the next frame
     LAYOUT.frameNeeded = false;
+    ECSIPanels_ClearTabsChanged();
     ECSIWorkspace *workspace = ECSILayout_GetCurrent();
 
     if (workspace == nullptr)
@@ -1553,9 +1578,12 @@ void ECSILayout_Update(void)
         ECSIRoot *root = workspace->roots[i];
         ECSINode *top = root->maximized != nullptr ? root->maximized : root->tree;
 
+        // a margin as wide as the gap between groups keeps them off the window's edges
+        f32 margin = ECSILayout_GetDividerSize();
+
         if (top != nullptr)
         {
-            ECSILayout_Place(top, 0.0f, root->top, root->width, root->height);
+            ECSILayout_Place(top, margin, root->top + margin, SDL_max(0.0f, root->width - 2.0f * margin), SDL_max(0.0f, root->height - 2.0f * margin));
         }
     }
 
@@ -1703,7 +1731,7 @@ void ECSILayout_PopOut(void)
 
     if (panel != nullptr && ECSILayout_IsLocked(panel))
     {
-        SDL_Log("'%s' is locked; unlock it to popOutRoot it out.", panel->title);
+        SDL_Log("'%s' is locked; unlock it to pop it out.", panel->title);
         return;
     }
 
@@ -1721,16 +1749,116 @@ ECSINode *ECSILayout_GroupAt(const ECSIRoot *root, f32 x, f32 y)
     return hit.group;
 }
 
-bool ECSILayout_DividerAt(const ECSIRoot *root, f32 x, f32 y, ECSINode **retSplit, usz *retDivider)
+usz ECSILayout_DividersAt(const ECSIRoot *root, f32 x, f32 y, ECSIDivider retDividers[2])
 {
-    SDL_assert(retSplit != nullptr);
-    SDL_assert(retDivider != nullptr);
+    SDL_assert(retDividers != nullptr);
 
-    ECSIDividerHit hit = {x, y, nullptr, 0};
+    ECSIDividerHit hit = {.x = x, .y = y};
     ECSILayout_FindDivider(root == nullptr || root->maximized != nullptr ? nullptr : root->tree, &hit);
-    *retSplit = hit.split;
-    *retDivider = hit.divider;
-    return hit.split != nullptr;
+    retDividers[0] = hit.under;
+    retDividers[1] = hit.under.split == nullptr ? (ECSIDivider){0} : hit.near[!hit.under.split->vertical];
+    return hit.under.split == nullptr ? 0 : hit.near[!hit.under.split->vertical].split == nullptr ? 1
+                                                                                                  : 2;
+}
+
+SDL_FRect ECSILayout_DividerRect(ECSIDivider divider)
+{
+    SDL_assert(divider.split != nullptr);
+
+    return ECSILayout_GapOf(divider.split, divider.index);
+}
+
+/// @brief Finds the middle nearest to a position across the dividers of the given direction, among those a dragged divider lines up with.
+typedef struct ECSIDividerSnap
+{
+    const ECSIDivider *dragged;
+    usz draggedCount;
+    bool vertical; // the direction of the splits whose dividers it lines up with
+    f32 position;  // the position across the dividers
+    f32 best;      // the nearest middle so far
+    f32 distance;  // how far it is; it lines up only within the snap distance
+} ECSIDividerSnap;
+
+/// @brief Takes a middle that a dragged divider can line up with, if it is the nearest so far.
+static void ECSILayout_OfferSnap(ECSIDividerSnap *snap, f32 middle)
+{
+    if (SDL_fabsf(middle - snap->position) < snap->distance)
+    {
+        snap->best = middle;
+        snap->distance = SDL_fabsf(middle - snap->position);
+    }
+}
+
+/// @brief Offers the middles where a dragged divider's split has equal children, and where the two children beside it are equal.
+static void ECSILayout_OfferShares(ECSIDivider divider, ECSIDividerSnap *snap)
+{
+    const ECSINode *split = divider.split;
+    f32 size = ECSILayout_GetDividerSize();
+    usz count = arrlenu(split->children);
+    f32 start = split->vertical ? split->y : split->x;
+    f32 equal = ((split->vertical ? split->height : split->width) - size * (f32)(count - 1)) / (f32)count;
+
+    // the k-th divider of n equal children
+    for (usz k = 1; k < count; k++)
+    {
+        ECSILayout_OfferSnap(snap, start + (equal + size) * (f32)k - size / 2.0f);
+    }
+
+    // the middle of the two children beside it
+    const ECSINode *first = split->children[divider.index];
+    const ECSINode *second = split->children[divider.index + 1];
+    f32 low = split->vertical ? first->y : first->x;
+    f32 high = split->vertical ? second->y + second->height : second->x + second->width;
+    ECSILayout_OfferSnap(snap, (low + high) / 2.0f);
+}
+
+static void ECSILayout_FindSnap(const ECSINode *node, ECSIDividerSnap *snap)
+{
+    if (node == nullptr || node->type == ECSINodeType_Group)
+    {
+        return;
+    }
+
+    for (usz i = 0; node->vertical == snap->vertical && i + 1 < arrlenu(node->children); i++)
+    {
+        bool dragged = false;
+
+        for (usz j = 0; j < snap->draggedCount; j++)
+        {
+            dragged = dragged || (snap->dragged[j].split == node && snap->dragged[j].index == i);
+        }
+
+        SDL_FRect gap = ECSILayout_GapOf(node, i);
+        f32 middle = node->vertical ? gap.y + gap.h / 2.0f : gap.x + gap.w / 2.0f;
+
+        if (!dragged)
+        {
+            ECSILayout_OfferSnap(snap, middle);
+        }
+    }
+
+    for (usz i = 0; i < arrlenu(node->children); i++)
+    {
+        ECSILayout_FindSnap(node->children[i], snap);
+    }
+}
+
+f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz draggedCount, bool vertical, f32 position)
+{
+    SDL_assert(dragged != nullptr || draggedCount == 0);
+
+    ECSIDividerSnap snap = {dragged, draggedCount, vertical, position, position, OPENECS_DIVIDER_SNAP * ECSIPanels_GetScale()};
+    ECSILayout_FindSnap(root == nullptr || root->maximized != nullptr ? nullptr : root->tree, &snap);
+
+    for (usz i = 0; root != nullptr && root->maximized == nullptr && i < draggedCount; i++)
+    {
+        if (dragged[i].split->vertical == vertical)
+        {
+            ECSILayout_OfferShares(dragged[i], &snap);
+        }
+    }
+
+    return snap.best;
 }
 
 void ECSILayout_MoveDivider(ECSINode *split, usz divider, f32 x, f32 y)
@@ -1957,12 +2085,23 @@ void ECSILayout_ToggleMaximize(void)
     ECSILayout_Changed();
 }
 
+/// @brief Checks that the layout may change: a panel's or popup's draw that opens, moves or closes panels misuses the function (DESIGN 14.2).
+static bool ECSILayout_CheckUnfrozen(void)
+{
+    return ECS_Check(nullptr, !LAYOUT.frozen, "A panel's or popup's draw cannot open, move or close panels; do it in an event, a timer or a function.");
+}
+
+void ECSILayout_SetFrozen(bool frozen)
+{
+    LAYOUT.frozen = frozen;
+}
+
 void ECSILayout_ClosePanel(ECSPanel panel)
 {
     ECSIWorkspace *workspace = nullptr;
     ECSINode *group = nullptr;
 
-    if (!ECSILayout_Locate(panel, &workspace, nullptr, &group))
+    if (!ECSILayout_CheckUnfrozen() || !ECSILayout_Locate(panel, &workspace, nullptr, &group))
     {
         return;
     }
@@ -2057,6 +2196,34 @@ void ECSILayout_MoveToWorkspace(usz index)
     }
 }
 
+void ECSILayout_MoveToNewWorkspace(void)
+{
+    ECSIWorkspace *workspace = ECSILayout_GetCurrent();
+    ECSPanel panel = workspace == nullptr ? nullptr : workspace->focus;
+    ECSINode *group = ECSILayout_FindGroupInWorkspace(workspace, panel, nullptr);
+
+    if (group == nullptr || arrlenu(LAYOUT.workspaces) >= OPENECS_WORKSPACE_LIMIT)
+    {
+        return;
+    }
+
+    if (group->locked)
+    {
+        SDL_Log("'%s' is locked; unlock it to move it.", panel->title);
+        return;
+    }
+
+    ECSIRootDesc root = {0};
+
+    if (ECSILayout_WorkspaceAdd(panel->title, &root, 1, nullptr))
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Out of memory while making a workspace for '%s'; it stays.", panel->title);
+        return;
+    }
+
+    ECSILayout_MoveToWorkspace(arrlenu(LAYOUT.workspaces) - 1);
+}
+
 ECSPanel *ECSILayout_GetPanels(void)
 {
     ECSPanel *panels = nullptr;
@@ -2146,6 +2313,11 @@ SHUResult ECSLayout_Open(ECSPlugin plugin, ECSPanel *retPanel, const char *type,
     ECSILog_Check(retPanel != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
 
+    if (!ECSILayout_CheckUnfrozen())
+    {
+        return SHUResult_ErrAssertion;
+    }
+
     ECSIWorkspace *workspace = ECSILayout_GetCurrent();
     ECSINode *group = nullptr;
 
@@ -2191,6 +2363,11 @@ SHUResult ECSLayout_Move(ECSPanel panel, ECSPanel target, ECSZone zone)
     ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(target != nullptr || zone == ECSZone_Window, SHUResult_ErrAssertion);
 
+    if (!ECSILayout_CheckUnfrozen())
+    {
+        return SHUResult_ErrAssertion;
+    }
+
     ECSIWorkspace *workspace = nullptr;
     ECSIWorkspace *targetWorkspace = nullptr;
     ECSIRoot *root = nullptr;
@@ -2232,7 +2409,7 @@ bool ECSLayout_Close(ECSPanel panel)
 {
     ECSILog_Check(panel != nullptr, false);
 
-    if (!ECSILayout_HasPanel(panel) || !ECSIPanels_ConfirmClose(&panel, 1, false))
+    if (!ECSILayout_CheckUnfrozen() || !ECSILayout_HasPanel(panel) || !ECSIPanels_ConfirmClose(&panel, 1, false))
     {
         return false;
     }
@@ -2268,6 +2445,40 @@ ECSPanel ECSLayout_FindPanel(u32 id)
     for (usz i = 0; found == nullptr && i < arrlenu(panels); i++)
     {
         found = ECSPanel_GetID(panels[i]) == id ? panels[i] : nullptr;
+    }
+
+    arrfree(panels);
+    return found;
+}
+
+ECSPanel ECSLayout_FindByType(const char *type)
+{
+    ECSILog_Check(type != nullptr, nullptr);
+
+    // the current workspace first, so a menu that shows a panel of a type focuses the one the user sees
+    ECSPanel *panels = nullptr;
+
+    if (arrlenu(LAYOUT.workspaces) > 0)
+    {
+        for (usz j = 0; j < arrlenu(LAYOUT.workspaces[LAYOUT.current].roots); j++)
+        {
+            ECSILayout_CollectPanels(LAYOUT.workspaces[LAYOUT.current].roots[j]->tree, &panels);
+        }
+    }
+
+    ECSPanel *all = ECSILayout_GetPanels();
+
+    for (usz i = 0; i < arrlenu(all); i++)
+    {
+        arrput(panels, all[i]);
+    }
+
+    arrfree(all);
+    ECSPanel found = nullptr;
+
+    for (usz i = 0; found == nullptr && i < arrlenu(panels); i++)
+    {
+        found = SDL_strcmp(ECSPanel_GetType(panels[i]), type) == 0 ? panels[i] : nullptr;
     }
 
     arrfree(panels);

@@ -10,18 +10,25 @@
 ---A colour: "#RRGGBB", "#RRGGBBAA" with opacity, or the name of a colour of the theme, such as "text" for the setting ecs.colorText.
 ---The names are the core's colour settings, ecs.color and the name with a capital first letter.
 ---@alias ecs.Color
----| "background" # ecs.colorBackground: between panels
----| "tabRow" # ecs.colorTabRow: tab rows
+---| "background" # ecs.colorBackground: the title bar, and between panels
+---| "tabRow" # ecs.colorTabRow: tab rows, and headers inside panels
 ---| "tab" # ecs.colorTab: tabs
 ---| "tabShown" # ecs.colorTabShown: the shown tab
 ---| "text" # ecs.colorText: text
 ---| "textDim" # ecs.colorTextDim: dim text
----| "accent" # ecs.colorAccent: the focus border, keys and highlights
+---| "accent" # ecs.colorAccent: the focus, links, keys, headings and what is on
 ---| "placeholder" # ecs.colorPlaceholder: a placeholder panel
----| "overlay" # ecs.colorOverlay: menus, grips and the list of prefix keys
+---| "overlay" # ecs.colorOverlay: menus, grips, tooltips and the list of prefix keys
 ---| "drop" # ecs.colorDrop: the place where a dragged panel lands
----| "selected" # ecs.colorSelected: the selected menu entry
----| "frame" # ecs.colorFrame: the frame around each group of panels
+---| "selected" # ecs.colorSelected: the chosen item, menu entry or text
+---| "frame" # ecs.colorFrame: the line around each group, menu and field
+---| "panel" # ecs.colorPanel: what a panel's view is drawn on
+---| "field" # ecs.colorField: fields, check boxes, and the tracks of sliders and scroll bars
+---| "button" # ecs.colorButton: buttons and the other controls that are clicked
+---| "buttonHover" # ecs.colorButtonHover: a button under the pointer
+---| "hover" # ecs.colorHover: a row or menu entry under the pointer
+---| "error" # ecs.colorError: errors, such as a line of the log or a value that is not valid
+---| "warning" # ecs.colorWarning: warnings
 ---| string
 
 ---@class ecs
@@ -95,6 +102,13 @@ function ecs.setting.get(name) end
 ---@return string? message Why the setting is not set.
 function ecs.setting.set(name, value) end
 
+---Sets a setting for this run only, in a layer above the user's settings file that no file keeps, such as a colour while a tool is busy.
+---@param name string The setting's full name, such as "ecs.colorFrame".
+---@param value any The new value, of the setting's type; nil takes the run's value away, so the value of the layers below applies.
+---@return true|nil ok true if the value is set.
+---@return string? message Why the setting is not set.
+function ecs.setting.setForRun(name, value) end
+
 ---Lists the names of every declared setting, in the order they were declared.
 ---@return string[]? names The full names, such as "canvas.grid".
 ---@return string? message Why the names cannot be listed.
@@ -105,9 +119,9 @@ function ecs.setting.list() end
 ---@field name string The full name, such as "canvas.grid".
 ---@field owner string The plugin that declared the setting.
 ---@field value any The value in effect.
----@field layer "default"|"theme"|"preset"|"user" The layer the value comes from.
----@field file? string The file of that layer; missing for defaults.
----@field layers { default: any, theme: any, preset: any, user: any } The value of each layer that sets it.
+---@field layer "default"|"theme"|"preset"|"user"|"run" The layer the value comes from.
+---@field file? string The file of that layer; missing for a plugin's default and for run.
+---@field layers { default: any, theme: any, preset: any, user: any, run: any } The value of each layer that sets it.
 
 ---Explains a setting: its value in effect, the layer it comes from, and what each layer says.
 ---@param name string The setting's full name, such as "canvas.grid".
@@ -141,7 +155,7 @@ function ecs.timer.start(seconds, repeats, callback) end
 local Worker = {}
 
 ---Sends a copy of a value to the worker, which its ecs.worker.receive gives. A worker that ended or was stopped gets nothing.
----@param value any Nil, a boolean, a number, a text, or a table of them; functions and handles are skipped.
+---@param value any Nil, a boolean, a number, a text, or a table of them, which string.buffer encodes; a function, a handle or a struct is an error.
 function Worker:send(value) end
 
 ---Stops the worker: its script ends at its next receive, or within a few thousand instructions. Its message and done functions are not called again.
@@ -168,10 +182,17 @@ function ecs.worker.start(desc) end
 function ecs.worker.receive(seconds) end
 
 ---In a worker's script only: sends a copy of a value to the plugin, whose message function gets it.
----@param value any Nil, a boolean, a number, a text, or a table of them; functions and handles are skipped.
+---@param value any Nil, a boolean, a number, a text, or a table of them, which string.buffer encodes; a function, a handle or a struct is an error.
 function ecs.worker.send(value) end
 
 -- Panels
+
+---Where a panel is in its OS window, in its surface pixels: panel.place.
+---@class ecs.PanelPlace
+---@field x number The panel's left edge, from the window's.
+---@field y number The panel's top edge, from the window's.
+---@field windowWidth number The window's width.
+---@field windowHeight number The window's height.
 
 ---A panel: a handle of type ecs.panel. Its data are fields, and what it does are methods.
 ---@class ecs.Panel
@@ -179,7 +200,16 @@ function ecs.worker.send(value) end
 ---@field id integer Read only: the panel's id, which stays the same across sessions, and which events and ecs.layout.findPanel use.
 ---@field type string Read only: the name of the panel's type, such as "canvas.view".
 ---@field unsaved boolean Whether the panel has unsaved work, which shows a mark on its tab; before it closes, the user is asked to save it.
+---@field place ecs.PanelPlace Read only: where the panel is in its OS window, and the window's size, in its surface pixels, so a popup's anchor can be anywhere in the window; zeros while it is not shown.
+---@field badge string? Read only: the badge after the title, which setBadge sets, or nil.
+---@field badgeColor string? Read only: the badge's colour, "#RRGGBBAA", or nil for the theme's text colour or no badge.
 local Panel = {}
+
+---Sets a badge after the panel's title, in its tab and its grip, such as how many messages came while the panel was not shown: a short text,
+---framed in its colour. A lone panel's grip shows all the time while the panel has a badge, so the badge is seen.
+---@param text? string The badge, such as "3"; nil or "" takes it away.
+---@param color? ecs.Color Its colour, such as "error"; the theme's text colour if nil. The core keeps the colour, so a badge in a colour of the theme is set again when the theme changes.
+function Panel:setBadge(text, color) end
 
 ---Asks for the panel to be drawn again.
 function Panel:redraw() end
@@ -193,13 +223,19 @@ function Panel:redraw() end
 ---@param height? number The text cursor's height, in surface pixels; 0 if missing.
 function Panel:setTextInput(accept, x, y, width, height) end
 
+---Finds where the title bar of the panel's OS window shows the button of ecs.titleButtons that runs a function, as its last frame drew it,
+---from the panel's corner, in its surface pixels, so a popup can open below the button.
+---@param functionName string The function, such as "onlr.palette".
+---@return { x: number, y: number, width: number, height: number }? rect The button's rectangle, negative when it is above or to the left of the panel; nil while the panel is not shown, or the title bar does not show the button: it has no title bar, is too narrow, or has no such button.
+function Panel:findTitleButton(functionName) end
+
 ---Sets the types of data that the panel accepts when data is dropped on it, such as "color" or "file-list".
 ---Data from other applications is "file-list", a list of paths, or "text". A new call replaces the list.
 ---@param types string[] The data types the panel accepts; an empty list accepts none.
 function Panel:acceptDrops(types) end
 
 ---Starts dragging data from the panel, while a pointer button that was pressed on it is held, usually from its pointerDown or pointerMove event.
----The panel then gets no pointer moves until the release, and still gets its pointerUp. On release, the panel under the pointer that accepts the type gets a drop event. Escape cancels.
+---The panel then gets no pointer moves until the release, and still gets its pointerUp; another panel under the pointer gets them. The panel under the pointer that accepts the type gets dragOver at each move, this panel too, and dragLeave when the data leaves it. On release, it gets dragLeave, then a drop event. Escape cancels, and sends dragLeave.
 ---@param type string The type of the data, such as "color".
 ---@param value? any The data: a value as in saved state.
 ---@return true|nil ok true if the drag started.
@@ -207,12 +243,49 @@ function Panel:acceptDrops(types) end
 function Panel:startDrag(type, value) end
 
 ---Opens a popup next to a rectangle of the shown panel: below it, or above it if there is no room below.
----It closes when code closes it, on a press outside every popup, on Escape if it is a menu, and when the panel closes, fails or is hidden.
+---It closes when code closes it, on a press outside every popup while a menu is open, on Escape if it is a menu, and when the panel closes, fails or is hidden.
 ---@param desc ecs.PopupDesc The popup's type, place, size and functions.
 ---A desc without draw or a size above 0 is a misuse (ecs.check).
 ---@return ecs.Popup? popup The popup, which closes, draws again and resizes it; nil if the panel is not shown.
 ---@return string? message Why the popup is not opened.
 function Panel:openPopup(desc) end
+
+---An entry of a menu that the core shows (Panel:openMenu): it runs a function by its name, or its onClick; one with entries opens a submenu;
+---a line and a heading only set entries apart.
+---@class ecs.MenuEntry
+---@field label? string What it says; the description of the function it runs if missing.
+---@field run? string The name of a service function it runs on the menu's panel, void(handle<ecs.panel>) or void(). It shows the keys bound to it, and is dimmed, with why in its tooltip, when it cannot run now.
+---@field onClick? fun() What it runs instead, after the menu closes.
+---@field keys? string Text of keys shown at its end, such as "Ctrl+D"; the keys bound to its function if missing.
+---@field tooltip? string Shown when the pointer rests on it, such as why it cannot be used now.
+---@field enabled? boolean false shows it dimmed, and it runs nothing; true if missing.
+---@field checked? boolean true: it is on, and shows a mark in place of its keys.
+---@field entries? ecs.MenuEntry[] A submenu's entries, which open beside it.
+---@field line? boolean true: a line between entries, which has nothing else.
+---@field heading? boolean true: its label names the entries below it, which a line sets apart; it cannot be chosen.
+
+---Opens a menu of entries at the pointer, over the shown panel, as its right click would, or near the panel's top left corner when the pointer is
+---not over it. The core draws it as it draws its own menus, and closes any other menu of the core. Long menus scroll. Choosing an entry closes the
+---menu, then runs its function on the panel, or its onClick. The menu closes when the panel closes, fails or is hidden.
+---An entry with no label and no run is a misuse (ecs.check).
+---@param entries ecs.MenuEntry[] The entries, in order.
+---@return true|nil ok true if the menu opened.
+---@return string? message Why not: the panel is not shown.
+function Panel:openMenu(entries) end
+
+---Shows the tool's tooltip below an anchor of the shown panel, as a popup's, or above it if there is no room below, in place of any other tooltip. The core
+---draws it, as it draws its own: the text, wrapped, and the keys that do the same, dimmed below it. It takes no pointer events. It stays until it
+---is hidden, another shows, or the panel closes, fails or is hidden; the plugin decides when it is due and when it goes.
+---@param x number The anchor's left edge, in the panel's surface pixels; it may lie anywhere in the panel's OS window.
+---@param y number Its top.
+---@param height number Its height.
+---@param text? string The text.
+---@param keys? string The keys that do the same, such as "Ctrl+S". A tooltip without text and keys is a misuse (ecs.check).
+---@return boolean shown false if the panel is not shown.
+function Panel:showTooltip(x, y, height, text, keys) end
+
+---Hides the tool's tooltip, if the panel or one of its popups showed it.
+function Panel:hideTooltip() end
 
 ---The picture a panel draws into: a handle of type ecs.surface, which a panel can pass to a service that draws. It is valid only while draw runs.
 ---A GPU surface is a texture that the gpu standard plugin draws into, with gpu.frame(surface); it has no pixels, so its methods raise an error.
@@ -254,27 +327,56 @@ function Surface:getPixel(x, y) end
 
 ---Copies a row of pixels, clipped to the surface. Lua only: C writes the surface's pixels directly.
 ---@param y integer The row.
----@param bytes string ARGB pixels, 4 bytes each in native byte order.
+---@param bytes string|string.buffer|ffi.cdata* ARGB pixels, 4 bytes each in native byte order.
 ---@param x? integer The first pixel's column; 0 if missing.
 function Surface:setRow(y, bytes, x) end
 
----@alias ecs.PanelEventType "pointerDown"|"pointerUp"|"pointerMove"|"wheel"|"keyDown"|"keyUp"|"focused"|"unfocused"|"shown"|"hidden"|"resized"|"drop"|"text"
+---@alias ecs.PanelEventType "pointerDown"|"pointerUp"|"pointerMove"|"wheel"|"keyDown"|"keyUp"|"focused"|"unfocused"|"shown"|"hidden"|"resized"|"drop"|"text"|"dragOver"|"dragLeave"|"pointerLeave"
 
 ---@class ecs.PopupDesc
----@field type? "menu"|"tooltip" A menu takes the key presses while it is open, and Escape closes it; a tooltip takes none. "menu" if missing.
----@field anchor? { x: number, y: number, width: number, height: number } The rectangle of the panel it opens next to, in the panel's surface pixels.
+---@field type? "menu"|"tooltip" A menu takes the key presses while it is open, and Escape closes it; a tooltip takes no key presses and no pointer events, which go to what is under it. "menu" if missing.
+---@field anchor? { x: number, y: number, height: number } The left edge, the top and the height of what it opens next to, in the panel's surface pixels.
 ---@field width number In layout units.
 ---@field height number In layout units.
 ---@field draw fun(surface: ecs.Surface) Draws the popup; what it leaves out is transparent.
----@field event? fun(event: ecs.PanelEvent) Gets pointer, wheel and key events, with positions in the popup's surface pixels.
+---@field event? fun(event: ecs.PanelEvent) Gets pointer, wheel and key events, with positions in the popup's surface pixels, and text events while it accepts text (Popup:setTextInput); a tooltip gets none.
 ---@field closed? fun() Says the popup has closed; it is invalid afterwards.
 
 ---A popup of a panel: a handle of type ecs.popup.
 ---@class ecs.Popup
 local Popup = {}
 
----Closes the popup. Its closed function runs after the current callback returns.
+---Closes the popup, and the popups opened from it before it. Its closed function runs after the current callback returns.
 function Popup:close() end
+
+---Opens a popup from this one, such as a submenu from its menu: beside this popup, to its right, or to its left if there is no room on the right,
+---with its top at the anchor's. It belongs to this popup's panel, and closes with this popup, before it.
+---@param desc ecs.PopupDesc The popup's type, size and functions; its anchor's y is in this popup's surface pixels, and its x and height are not used.
+---A desc without draw or a size above 0 is a misuse (ecs.check).
+---@return ecs.Popup? popup The popup; nil if this popup has closed or its panel is not shown.
+---@return string? message Why the popup is not opened.
+function Popup:openPopup(desc) end
+
+---Shows the tool's tooltip below an anchor of the popup, as Panel:showTooltip does for a panel. A tooltip shows no tooltip.
+---@param x number The anchor's left edge, in the popup's surface pixels.
+---@param y number Its top.
+---@param height number Its height.
+---@param text? string The text.
+---@param keys? string The keys that do the same.
+---@return boolean shown false if the popup has closed or is not shown yet.
+function Popup:showTooltip(x, y, height, text, keys) end
+
+---Hides the tool's tooltip, if this popup showed it. It also goes when the popup closes.
+function Popup:hideTooltip() end
+
+---Starts dragging data from the popup, as Panel:startDrag does from a panel, while a pointer button that was pressed on the popup is held.
+---The popup gets no pointer moves until the release, and still gets its pointerUp; the data lands on a panel, not on a popup. Escape cancels the
+---drag, and leaves the popup open.
+---@param type string The type of the data, such as "color".
+---@param value? any The data: a value as in saved state.
+---@return true|nil ok true if the drag started.
+---@return string? message Why no drag starts: no pointer button that was pressed on the popup is held.
+function Popup:startDrag(type, value) end
 
 ---Asks for the popup to be drawn again.
 function Popup:redraw() end
@@ -284,22 +386,43 @@ function Popup:redraw() end
 ---@param height number The new height, in layout units.
 function Popup:setSize(width, height) end
 
+---Says whether a menu popup accepts typed text, and where its text cursor is, as Panel:setTextInput does for a panel. While it is the newest
+---menu and accepts text, it gets text events, the keys that type text type it, and the system's input method shows its window beside the
+---cursor. A tooltip accepts none.
+---@param accept boolean true: it accepts typed text; false: it does not.
+---@param x? number The text cursor's rectangle, in the popup's surface pixels; 0 if missing.
+---@param y? number The rectangle's top; 0 if missing.
+---@param width? number The rectangle's width; 0 if missing.
+---@param height? number The rectangle's height; 0 if missing.
+function Popup:setTextInput(accept, x, y, width, height) end
+
+---@class ecs.PopupItem
+---@field label string
+---@field keys? string Text of the keys that run it.
+---@field enabled? boolean The user can choose it; true if missing.
+---@field chosen? boolean It is the entry that Return runs.
+
+---Says which entries a menu popup shows, in order, and which is chosen, so a test can read them. Call it again when they change.
+---@param items ecs.PopupItem[] The entries.
+function Popup:setItems(items) end
+
 ---@class ecs.PanelEvent
 ---@field type ecs.PanelEventType
 ---@field shift boolean
 ---@field ctrl boolean
 ---@field alt boolean
 ---@field super boolean
----@field x? number For pointer, wheel and drop events.
----@field y? number For pointer, wheel and drop events.
+---@field x? number For pointer, wheel, dragOver and drop events.
+---@field y? number For pointer, wheel, dragOver and drop events.
 ---@field button? integer For pointerDown and pointerUp.
+---@field clicks? integer For pointerDown and pointerUp: the press's place in a row of quick presses there, as the system counts them; 2 for a double click.
 ---@field scrollX? number For wheel events.
 ---@field scrollY? number For wheel events.
 ---@field key? string SDL's key name, for keyDown and keyUp.
 ---@field width? number For shown and resized.
 ---@field height? number For shown and resized.
----@field dataType? string For drop: the type of the dropped data, such as "color" or "file-list".
----@field value? any For drop: the dropped data.
+---@field dataType? string For dragOver and drop: the type of the data, such as "color" or "file-list".
+---@field value? any For dragOver and drop: the data.
 ---@field text? string For text: the typed text, UTF-8.
 
 ---@class ecs.PanelTypeDesc
@@ -308,8 +431,7 @@ function Popup:setSize(width, height) end
 ---@field surface? "pixels"|"gpu" "pixels" if missing; "gpu" gives draw a GPU texture, which the gpu standard plugin draws into.
 ---@field stateVersion? integer The version of the saved state.
 ---@field continuous? boolean true: draw runs every frame while the panel is shown, for animation. false, or missing: draw runs only when the panel is shown, resized or asks with panel:redraw().
----@field minWidth? number In layout units.
----@field minHeight? number In layout units.
+---@field redrawOn? string[] Names of events, such as "files.changed": each one emitted draws every panel of the type again. An event may be declared later or never.
 ---@field create? fun(panel: ecs.Panel, saved: any, version: integer): any Gives the panel's state.
 ---@field destroy? fun(state: any)
 ---@field draw? fun(state: any, surface: ecs.Surface, seconds: number) Seconds since the panel was last drawn.
@@ -322,7 +444,7 @@ ecs.panel = {}
 
 ---Registers a panel type.
 ---@param desc ecs.PanelTypeDesc The type's local name, title, surface and functions.
----A registration that is not valid, such as a second one of a name, is a misuse (ecs.check).
+---A registration that is not valid, such as a second one of a name, or a redrawOn event of a plugin that this one does not depend on, is a misuse (ecs.check).
 function ecs.panel.registerType(desc) end
 
 ---Adds a service function to the panel menu of a type. Its signature is "void(handle<ecs.panel>)" or "void()".
@@ -345,6 +467,9 @@ function ecs.panel.listTypes() end
 ---Restarts the focused panel from its last saved state, if it failed. Keys can run it.
 function ecs.panel.restart() end
 
+---Reloads the plugin of the focused panel's type, as ecs.plugins.reload does. Keys can run it.
+function ecs.panel.reloadPlugin() end
+
 -- Layout and workspaces
 
 ---"window" is a new pop-out window, which needs no target.
@@ -361,6 +486,7 @@ function ecs.panel.restart() end
 ---@field moveToWorkspace8 fun() Moves the focused panel into workspace 8's focused group. Keys can run it.
 ---@field moveToWorkspace9 fun() Moves the focused panel into workspace 9's focused group. Keys can run it.
 ---@field moveToWorkspace10 fun() Moves the focused panel into workspace 10's focused group. Keys can run it.
+---@field moveToNewWorkspace fun() Moves the focused panel into a new workspace, after the last one and named after the panel's title; the current workspace stays shown. A tool has at most 10 workspaces. Keys can run it.
 ecs.layout = {}
 
 ---Finds a panel by its id.
@@ -368,7 +494,12 @@ ecs.layout = {}
 ---@return ecs.Panel? panel The panel, or nil if no open panel has the id.
 function ecs.layout.findPanel(id) end
 
----Opens a panel.
+---Finds an open panel of a type: one in the current workspace first, then one in any workspace.
+---@param type string The panel type's full name, such as "console.log".
+---@return ecs.Panel? panel The panel, or nil if no open panel has the type.
+function ecs.layout.findByType(type) end
+
+---Opens a panel. Not in a panel's or popup's draw.
 ---@param type string The panel type, such as "canvas.view".
 ---@param saved? any The saved state the panel starts from.
 ---@param target? ecs.Panel The panel to open it next to.
@@ -377,7 +508,7 @@ function ecs.layout.findPanel(id) end
 ---@return string? message Why the panel is not opened.
 function ecs.layout.open(type, saved, target, zone) end
 
----Moves a panel next to another one, also from another workspace or OS window; or out into a new pop-out window with the zone "window". A panel alone in its OS window stays.
+---Moves a panel next to another one, also from another workspace or OS window; or out into a new pop-out window with the zone "window". A panel alone in its OS window stays. Not in a panel's or popup's draw.
 ---@param panel ecs.Panel The panel to move.
 ---@param target? ecs.Panel Needed, except with the zone "window".
 ---@param zone? ecs.Zone "center" if missing.
@@ -385,7 +516,7 @@ function ecs.layout.open(type, saved, target, zone) end
 ---@return string? message Why the panel did not move.
 function ecs.layout.move(panel, target, zone) end
 
----Closes a panel. If it has unsaved work, the user is asked first and may cancel.
+---Closes a panel. If it has unsaved work, the user is asked first and may cancel. Not in a panel's or popup's draw.
 ---Keys run ecs.layout.close as the user's close: it closes the focused panel, unless its group is locked.
 ---@param panel ecs.Panel The panel to close.
 ---@return boolean closed true if the panel closed; false if the user kept its unsaved work.
@@ -478,8 +609,13 @@ function ecs.workspace.switch(number) end
 -- App
 
 ---@class ecs.app
----@field menu fun() Shows the tool's menu: the functions that the setting ecs.toolMenu names, the workspaces, then reset the layout and quit. A right click on the title bar opens it too. Keys can run it.
+---@field menu fun() Opens the title bar's menus, the tool's menu: their first one, where Left and Right go to the others; or, when the title bar does not show them all, one menu with them as submenus near the focused panel. Keys can run it.
 ecs.app = {}
+
+---Adds one of the plugin's functions to the title bar's menu Tools. Its signature is "void(handle<ecs.panel>)" or "void()".
+---@param functionName string The plugin's service function the entry runs, such as "settings.open".
+---A function that is not the plugin's is a misuse (ecs.check).
+function ecs.app.addMenuEntry(functionName) end
 
 ---Quits, as the main window's close button does: the user is asked about unsaved work first and may cancel. Keys can run it.
 function ecs.app.quit() end
@@ -498,7 +634,7 @@ function ecs.app.quit() end
 ---@class ecs.plugins
 ecs.plugins = {}
 
----Lists every plugin in the plugin folders, loaded or not.
+---Lists every plugin in the plugin folders, loaded or not; a plugin whose manifest is not valid is reported in the log and left out.
 ---@return ecs.PluginInfo[] plugins
 function ecs.plugins.list() end
 
@@ -537,11 +673,19 @@ function ecs.plugins.reload(name) end
 ---@field longest number Its longest call, in seconds.
 ---@field calls integer
 
+---A Lua function's time in the last whole second, as LuaJIT's sampling profiler counted it, as ecs.profile.get gives it.
+---@class ecs.ProfileFunction
+---@field name string Its file, from its plugin's folder, and its name or the line where it starts, such as "init.lua:element".
+---@field plugin string The plugin whose folder holds the file; "ecs" for the core's own Lua code.
+---@field samples integer The samples that found it running, one each millisecond.
+---@field seconds number Its time in that second, from its samples.
+
 ---Where the main thread's time went, as ecs.profile.get gives it.
 ---@class ecs.Profile
 ---@field passes ecs.ProfilePass[] The last passes of the main loop, the oldest first.
 ---@field plugins ecs.ProfileTime[] The plugins whose code ran in the last whole second, the most time first.
 ---@field panels ecs.ProfileTime[] The panels that drew in the last whole second, the most time first.
+---@field functions ecs.ProfileFunction[] The 50 Lua functions that took the most of the last whole second, the most first.
 
 ---@class ecs.profile
 ecs.profile = {}
@@ -598,18 +742,21 @@ function ecs.session.listSessions() end
 ---@class ecs.key
 ecs.key = {}
 
----Gives a function a default key for one of the plugin's panel types. Presets and the user's settings can change it.
----@param panelType string One of the plugin's panel types, by its full name, such as "canvas.view".
+---Gives a function a default key: for one of the plugin's panel types; with the plugin's own name, for all of its panel types; or, with the scope
+---"prefix", after the core prefix for one of the plugin's own functions. A key for a panel type wins over the same key for the plugin.
+---The core's keys after the prefix win over a plugin's. Presets and the user's settings can change it.
+---@param scope string One of the plugin's panel types, by its full name, such as "canvas.view", the plugin's name, such as "canvas", or "prefix".
 ---@param key string A key combination, such as "Ctrl+E".
 ---@param functionName string A service function, such as "canvas.clear".
----A panel type that is not the plugin's, or a text that is not a key combination, is a misuse (ecs.check).
-function ecs.key.bind(panelType, key, functionName) end
+---A scope that is neither the plugin's name nor one of its panel types, a function after the prefix that is not the plugin's, or a text that is not
+---a key combination, is a misuse (ecs.check).
+function ecs.key.bind(scope, key, functionName) end
 
 ---A key binding of the keys tables in effect, as ecs.key.list gives it.
 ---@class ecs.KeyBinding
 ---@field key string The key combination, as written.
 ---@field function string|false The function it runs, or false for a key that it removes from the layers below.
----@field scope string? nil for the whole tool, "prefix" for the keys after the core prefix, or a panel type.
+---@field scope string? nil for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, or a panel type.
 ---@field layer "default"|"preset"|"user"
 ---@field workspace boolean It comes from the current workspace's keys.
 ---@field active boolean It is the binding of its key that runs in its scope.
@@ -628,7 +775,8 @@ function ecs.key.list() end
 
 ---Changes a key in the user's settings file and writes the file. The tool's own part of the file is changed if it binds the key in the scope already,
 ---and the part for every tool otherwise.
----@param scope string? nil for the whole tool, "prefix" for the keys after the core prefix, or a panel type, such as "canvas.view".
+---@param scope string? nil for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, such as
+---"canvas", or a panel type, such as "canvas.view".
 ---@param key string A key combination, such as "Ctrl+E".
 ---@param functionName string|false|nil A function's name binds the key; false removes it from the layers below; nil takes the user's binding away.
 ---@return true|nil ok true if the key is set and written.
@@ -653,7 +801,7 @@ ecs.event = {}
 
 ---Declares an event that the plugin emits.
 ---@param name string The local name, such as "changed"; the event is "canvas.changed".
----@param description? string What the event says, for the user and for other plugins.
+---@param description string What the event says, for the user and for other plugins.
 function ecs.event.declare(name, description) end
 
 ---Emits a declared event of the plugin.
@@ -699,7 +847,7 @@ function ecs.handle.value(handle, name) end
 
 -- Structs
 
----Plain data with fixed fields, typed by name, such as "geometry.vec2": a table of its fields, with its type's methods and operators.
+---Plain data with fixed fields, typed by name, such as "geometry.vec2": cdata of its type's own FFI type, laid out as C, with its type's methods and operators. A function also takes a table of its fields.
 ---@class ecs.Struct: { [string]: any }
 
 ---@class ecs.struct
@@ -710,22 +858,23 @@ ecs.struct = {}
 ---@param fields string Its fields in order, as a signature writes parameters: "float x, float y". A field may be a list of a fixed length, "float m[16]", or another struct, "struct<geometry.vec2> position"; a struct of one list without a name, "float[16]", is that list. Fields are bool, int, int64, float, double, color or struct.
 function ecs.struct.register(name, fields) end
 
----Makes a function of the plugin a method of one of its struct types, so Lua calls it on a struct: `a:length()`. A method named add, sub, mul, div, unm, eq, lt, le, len or tostring is also Lua's operator: `a + b` calls add.
+---Makes a function of the plugin a method of one of its struct types, so Lua calls it on a struct: `a:length()`. A method named add, sub, mul, div, mod, pow, unm, concat, eq, lt, le, len or tostring is also Lua's operator: `a + b` calls add.
 ---@param type string The struct type's local name, such as "vec2".
 ---@param method string The method's name, such as "length".
 ---@param functionName string The local name of one of the plugin's functions, registered with ecs.service.register, whose first parameter is a struct of the type.
 function ecs.struct.addMethod(type, method, functionName) end
 
----Makes a struct from a table of its fields, with the methods of its type. Other fields of the table are left out.
+---Makes a struct from a table of its fields, or a copy of a struct of its type. Other fields of the table are left out. Lua only: in C, a struct is a
+---C structure with the fields in their order, which C declares and copies as any other.
 ---@param name string The struct type, by its full name, such as "geometry.vec2".
----@param fields table A table with every field of the type.
+---@param fields table|ecs.Struct A table with every field of the type, or a struct of the type.
 ---@return ecs.Struct struct The new struct.
 function ecs.struct.new(name, fields) end
 
 -- Services
 
 ---@class ecs.ServiceFunction
----@field sig string The signature, such as "int(string count, float scale)". Types: void, bool, int, int64, float, double, color, string, buffer, value, handle<name>, struct<name>, fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
+---@field sig string The signature, such as "int(string count, float scale)". Types: void, bool, int, int64, float, double, color, string, buffer, value, value<Type> (a value whose Lua type is Type), handle<name> (handle<name>? when it may be nil), struct<name>, fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
 ---@field doc? string One line that says what the function does, which menus show. Lines after it say what its parameters and result are: "@param name text" for a parameter the signature names, and "@return text".
 ---@field fn function
 
@@ -780,7 +929,7 @@ function ecs.clipboard.getText() end
 
 ---Puts data of a type on the system's clipboard, such as a PNG image.
 ---@param mimeType string Such as "image/png".
----@param bytes string The data.
+---@param bytes string|string.buffer|ffi.cdata* The data.
 ---@return boolean ok true if the clipboard took the data.
 function ecs.clipboard.setData(mimeType, bytes) end
 
@@ -788,6 +937,17 @@ function ecs.clipboard.setData(mimeType, bytes) end
 ---@param mimeType string Such as "image/png".
 ---@return string? bytes The data, or nil if the clipboard holds none of that type.
 function ecs.clipboard.getData(mimeType) end
+
+-- Paths
+
+---@class ecs.path
+ecs.path = {}
+
+---Makes a path absolute and plain, so two paths of one file compare equal: a relative path starts at the program's folder,
+---/ separates its folders, the . and .. it passes through are left out, and it ends with / only when it ended with a separator.
+---@param path string Such as "art/../levels/one" or "C:\\Game\\art".
+---@return string full Such as "/home/me/tool/levels/one" or "C:/Game/art".
+function ecs.path.full(path) end
 
 -- Dialogs
 
@@ -859,7 +1019,8 @@ function ecs.dialog.showMessage(title, message, buttons) end
 ---@field height? number A pop-out window's height, in layout units.
 
 ---A keys table: a key combination runs the function it names, and false removes a key that a lower layer binds.
----prefix holds the keys after the core prefix, and a field named after a panel type the keys that work while such a panel has focus.
+---prefix holds the keys after the core prefix, a field named after a panel type the keys that work while such a panel has focus, and a field named
+---after a plugin the keys that work while a panel of any of its types has focus.
 ---@class ecs.Keys
 ---@field prefix? table<string, string|false>
 ---@field [string] string|false|table<string, string|false>
@@ -892,6 +1053,7 @@ function ecs.dialog.showMessage(title, message, buttons) end
 ---@field pluginState? table<string, { state: any, stateVersion: integer }> Each plugin's own state.
 ---@field enabled? string[] Plugins the user enabled that the preset does not depend on.
 ---@field disabled? string[] Plugins the user disabled, with the plugins that depend on them.
+---@field preset? string The preset the session came from, by its name or its path, which gives its fields again when the session opens; the session keeps workspaces, currentWorkspace, pluginState, enabled and disabled.
 
 ---The user's settings file, or the core's settings file. A field whose name has a dot is a setting.
 ---@class ecs.SettingsFile
@@ -900,5 +1062,45 @@ function ecs.dialog.showMessage(title, message, buttons) end
 ---@field plugins? string[] Plugins that every tool loads.
 ---@field tools? table<string, table<string, any>> Settings for one tool, by its app id.
 ---@field themes? table<string, table<string, any>> Values of settings for each theme, by its name, "dark" or "light", which add to the core's.
+
+-- utf8, which plugins have from lua-compat-5.3 as Lua 5.3 has it, and LuaJIT lacks (DESIGN 9.6)
+
+---@class utf8lib
+---@field charpattern string The pattern of one UTF-8 character.
+utf8 = {}
+
+---Gives the UTF-8 text of code points.
+---@param ... integer
+---@return string
+function utf8.char(...) end
+
+---Gives an iterator over a text's characters: their positions and code points.
+---@param text string
+---@return fun(text: string, position: integer): integer, integer
+---@return string
+---@return integer
+function utf8.codes(text) end
+
+---Gives the code points of the characters that start between two positions.
+---@param text string
+---@param i? integer 1 if missing.
+---@param j? integer i if missing.
+---@return integer ...
+function utf8.codepoint(text, i, j) end
+
+---Gives the number of characters that start between two positions, or nil and the position of the first invalid byte.
+---@param text string
+---@param i? integer 1 if missing.
+---@param j? integer -1 if missing.
+---@return integer?
+---@return integer? invalid
+function utf8.len(text, i, j) end
+
+---Gives the position where the n-th character, counted from i, starts.
+---@param text string
+---@param n integer
+---@param i? integer 1 if n is 0 or more, #text + 1 otherwise.
+---@return integer?
+function utf8.offset(text, n, i) end
 
 return ecs

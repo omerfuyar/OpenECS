@@ -24,6 +24,9 @@ SHUWUR SHUResult ECSIServices_DeclareSettings(void);
 /// @brief Destroys the objects of every handle Lua still holds, before the plugins shut down (DESIGN 2.4).
 void ECSIServices_DestroyHandles(void);
 
+/// @brief Frees the calling thread's last failure, which ECS_Fail kept. A worker or pool thread calls it as it ends.
+void ECSIServices_EndThread(void);
+
 /// @brief Frees every registered function, handle type and kept callback, once the plugins have shut down, since their Destroy may still call functions.
 void ECSIServices_Terminate(void);
 
@@ -37,7 +40,7 @@ void ECSIServices_PushHandle(const char *type, void *object);
 
 /// @brief Reads a Lua handle of a type. Raises a Lua error if the value is not a handle of that type, or its object or type is gone.
 /// @param index Index of the handle on the Lua stack.
-/// @param type Name of the handle type.
+/// @param type Name of the handle type. For the core's types it lives until exit, as a literal does, so its address finds the type again.
 /// @return The object.
 void *ECSIServices_CheckHandle(int index, const char *type);
 
@@ -54,12 +57,6 @@ void ECSIServices_PushHandleMetatable(const char *type);
 /// @param name Name of the type; it starts with the plugin's name.
 /// @return SHUResult_Ok, SHUResult_ErrBadData if the name is taken or not the plugin's, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIServices_RegisterLuaHandleType(ECSPlugin plugin, const char *name);
-
-/// @brief Registers one of the core's struct types, whose name starts with "ecs." (10.11).
-/// @param name Full name of the type, such as "ecs.rect".
-/// @param fields Its fields, as ECSStruct_Register takes them.
-/// @return SHUResult_Ok, SHUResult_ErrBadData if the name is taken or the fields cannot be read, or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSIServices_RegisterCoreStruct(const char *name, const char *fields);
 
 /// @brief Pushes a new struct of a type made from the table at an index of the stack: its fields checked and copied, with the type's metatable. Raises a Lua error if the type is not registered, or a field is missing or of another type.
 /// @param index Stack index of the table.
@@ -90,11 +87,32 @@ void ECSIServices_RemovePlugin(ECSPlugin plugin);
 /// @return SHUResult_Ok, SHUResult_ErrBadData if the name or signature is invalid or the name is taken, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIServices_RegisterCore(const char *name, ECSFunction function, const char *signature, const char *description);
 
+/// @brief Pushes a Lua function that calls one of the core's functions through the FFI, for the methods of the core's handles. The function must run
+/// no Lua, and checks its arguments with ECS_Check. No name finds it: it is not a service, and keys do not run it.
+/// @param name Full name of the function, which errors name, such as "ecs.surface.fill".
+/// @param function The function.
+/// @param signature The function's signature.
+/// @return SHUResult_Ok, SHUResult_ErrBadData if the signature is invalid, or SHUResult_ErrAllocation; nothing is pushed when it fails.
+SHUWUR SHUResult ECSIServices_PushCoreMethod(const char *name, ECSFunction function, const char *signature);
+
+/// @brief Whether a function can be bound to keys: it is registered, and its signature is void() or void(handle<ecs.panel>).
+/// @param name Name of the function.
+/// @return True if a key can run it.
+bool ECSIServices_IsBindable(const char *name);
+
 /// @brief Calls a function that a key is bound to. It takes no arguments, or the focused panel.
 /// @param name Name of the function.
 /// @param focus The focused panel, or nullptr.
 /// @return SHUResult_Ok, SHUResult_ErrNotFound if no function has the name, or SHUResult_ErrBadData if its signature is neither void() nor void(handle<ecs.panel>). Errors are reported.
 SHUResult ECSIServices_CallBound(const char *name, ECSPanel focus);
+
+/// @brief Calls a function with Lua values, for a test. They are checked and passed as a Lua plugin's call passes them, and a callback among them belongs to no plugin.
+/// @param state The state whose stack holds the values on top.
+/// @param name Name of the function.
+/// @param count Number of values on top of the stack, which the call takes.
+/// @param retResults Gets the number of the function's results, which replace the values on the stack.
+/// @return SHUResult_Ok; SHUResult_ErrNotFound if no function has the name, with nothing changed on the stack; or SHUResult_ErrBadData if the call raised an error, whose message replaces the values.
+SHUResult ECSIServices_CallWithValues(lua_State *state, const char *name, int count, int *retResults);
 
 /// @brief Calls the function that a preset names in open, with the path of a file. It reports a function that is missing or has another signature.
 /// @param name Name of the function. Its signature must be void(string).

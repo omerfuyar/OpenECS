@@ -1,6 +1,6 @@
 #pragma once
 
-// Menus: the core's bindable functions, such as ecs.layout.close and ecs.layout.lock, and the panel and group menus that offer them.
+// Menus: the core's bindable functions, such as ecs.layout.close and ecs.layout.lock, and the panel menu that offers them.
 
 #include "interface/Panels.h"
 
@@ -15,11 +15,28 @@ SHUWUR SHUResult ECSIMenus_Initialize(void);
 /// @brief Closes the menus and frees their entries.
 void ECSIMenus_Terminate(void);
 
-/// @brief Checks whether a core function can act on a panel now, so menus and the list of prefix keys offer it.
+/// @brief Checks whether a function can act on a panel now, so the list of prefix keys offers it, and menus show it undimmed.
 /// @param function Name of the function.
-/// @param panel The focused panel, or nullptr.
+/// @param panel The focused panel, or the panel a menu is for, or nullptr.
 /// @return true if it can.
 bool ECSIMenus_Offers(const char *function, ECSPanel panel);
+
+/// @brief Says why a function cannot act on a panel now, as a dimmed menu entry's tooltip says it.
+/// @param function Name of the function.
+/// @param panel The focused panel, or the panel a menu is for, or nullptr.
+/// @return Why, a static text, or nullptr if it can.
+const char *ECSIMenus_WhyNot(const char *function, ECSPanel panel);
+
+/// @brief Closes a plugin's menu whose panel closed, failed or is hidden, and shows the tooltip of a menu's entry that is due. Call it in each pass of
+/// the main loop, after the popups of hidden panels close.
+void ECSIMenus_Update(void);
+
+/// @brief Gets how long until the tooltip of a menu's entry is due, so the main loop wakes for it.
+/// @return The milliseconds, 0 if it is due, or -1 if none waits.
+i32 ECSIMenus_GetWait(void);
+
+/// @brief Removes the functions a plugin added to the menu Tools.
+void ECSIMenus_RemovePlugin(ECSPlugin plugin);
 
 /// @brief Gets the label of a function: what it does to a panel now, or its description.
 /// @param function Name of the function.
@@ -38,16 +55,25 @@ usz ECSIMenus_GetOrder(const char *function);
 /// @param y Vertical position in layout units.
 void ECSIMenus_OpenPanelMenu(ECSPanel panel, f32 x, f32 y);
 
-/// @brief Opens the menu of a group at a point. Its shown panel gets the focus.
-/// @param shownPanel The group's shown panel.
-/// @param x Horizontal position in layout units.
-/// @param y Vertical position in layout units.
-void ECSIMenus_OpenGroupMenu(ECSPanel shownPanel, f32 x, f32 y);
+/// @brief Gives the title bar its menus and buttons from the settings ecs.titleMenus and ecs.titleButtons, as they are now, and the text of a tooltip that is due.
+/// Call it in each pass of the main loop, before a frame is drawn.
+void ECSIMenus_UpdateTitleBar(void);
 
-/// @brief Opens the tool's menu at a point: the functions that the setting ecs.toolMenu names, the workspaces, then reset the layout and quit.
-/// @param x Horizontal position in layout units.
+/// @brief Handles a press of the main button on the title bar: a menu opens below its part, and a button runs its function.
+/// @param x Horizontal position in layout units, in the event window.
 /// @param y Vertical position in layout units.
-void ECSIMenus_OpenToolMenu(f32 x, f32 y);
+/// @return true if the press was on one of them.
+bool ECSIMenus_PressTitle(f32 x, f32 y);
+
+/// @brief Gives the entries of the deepest open menu, which takes the keys, and where it is, for tests. A heading cannot be chosen, and an entry that opens a submenu has no keys.
+/// @param retItems Gets an stb_ds array of the entries, which the caller frees with arrfree. Their texts are valid until a menu opens or closes.
+/// @param retRect Gets the menu's rectangle, in the layout units of its OS window.
+/// @param retWindow Gets the number of that OS window, as ECSIWindow_Get counts them.
+/// @return true if a menu is open.
+bool ECSIMenus_GetItems(ECSPopupItem **retItems, SDL_FRect *retRect, usz *retWindow);
+
+/// @brief Checks whether the core's menus are open, which take every pointer event.
+bool ECSIMenus_IsOpen(void);
 
 /// @brief Gives an event to the open menus. Pointer and key events go to the menus only; keys go to the deepest one.
 /// @param event The event.

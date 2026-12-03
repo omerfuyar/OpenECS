@@ -15,6 +15,7 @@ typedef enum ECSISettingsLayer
     ECSISettingsLayer_Theme,    // the values of the theme that ecs.theme chooses
     ECSISettingsLayer_Preset,
     ECSISettingsLayer_User, // the user's settings file, which ECSSetting_Set writes
+    ECSISettingsLayer_Run,  // values for this run only, which ECSSetting_SetForRun sets and no file keeps
     ECSISettingsLayer_Count,
 } ECSISettingsLayer;
 
@@ -33,7 +34,11 @@ SHUWUR SHUResult ECSISettings_Initialize(const char *corePath, const ECSValue *p
 /// @return SHUResult_Ok or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const char *presetPath);
 
-/// @brief Builds the theme layer from the theme that ecs.theme chooses: "dark", "light", or with "system" the one the system prefers. Settings whose value in effect may have changed are told. Call it after SDL starts, when ecs.theme changes and when the system's theme changes.
+/// @brief Adds the names of the themes that the settings files hold to an array, in the order of their names.
+/// @param names An stb_ds array of names, owned by the settings.
+void ECSISettings_ThemeNames(const char ***names);
+
+/// @brief Builds the theme layer from the theme that ecs.theme chooses: a theme's name, or with "system" "dark" or "light", as the system prefers. Settings whose value in effect may have changed are told. Call it after SDL starts, when ecs.theme changes and when the system's theme changes.
 void ECSISettings_ApplyTheme(void);
 
 /// @brief Reads a bool setting from the highest layer that sets it with a bool, before it is declared.
@@ -81,6 +86,12 @@ SHUWUR SHUResult ECSISettings_DeclareCore(const ECSSettingDesc *desc);
 /// @param defaultValue The default, or nullptr to take it from the description.
 /// @return SHUResult_Ok, SHUResult_ErrBadData if the description or the default is invalid or the name is taken, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISettings_DeclarePlugin(ECSPlugin plugin, const ECSSettingDesc *desc, const ECSValue *defaultValue);
+
+/// @brief Removes from a table of settings the values of the wrong type for a declared setting, which the settings ignore, so a session that keeps them
+/// does not keep them: it is written without them.
+/// @param settings A table of setting names and values.
+/// @return SHUResult_Ok or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSISettings_DropInvalid(ECSValue *settings);
 
 /// @brief Gets the keys table of a settings file (DESIGN 7.8): the core's, or the user's for every tool with the tool's own keys merged in, which win.
 /// @param layer ECSISettingsLayer_Core or ECSISettingsLayer_User.

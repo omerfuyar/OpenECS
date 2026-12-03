@@ -9,11 +9,11 @@ This is the only file written for agents. Everything else is written for humans.
 | File                       | What it holds                                                                                    |
 | -------------------------- | ------------------------------------------------------------------------------------------------ |
 | [README.md](README.md)     | Short introduction, cloning and building.                                                        |
-| [OVERVIEW.md](OVERVIEW.md) | What OpenECS is: scope, the line between core and plugins, principles and product decisions.     |
-| [DESIGN.md](DESIGN.md)     | How OpenECS is built: modules, interfaces, conventions, dependencies and rules for contributors. |
+| [DESIGN.md](DESIGN.md)     | What OpenECS is and how it is built: scope, principles, product decisions, modules, interfaces, conventions, dependencies and rules for contributors. |
+| [GUIDE.md](GUIDE.md)       | How to use a tool made with OpenECS: starting it, its files, and the first keys.                 |
 | [TODO.md](TODO.md)         | Open questions and pending tasks, of OpenECS and the repositories it ships.                      |
 
-Before you propose or change anything, read the Contents of OVERVIEW.md and DESIGN.md, then every section the task touches. Read DESIGN.md section 1 before you write code.
+Before you propose or change anything, read the Contents of DESIGN.md, then section 0 and every section the task touches. Read DESIGN.md section 1 before you write code.
 
 | Path            | What it holds                                                                                                                                                                                                                       |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -23,13 +23,12 @@ Before you propose or change anything, read the Contents of OVERVIEW.md and DESI
 | `examples/`     | Submodule: OpenECS-examples, examples for plugin authors (DESIGN.md, sections 17.6 and 17.7).                                                                                                                                       |
 | `dependencies/` | Third-party git submodules.                                                                                                                                                                                                         |
 | `resources/`    | Files the program loads at run time.                                                                                                                                                                                                |
-| `docs/`         | Screenshots that README.md shows.                                                                                                                                                                                                   |
 | `shuild.c`      | The build script (see README.md).                                                                                                                                                                                                   |
 | `.github/`      | Checks, release workflow and their scripts, rulesets and release descriptions (DESIGN.md, section 19).                                                                                                                              |
 | `.clang-format` | How clang-format formats the C code (DESIGN.md, section 1.6).                                                                                                                                                                       |
 | `.clang-tidy`   | What clang-tidy checks in the C code: names (DESIGN.md, sections 1.2 and 1.6), how complex functions are, and common bugs.                                                                                                                                               |
 | `.claude/`      | Claude Code's settings, skills and notes: it formats each C file it edits and never edits `dependencies/`; `skills/` holds procedures such as releases, and `notes.md` why the tools are set up as they are.                        |
-| `LICENSE.md`    | OpenECS's license, zlib.                                                                                                                                                                                                            |
+| `LICENSE.md`    | OpenECS's license, 0BSD.                                                                                                                                                                                                             |
 
 ## Current stage
 
@@ -45,7 +44,8 @@ The implementation has started. Build it in small milestones, and keep DESIGN.md
 6. **Do not be afraid** to delete things, to propose the opposite, or to change the design when it makes sense.
 7. **Examples are ideas, not constraints.** Think widely and long term.
 8. **Keep one source of truth.** When a decision is made, write it in the one place it belongs and remove it from TODO.md.
-9. **Recommend libraries.** When a trusted, widely used library would make development or maintenance easier, for example for strings or containers, recommend it. Check SDL first; it may already have what is needed.
+9. **Recommend no exceptions.** The owner wants as few exceptions as possible (DESIGN.md, section 0.6, "No exceptions"). When the code and a rule differ, recommend changing the code to follow the rule, not writing an exception into the documents. When a rule needs an exception, redesign the rule. Never offer an exception as the recommended option.
+10. **Recommend libraries.** When a trusted, widely used library would make development or maintenance easier, for example for strings or containers, recommend it. Check SDL first; it may already have what is needed.
 
 ## Boundaries
 
@@ -53,6 +53,8 @@ The implementation has started. Build it in small milestones, and keep DESIGN.md
 
 - Write text and code for a human reader: simple, short and easy to read. Do not bloat.
 - Keep `include/OpenECS.h` and `include/ecs.lua` in step, with every reference and document (DESIGN.md, section 11.5).
+- Every change of behaviour, however small, changes the documents that describe it in the same commit: DESIGN.md, GUIDE.md, TODO.md, `include/ecs.lua` and `include/OpenECS.h`, and std's and the examples' documents for a change there. Before each commit, search the documents for the feature's names and read what they say against the code.
+- Keep the documents and the behaviour in step, always. A comment that names a section, such as "DESIGN 12.6", is the reference between them: before each commit, search the code and the documents for the names and the sections a change touches, and update every place that describes it.
 - Check your work as [Checks](#checks) says.
 - When a new feature of the core would make older code of a plugin or an example simpler, change that code in the same piece of work, or add it to TODO.md.
 
@@ -60,7 +62,7 @@ The implementation has started. Build it in small milestones, and keep DESIGN.md
 
 - Changing anything that is marked as decided.
 - Adding a dependency.
-- Changing submodules, except moving `std/` and `examples/` to a newer commit of their repository's `dev` (DESIGN.md, section 17.7).
+- Changing submodules, except moving `std/` and `examples/` to a newer commit of their repository's `dev`, or to the head of their branch of the same name (DESIGN.md, section 17.7).
 - Editing a README.md, in any of the project's repositories, or the template's GUIDE.md. They are written for people: show the owner the change you propose, and edit only after the owner reviews it.
 
 **Never**
@@ -95,8 +97,8 @@ The implementation has started. Build it in small milestones, and keep DESIGN.md
 
 - Markdown only.
 - One source of truth: write each thing in one place only. Elsewhere, link to it instead of repeating it.
-- Put each thing in its place: product decisions in OVERVIEW.md, technical decisions in DESIGN.md, open questions and pending work in TODO.md, introduction and building in README.md, instructions for agents in this file.
-- OVERVIEW.md and DESIGN.md explain the design and nothing else: no history, sources, research evidence, comparisons with alternatives, status or open questions. Everything in them is decided.
+- Put each thing in its place: product and technical decisions in DESIGN.md, how to use a tool in GUIDE.md, open questions and pending work in TODO.md, introduction and building in README.md, instructions for agents in this file.
+- DESIGN.md explains the design and nothing else: no history, sources, research evidence, comparisons with alternatives, status or open questions. Everything in them is decided.
 - Explain terms only in the glossary of the document that uses them, never inline.
 - Do not invent framings, categories or rules, such as "three rules shape the architecture". Do not make vague claims, such as "an ordinary screen".
 - Keep section and list numbers in order, and update cross-references when they change.

@@ -51,7 +51,14 @@ void ECSIWindow_Focused(SDL_WindowID id);
 /// @param id SDL's id of the window; an unknown id chooses the main window.
 void ECSIWindow_SetEventWindow(SDL_WindowID id);
 
-/// @brief Finds the popup under a point of the event window: the popup whose SDL popup window it is, or the newest popup drawn inside it that holds the point.
+/// @brief Turns a point of the event being handled into a point of its OS window, which becomes the event window: an SDL popup window's events are
+/// in the popup's positions, as a drag from a popup needs them in the window's (DESIGN 7.9).
+/// @param x The point's x, which it changes.
+/// @param y The point's y, which it changes.
+void ECSIWindow_EventToWindow(f32 *x, f32 *y);
+
+/// @brief Finds the popup under a point of the event window: the popup whose SDL popup window it is, or the newest popup drawn inside it that holds the
+/// point, other than a tooltip.
 /// @param x Horizontal position in layout units.
 /// @param y Vertical position in layout units.
 /// @param retX Gets the point's position in the popup's surface.
@@ -121,12 +128,11 @@ bool ECSIWindow_PointerDown(f32 x, f32 y);
 /// @brief Handles pointer movement: dragging a divider, a panel or a group, also into other OS windows or out of them, showing grips, and the pointer's shape over dividers.
 /// @param x Horizontal position in layout units.
 /// @param y Vertical position in layout units.
-/// @return true if a divider or a panel is being dragged.
+/// @return true if a divider or a panel is being dragged, or the pointer is over a grip: the move is the core's, and no panel gets it.
 bool ECSIWindow_PointerMove(f32 x, f32 y);
 
 /// @brief Handles a release of the main pointer button: a dragged panel or group lands where the pointer is.
-/// @return The panel whose grip was clicked without dragging, for its menu, or nullptr.
-ECSPanel ECSIWindow_PointerUp(void);
+void ECSIWindow_PointerUp(void);
 
 /// @brief Finds the panel whose tab or grip is at a point, as drawn in the last frame.
 /// @param x Horizontal position in layout units.
@@ -140,12 +146,12 @@ ECSPanel ECSIWindow_TabAt(f32 x, f32 y);
 /// @return The group's shown panel, or nullptr.
 ECSPanel ECSIWindow_TabRowAt(f32 x, f32 y);
 
-/// @brief Scrolls the tab row at a point, if there is one.
+/// @brief Shows the next or the previous tab of the tab row at a point of the event window, for a turn of the wheel; the focus goes with the shown panel when the group has it.
 /// @param x Horizontal position in layout units.
 /// @param y Vertical position in layout units.
-/// @param steps Wheel steps; positive scrolls toward the last tab.
-/// @return true if a tab row was scrolled.
-bool ECSIWindow_ScrollTabs(f32 x, f32 y, f32 steps);
+/// @param steps Wheel steps; positive shows the next tab. Parts of a step add up.
+/// @return true if the point is on a tab row.
+bool ECSIWindow_WheelTabs(f32 x, f32 y, f32 steps);
 
 /// @brief Stops dragging a panel without moving it.
 /// @return true if a panel was being dragged.
@@ -157,20 +163,43 @@ bool ECSIWindow_CancelDrag(void);
 /// @param y Vertical position of the pointer in layout units.
 void ECSIWindow_ShowDataDrag(const char *type, f32 x, f32 y);
 
-/// @brief Shows or hides the list of keys that follow the core prefix, in the focused panel's OS window.
-/// @param lines Each key's text and description, one after the other; a nullptr key text makes the description a heading. They must stay valid while they are shown.
-/// @param count Number of lines; 0 hides the list.
-void ECSIWindow_ShowPrefixKeys(const char *const *lines, usz count);
+/// @brief Keeps the preset's hint at its start, even when it does not fit, as a test needs; it does not slide from now on.
+void ECSIWindow_HoldHint(void);
 
-/// @brief Shows, changes or hides a menu: the panel menu at level 0, and its submenus at the next levels. The menus at deeper levels close. It is kept inside the OS window.
+/// @brief What a row of a menu is: an entry, a heading that names the entries below it, or a line between entries.
+typedef enum ECSIMenuRowKind
+{
+    ECSIMenuRowKind_Entry = 0,
+    ECSIMenuRowKind_Heading,
+    ECSIMenuRowKind_Line,
+} ECSIMenuRowKind;
+
+/// @brief What a menu shows of an entry.
+typedef struct ECSIMenuRow
+{
+    const char *label;
+    const char *keys; // what an entry shows at its end: its keys, the mark of one that is on, or a submenu's arrow; nullptr for none
+    ECSIMenuRowKind kind;
+    bool disabled; // an entry shown dimmed, which is not highlighted
+} ECSIMenuRow;
+
+/// @brief Shows, changes or hides a menu: the first menu at level 0, and its submenus at the next levels. The menus at deeper levels close. It is kept
+/// inside the OS window, and a menu longer than the window is as tall as the window, and scrolls.
 /// @param level The menu's level, below 4.
-/// @param panel At level 0: the panel whose OS window shows the menu, for a menu that a function opens, or nullptr for the OS window of the event that opens it.
-/// @param anchor In layout units: the point the panel menu opens at, or the entry a submenu opens beside.
-/// @param lines Each entry's key text and label, one after the other. They must stay valid while they are shown.
-/// @param count Number of entries; 0 hides the menu. The first entry is highlighted.
-void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const char *const *lines, usz count);
+/// @param panel At level 0: the panel whose OS window shows the menu, for a menu that a function or a plugin opens, or nullptr for the OS window of the event that opens it.
+/// @param anchor In layout units: the point the first menu opens at, or the entry a submenu opens beside.
+/// @param rows What each entry shows. They must stay valid while they are shown.
+/// @param count Number of rows; 0 hides the menu. The first row is highlighted.
+void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const ECSIMenuRow *rows, usz count);
 
-/// @brief Highlights an entry of a shown menu.
+/// @brief Scrolls a shown menu by rows, up for a negative count, as far as its rows go.
+void ECSIWindow_ScrollMenu(usz level, i32 rows);
+
+/// @brief Gives a shown panel of the OS window that shows the menus, which a tooltip of a menu's entry goes with.
+/// @return The panel, or nullptr.
+ECSPanel ECSIWindow_MenuPanel(void);
+
+/// @brief Highlights an entry of a shown menu, and scrolls it into view.
 void ECSIWindow_SelectMenuItem(usz level, usz index);
 
 /// @brief Gets the highlighted entry of a shown menu.
@@ -180,7 +209,13 @@ usz ECSIWindow_GetSelectedMenuItem(usz level);
 /// @return The entry's rectangle, in layout units.
 SDL_FRect ECSIWindow_MenuItemRect(usz level, usz index);
 
-/// @brief Finds the menu entry at a point of the event window, in the deepest menu that holds it.
+/// @brief Gets where a shown menu is, for tests.
+/// @param level The menu's level, below 4.
+/// @param retRect Gets its rectangle, in the layout units of its OS window.
+/// @param retWindow Gets the number of that OS window, as ECSIWindow_Get counts them.
+void ECSIWindow_MenuRect(usz level, SDL_FRect *retRect, usz *retWindow);
+
+/// @brief Finds the menu's row at a point of the event window, in the deepest menu that holds it; a row scrolled out of view is on none.
 /// @return true if there is an entry at the point.
 bool ECSIWindow_MenuItemAt(f32 x, f32 y, usz *retLevel, usz *retIndex);
 
@@ -192,6 +227,86 @@ bool ECSIWindow_TitleBarAt(f32 x, f32 y);
 
 /// @brief Checks whether a point of the event window is on any shown menu.
 bool ECSIWindow_MenuContains(f32 x, f32 y);
+
+/// @brief What a part of the title bar that OpenECS draws is (DESIGN 6.11).
+typedef enum ECSITitleKind
+{
+    ECSITitleKind_Name,      // the tool's name, a label
+    ECSITitleKind_Menu,      // a menu of ecs.titleMenus
+    ECSITitleKind_Button,    // a button of ecs.titleButtons
+    ECSITitleKind_Workspace, // the workspaces' menu, at the right
+    ECSITitleKind_Window,    // a window button at the right end: minimize, maximize or restore, and close
+} ECSITitleKind;
+
+/// @brief A menu or a button of the title bar, as Menus gives it.
+typedef struct ECSITitleItem
+{
+    const char *label;
+    ECSITitleKind kind; // ECSITitleKind_Menu, ECSITitleKind_Button or ECSITitleKind_Workspace
+    bool on;            // a button whose setting is true, or the menu that is open
+    bool enabled;       // false for a button whose function cannot be used now
+    bool right;         // a button at the right, before the workspaces' menu
+    bool field;         // a button drawn as a field, with its label dimmed at its start and its keys at its end
+    const char *keys;   // a field's keys, or nullptr
+    f32 width;          // the width its entry gives, in layout units, or 0; a part is at least as wide as its label and keys
+} ECSITitleItem;
+
+/// @brief A part of the title bar as an OS window drew it in its last frame.
+typedef struct ECSIDrawnTitleItem
+{
+    ECSITitleKind kind;
+    usz index;         // for a menu or a button, its place in the items of ECSIWindow_SetTitleItems; for a window button, 1 minimize, 2 maximize or restore, 3 close; 0 for the others
+    const char *label; // valid until the items change or the workspace is renamed
+    bool on;
+    bool enabled;
+    SDL_FRect rect;   // in layout units
+    bool right;       // placed at the right, before the workspaces' menu
+    bool field;       // drawn as a field
+    const char *keys; // a field's keys, or nullptr; valid as the label is
+    f32 width;        // the width its entry gives, in layout units, or 0
+} ECSIDrawnTitleItem;
+
+/// @brief Sets the menus and buttons that the title bar shows after the tool's name. The texts are copied; the window draws again only when they changed.
+/// @param items The menus, then the buttons.
+void ECSIWindow_SetTitleItems(const ECSITitleItem *items, usz count);
+
+/// @brief Finds the part of the title bar at a point of the event window that Menus handles: a menu, a button or the workspaces' menu.
+/// @param retItem Gets the part, as its OS window drew it.
+/// @return true if a part is at the point.
+bool ECSIWindow_TitleItemAt(f32 x, f32 y, ECSIDrawnTitleItem *retItem);
+
+/// @brief Gets the part of the title bar whose tooltip is due: the pointer has been on it for half a second.
+/// @param retItem Gets the part.
+/// @return true if a tooltip is due.
+bool ECSIWindow_GetDueTooltip(ECSIDrawnTitleItem *retItem);
+
+/// @brief Shows the due tooltip below its part of the title bar, or hides it. The texts are copied.
+/// @param text What the part does, or nullptr for no tooltip.
+/// @param keys The keys that run it, or nullptr.
+void ECSIWindow_SetTooltip(const char *text, const char *keys);
+
+/// @brief Measures the tooltip of a text and keys, as ECSIWindow_DrawTooltip draws it.
+/// @param retWidth Gets its width, in layout units.
+/// @param retHeight Gets its height, in layout units.
+void ECSIWindow_MeasureTooltip(const char *text, const char *keys, f32 *retWidth, f32 *retHeight);
+
+/// @brief Draws a tooltip into a popup's pixels surface: the text, wrapped, and the keys dimmed below it, in the overlay's colour with a frame.
+void ECSIWindow_DrawTooltip(ECSSurface *surface, const char *text, const char *keys);
+
+/// @brief Draws a frame and gets the parts of an OS window's title bar, as it drew them, for tests.
+/// @param number The window's number, as ECSIWindow_Get counts them.
+/// @param retCount Gets how many there are.
+/// @return The parts, valid until the next frame, or nullptr if there is no such window or it shows no title bar.
+const ECSIDrawnTitleItem *ECSIWindow_GetTitleBar(usz number, usz *retCount);
+
+/// @brief Gets the parts of the title bar of a panel's OS window as its last frame drew them.
+/// @param panel The panel, or nullptr for the main window.
+/// @param retCount Gets how many there are.
+/// @return The parts, valid until the next frame, or nullptr when the window shows no title bar.
+const ECSIDrawnTitleItem *ECSIWindow_GetDrawnTitle(ECSPanel panel, usz *retCount);
+
+/// @brief Notes that the pointer left the event window, so nothing in it stays under the pointer.
+void ECSIWindow_PointerLeave(void);
 
 /// @brief A message dialog that the core draws over an OS window while Input waits for its answer (DESIGN 4.5, 7.7).
 typedef struct ECSIDialogView

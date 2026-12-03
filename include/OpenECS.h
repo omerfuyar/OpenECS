@@ -7,10 +7,10 @@
 #pragma region Macros
 
 /// @brief Version of OpenECS (DESIGN 19.1). Between releases it is the next release with "-dev".
-#define OPENECS_VERSION "0.7.0"
+#define OPENECS_VERSION "0.8.0"
 
 /// @brief Version of this plugin interface. The core refuses a plugin whose manifest names another version.
-#define OPENECS_API_VERSION 3
+#define OPENECS_API_VERSION 4
 
 #if defined(_WIN32)
 #ifdef OPENECS_CORE
@@ -152,14 +152,17 @@ typedef enum ECSPanelEventType
     ECSPanelEventType_KeyUp,
     ECSPanelEventType_Focused,
     ECSPanelEventType_Unfocused,
-    ECSPanelEventType_Shown,   // the panel became visible
-    ECSPanelEventType_Hidden,  // the panel is no longer visible: another tab, workspace or maximized group is shown
-    ECSPanelEventType_Resized, // the panel's size changed while it is visible
-    ECSPanelEventType_Drop,    // data of a type the panel accepts was dropped on it
-    ECSPanelEventType_Text,    // text typed while the panel has focus and accepts text
+    ECSPanelEventType_Shown,        // the panel became visible
+    ECSPanelEventType_Hidden,       // the panel is no longer visible: another tab, workspace or maximized group is shown
+    ECSPanelEventType_Resized,      // the panel's size changed while it is visible
+    ECSPanelEventType_Drop,         // data of a type the panel accepts was dropped on it
+    ECSPanelEventType_Text,         // text typed while the panel has focus and accepts text
+    ECSPanelEventType_DragOver,     // data of a type the panel accepts is dragged over it, also by the panel itself; sent at each move
+    ECSPanelEventType_DragLeave,    // the data that DragOver told of left the panel, or its drag was dropped or cancelled
+    ECSPanelEventType_PointerLeave, // the pointer left the panel: to another panel, the core's interface, a popup or out of the OS window, or a menu opened
 } ECSPanelEventType;
 
-/// @brief Handle of dropped data, valid only during the Drop event that carries it. ECSDropData_GetType and ECSDropData_GetValue read it.
+/// @brief Handle of dragged or dropped data, valid only during the DragOver or Drop event that carries it. ECSDropData_GetType and ECSDropData_GetValue read it.
 typedef struct ECSIDropData *ECSDropData;
 
 /// @brief An event sent to a panel. Its type chooses the member of the union that is set.
@@ -176,6 +179,7 @@ typedef struct ECSPanelEvent
             f32 x;      // position in surface pixels
             f32 y;      // position in surface pixels
             i32 button; // PointerDown and PointerUp: 1 left, 2 middle, 3 right
+            i32 clicks; // PointerDown and PointerUp: the press's place in a row of quick presses there, as the system counts them; 2 for a double click
         } pointer;
 
         // Wheel
@@ -201,12 +205,12 @@ typedef struct ECSPanelEvent
             f32 height; // in layout units
         } size;
 
-        // Drop
+        // DragOver and Drop
         struct
         {
             f32 x;            // position in surface pixels
             f32 y;            // position in surface pixels
-            ECSDropData data; // the dropped data
+            ECSDropData data; // the dragged or dropped data
         } drop;
 
         // Text
@@ -255,7 +259,7 @@ typedef SHUResult (*ECSPanelSaveFunction)(void *state);
 typedef enum ECSPopupType
 {
     ECSPopupType_Menu = 0, // takes the key presses while it is open; Escape closes it
-    ECSPopupType_Tooltip,  // takes no key presses
+    ECSPopupType_Tooltip,  // takes no key presses and no pointer events: they go to what is under it
 } ECSPopupType;
 
 /// @brief Draws a popup into its surface.
@@ -263,7 +267,7 @@ typedef enum ECSPopupType
 /// @param surface The surface, valid only during the call.
 typedef void (*ECSPopupDrawFunction)(void *data, ECSSurface *surface);
 
-/// @brief Tells a popup about a pointer, wheel or key event. Positions are in the popup's surface pixels.
+/// @brief Tells a popup about a pointer, wheel or key event. Positions are in the popup's surface pixels. A tooltip gets none.
 /// @param data The data of the popup's description.
 /// @param event The event, valid only during the call.
 typedef void (*ECSPopupEventFunction)(void *data, const ECSPanelEvent *event);
@@ -272,13 +276,21 @@ typedef void (*ECSPopupEventFunction)(void *data, const ECSPanelEvent *event);
 /// @param data The data of the popup's description.
 typedef void (*ECSPopupClosedFunction)(void *data);
 
+/// @brief Where a panel is in its OS window, in the panel's surface pixels, which a popup's anchor uses. Given by ECSPanel_GetPlace.
+typedef struct ECSPanelPlace
+{
+    f32 x; // the panel's top left corner, from the OS window's
+    f32 y;
+    f32 windowWidth; // the OS window's size
+    f32 windowHeight;
+} ECSPanelPlace;
+
 /// @brief Describes a popup. Passed to ECSPopup_Open.
 typedef struct ECSPopupDesc
 {
     ECSPopupType type;
-    f32 anchorX; // the rectangle of the panel the popup opens next to, in the panel's surface pixels
+    f32 anchorX; // the left edge, the top and the height of what the popup opens next to, in the panel's surface pixels
     f32 anchorY;
-    f32 anchorWidth;
     f32 anchorHeight;
     f32 width; // the popup's size, in layout units
     f32 height;
@@ -293,16 +305,47 @@ typedef struct ECSPopupDesc
     void *data; // passed to the functions
 } ECSPopupDesc;
 
+/// @brief An entry that a menu popup shows. Passed to ECSPopup_SetItems.
+typedef struct ECSPopupItem
+{
+    const char *label;
+    const char *keys; // text of the keys that run it, or nullptr
+    bool enabled;     // the user can choose it
+    bool chosen;      // it is the entry that Return runs
+} ECSPopupItem;
+
+/// @brief Runs a menu entry that a plugin made, as ECSMenuEntry's Click.
+/// @param data The entry's data.
+typedef void (*ECSMenuClickFunction)(void *data);
+
+/// @brief An entry of a menu that the core shows. Passed to ECSPanel_OpenMenu. An entry runs a function by its name, or its own Click; one with
+/// entries opens a submenu; a line and a heading only set entries apart.
+typedef struct ECSMenuEntry
+{
+    const char *label;                  // what it says; nullptr for the description of its function
+    const char *keys;                   // text of keys shown at its end, such as "Ctrl+D"; nullptr for the keys bound to its function
+    const char *function;               // name of a service function it runs on the menu's panel, void(handle<ecs.panel>) or void(), or nullptr
+    ECSMenuClickFunction Click;         // what it runs instead, as the panel's plugin, or nullptr
+    void *data;                         // passed to Click
+    const char *tooltip;                // shown when the pointer rests on it, such as why it cannot be used now, or nullptr
+    bool disabled;                      // shown dimmed, and it runs nothing
+    bool checked;                       // it is on: it shows a mark in place of its keys
+    bool line;                          // a line between entries, which has nothing else
+    bool heading;                       // its label names the entries below it, which a line sets apart; it cannot be chosen
+    const struct ECSMenuEntry *entries; // a submenu's entries, which open beside it, or nullptr
+    usz count;                          // number of the submenu's entries
+} ECSMenuEntry;
+
 /// @brief Describes a panel type. Passed to ECSPanelType_Register.
 typedef struct ECSPanelTypeDesc
 {
-    const char *name;       // the local name, such as "view"; the core names the type with the plugin's name, "canvas.view"
-    const char *title;      // default title for tabs and menus
-    u32 stateVersion;       // version of the saved state
-    ECSSurfaceType surface; // ECSSurfaceType_Pixels, or ECSSurfaceType_Gpu to draw with SDL's GPU API
-    bool continuous;        // true: Draw runs every frame while the panel is shown, for animation; false: only when it is shown, resized or asks with ECSPanel_Redraw
-    f32 minWidth;           // in layout units, 0 for none
-    f32 minHeight;          // in layout units, 0 for none
+    const char *name;            // the local name, such as "view"; the core names the type with the plugin's name, "canvas.view"
+    const char *title;           // default title for tabs and menus
+    u32 stateVersion;            // version of the saved state
+    ECSSurfaceType surface;      // ECSSurfaceType_Pixels, or ECSSurfaceType_Gpu to draw with SDL's GPU API
+    bool continuous;             // true: Draw runs every frame while the panel is shown, for animation; false: only when it is shown, resized or asks with ECSPanel_Redraw
+    const char *const *redrawOn; // names of events, such as "files.changed": each one emitted draws every panel of the type again; nullptr for none
+    usz redrawOnCount;           // number of names in redrawOn
 
     // required
     ECSPanelCreateFunction Create;
@@ -344,7 +387,7 @@ typedef struct ECSSettingDesc
     bool defaultBool;
     i64 defaultInteger;
     f64 defaultNumber;
-    const char *defaultString;  // string, choice, key and color settings
+    const char *defaultString;  // string, path, choice, key and color settings
     const char *const *choices; // choice settings: the allowed strings, ending with nullptr
 
     // optional, nullptr if unused
@@ -464,11 +507,12 @@ OPENECS_EXPORT bool ECSPath_IsAbsolute(const char *path);
 /// @lua none: Lua code gives paths to the functions that take them
 OPENECS_EXPORT const char *ECSPath_FindLastSeparator(const char *path);
 
-/// @brief Makes a path absolute: a relative path is relative to the program's folder, and an absolute one stays as it is.
+/// @brief Makes a path absolute and plain: a relative path starts at the program's folder; / separates its folders, the . and .. it
+/// passes through are left out, and it ends with / only when it ended with a separator, so two paths of one file compare equal.
 /// @param retFullPath The absolute path. Free it with ECSPath_Free.
 /// @param path The path.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
-/// @lua none: Lua code gives paths to the functions that take them
+/// @lua ecs.path.full
 OPENECS_EXPORT SHUWUR SHUResult ECSPath_GetFull(char **retFullPath, const char *path);
 
 /// @brief Frees a path that ECSPath_GetFull gave.
@@ -483,7 +527,7 @@ OPENECS_EXPORT void ECSPath_Free(char *path);
 /// @lua ecs.plugin.register
 OPENECS_EXPORT SHUWUR SHUResult ECSPlugin_Register(ECSPlugin plugin, const ECSPluginDesc *desc);
 
-/// @brief Lists every plugin in the plugin folders (DESIGN 9.3), loaded or not: for each, a table of its name, version, description, enabled, failed, and depends, a list of the names it depends on. Main thread only.
+/// @brief Lists every plugin in the plugin folders (DESIGN 9.3), loaded or not; a plugin whose manifest is not valid is reported in the log and left out. For each, a table of its name, version, description, enabled, failed, and depends, a list of the names it depends on. Main thread only.
 /// @param retList The value to fill with the list.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.plugins.list
@@ -512,7 +556,8 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPlugins_Reload(const char *name);
 /// events, layout, panels, upload, interface and present. It holds plugins, a list of the plugins whose code ran in the last whole second, the most time
 /// first, each a table of its name, seconds (its own time in that second, without the plugins it called), longest (its longest call, in seconds) and
 /// calls. And it holds panels, a list of the panels that drew in that second, the same way, each with its id and type in place of a name, and the time
-/// of the plugins that its Draw called.
+/// of the plugins that its Draw called. It holds functions, a list of the 50 Lua functions that took the most of that second, the most first, each a
+/// table of its name, plugin, samples and seconds.
 /// @param retProfile The value to fill.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.profile.get
@@ -558,14 +603,15 @@ OPENECS_EXPORT OPENECS_PRINTF(3, 4) bool ECS_Check(ECSPlugin plugin, bool condit
 /// @lua none: Lua code never runs on worker threads; Lua plugins use services that work in the background
 OPENECS_EXPORT SHUWUR SHUResult ECS_RunInBackground(ECSPlugin plugin, ECSTaskFunction work, ECSTaskDoneFunction done, void *data);
 
-/// @brief Runs a function on the main thread, between passes of the main loop. Thread-safe. A function that a plugin's thread sent runs before the plugin's library is unloaded, after its Destroy.
+/// @brief Runs a function on the main thread, at a step of the main loop; never while a message dialog waits. Thread-safe. A function that a plugin's thread sent runs before the plugin's library is unloaded, after its Destroy.
 /// @param function The function.
 /// @param data Passed to the function.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua none: Lua code runs only on the main thread
 OPENECS_EXPORT SHUWUR SHUResult ECS_RunOnMainThread(ECSTaskFunction function, void *data);
 
-/// @brief Registers a panel type. The core copies the description and its texts.
+/// @brief Registers a panel type. The core copies the description and its texts. Each name in redrawOn is matched when an event is emitted, so the event
+/// may be declared later or never; an event declared now by a plugin that the type's plugin does not depend on is a misuse, as ECSEvent_Subscribe's is.
 /// @param plugin The plugin that provides the panel type.
 /// @param desc Description of the panel type, with its local name; the core adds the plugin's name and a dot.
 /// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the description is invalid, or SHUResult_ErrAllocation.
@@ -721,6 +767,12 @@ OPENECS_EXPORT SHUWUR SHUResult ECSValue_AddListItem(ECSValue *table, ECSValue *
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 OPENECS_EXPORT SHUWUR SHUResult ECSValue_SetTableField(ECSValue *table, const char *name, ECSValue **retField);
 
+/// @brief Makes a value a deep copy of another, such as a dropped value that a plugin passes on.
+/// @param retCopy The value to set to the copy.
+/// @param source The value to copy, or nullptr for nil. Must not be retCopy, or inside it.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, or SHUResult_ErrAllocation; retCopy holds a partial copy then.
+OPENECS_EXPORT SHUWUR SHUResult ECSValue_Copy(ECSValue *retCopy, const ECSValue *source);
+
 /// @brief Declares a setting. Its value in effect comes from the highest settings layer that sets it with the right type; otherwise it is the default. Main thread only.
 /// @param plugin The plugin that owns the setting.
 /// @param desc Description of the setting, with its local name; the core adds the plugin's name and a dot. The core copies it.
@@ -738,7 +790,7 @@ OPENECS_EXPORT const ECSValue *ECSSetting_Get(const char *name);
 /// @param plugin The plugin that provides the function.
 /// @param name The function's local name, such as "play"; the core adds the plugin's name and a dot, so others call it "mixer.play".
 /// @param function The function, cast to ECSFunction. Its real type must match the signature; the core cannot check that.
-/// @param signature The function's signature, such as "int(string, out float)". Types: void (result only), bool, int, int64, float, double, color (ECSColor in C, a colour text in Lua), string, buffer, value, handle<name>, struct<name> (a pointer to the struct; never the result), fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
+/// @param signature The function's signature, such as "int(string, out float)". Types: void (result only), bool, int, int64, float, double, color (ECSColor in C, a colour text in Lua), string, buffer, value (value<Type> names its Lua type, for definition files), handle<name> (handle<name>? when it may be nil, which is nullptr in C), struct<name> (a pointer to the struct; never the result), fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
 /// @param description One line that says what the function does, which menus show. Lines after it say what its parameters and result are, for the definition files:
 ///                    "@param name text" for a parameter the signature names, and "@return text" for the result. A line that names no such parameter is reported.
 /// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the name or signature is invalid or the name is taken, or SHUResult_ErrAllocation.
@@ -766,6 +818,13 @@ OPENECS_EXPORT void ECSService_ReleaseCallback(ECSFunction callback);
 /// @lua ecs.setting.set
 OPENECS_EXPORT SHUWUR SHUResult ECSSetting_Set(const char *name, const ECSValue *value);
 
+/// @brief Sets a setting for this run only, in a layer above the user's settings file that no file keeps, such as a colour while a tool is busy. The settings window shows the value, and the user's own value comes back when it is taken away or the program exits. Main thread only.
+/// @param name Name of the setting.
+/// @param value The new value. It must have the setting's type. The core copies it. nil, or nullptr, takes the run's value away, so the value of the layers below applies.
+/// @return SHUResult_Ok, SHUResult_ErrNotFound if no setting has the name, SHUResult_ErrBadData if the value has the wrong type, or SHUResult_ErrAllocation.
+/// @lua ecs.setting.setForRun
+OPENECS_EXPORT SHUWUR SHUResult ECSSetting_SetForRun(const char *name, const ECSValue *value);
+
 /// @brief Lists every declared setting. Main thread only.
 /// @param retList The value to set to a list of setting names, in the order they were declared.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
@@ -774,12 +833,12 @@ OPENECS_EXPORT SHUWUR SHUResult ECSSetting_List(ECSValue *retList);
 
 /// @brief Explains a setting: its value in effect, the layer it comes from, and what each layer says. Main thread only.
 /// @param name Name of the setting.
-/// @param retExplanation The value to set to a table: the setting's description as ECSSetting_Declare took it, with its full name (name, type, description, default, and choices for a choice setting), and where its value comes from: owner, value, layer, file (of that layer; missing for defaults), and layers, which holds the value of each layer that sets it: default, theme, preset and user.
+/// @param retExplanation The value to set to a table: the setting's description as ECSSetting_Declare took it, with its full name (name, type, description, default, and choices for a choice setting), and where its value comes from: owner, value, layer, file (of that layer; missing for a plugin's default and for run), and layers, which holds the value of each layer that sets it: default, theme, preset, user and run.
 /// @return SHUResult_Ok, SHUResult_ErrNotFound if no setting has the name, or SHUResult_ErrAllocation.
 /// @lua ecs.setting.explain
 OPENECS_EXPORT SHUWUR SHUResult ECSSetting_Explain(const char *name, ECSValue *retExplanation);
 
-/// @brief Registers a type of handles, for services that pass objects as handle<name>. In Lua, a handle is a userdata that names its type; the same object always gets the same Lua handle. Main thread only.
+/// @brief Registers a type of handles, for services that pass objects as handle<name>. In Lua, a handle is a cdata that names its type; the same object always gets the same Lua handle. Main thread only.
 /// @param plugin The plugin that provides the objects.
 /// @param name The type's local name, such as "sound"; the core adds the plugin's name and a dot, so signatures name it "handle<mixer.sound>".
 /// @param Destroy Called with the object when Lua no longer uses its handle, or nullptr. A provider that keeps using the object counts references.
@@ -804,7 +863,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSHandle_AddMethod(ECSPlugin plugin, const char
 /// @lua ecs.struct.register
 OPENECS_EXPORT SHUWUR SHUResult ECSStruct_Register(ECSPlugin plugin, const char *name, const char *fields);
 
-/// @brief Makes a function of the plugin a method of one of its struct types, so Lua calls it on a struct: a:dot(b) calls the function with the struct first. A method named add, sub, mul, div, unm, eq, lt, le, len or tostring is also Lua's operator: a + b calls add. C calls the function itself. Main thread only.
+/// @brief Makes a function of the plugin a method of one of its struct types, so Lua calls it on a struct: a:dot(b) calls the function with the struct first. A method named add, sub, mul, div, mod, pow, unm, concat, eq, lt, le, len or tostring is also Lua's operator: a + b calls add. C calls the function itself. Main thread only.
 /// @param plugin The plugin that provides the struct type and the function.
 /// @param type The struct type's local name, such as "vec3".
 /// @param method The method's name in Lua, such as "dot".
@@ -825,18 +884,22 @@ OPENECS_EXPORT void ECSHandle_Forget(void *object);
 /// @lua none: Lua frees an object with its provider's free function, or lets go of its handle
 OPENECS_EXPORT void ECSHandle_Free(ECSPlugin plugin, const char *type, void *object);
 
-/// @brief Gives a function a default key for one of the plugin's panel types: the key works while a panel of that type has focus. Presets and the user's settings can change it. Main thread only.
-/// @param plugin The plugin. It owns the panel type.
-/// @param panelType Name of the panel type, such as "canvas.view".
+/// @brief Gives a function a default key: for one of the plugin's panel types, which works while a panel of that type has focus; with the plugin's
+/// own name, for all of its panel types; or, with the scope "prefix", after the core prefix, for one of the plugin's own functions. A key for a panel
+/// type wins over the same key for the plugin. The core's keys after the prefix win over a plugin's. Presets and the user's settings can change it.
+/// Main thread only.
+/// @param plugin The plugin. It owns the panel type, or the function for "prefix".
+/// @param scope Name of the panel type, such as "canvas.view", the plugin's name, such as "canvas", or "prefix".
 /// @param key The key combination, such as "Ctrl+E".
 /// @param function Name of the function the key runs. It takes no arguments, or the focused panel: void() or void(handle<ecs.panel>).
-/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the panel type is not the plugin's or the key is not a key combination, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the scope is neither the plugin's name nor one of its panel types, the function after the
+/// prefix is not the plugin's, or the key is not a key combination, or SHUResult_ErrAllocation.
 /// @lua ecs.key.bind
-OPENECS_EXPORT SHUWUR SHUResult ECSKey_Bind(ECSPlugin plugin, const char *panelType, const char *key, const char *function);
+OPENECS_EXPORT SHUWUR SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope, const char *key, const char *function);
 
 /// @brief Lists every key binding of the keys tables in effect (DESIGN 7.8): the core's settings file, the plugins' keys for their panel types, the
 /// preset, the current workspace and the user's settings. Each is a table of its key, as written; its function, or false for a key that the binding
-/// removes; its scope, missing for the whole tool, "prefix" for the keys after the core prefix, or a panel type; its layer, "default", "preset" or
+/// removes; its scope, missing for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, or a panel type; its layer, "default", "preset" or
 /// "user"; workspace, whether it comes from the current workspace; and active, whether it is the binding of its key that runs in its scope. Main thread only.
 /// @param retList The value to fill with the list.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
@@ -845,7 +908,8 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_List(ECSValue *retList);
 
 /// @brief Changes a key in the user's settings file and writes the file (DESIGN 7.8). The tool's own part of the file is changed if it binds the key in
 /// the scope already, and the part for every tool otherwise. Main thread only.
-/// @param scope nullptr for the whole tool, "prefix" for the keys after the core prefix, or a panel type, such as "canvas.view".
+/// @param scope nullptr for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, such as "canvas",
+/// or a panel type, such as "canvas.view".
 /// @param key A key combination, such as "Ctrl+E".
 /// @param function A function's name binds the key; false removes the key from the layers below; nil takes the user's binding away, so the layers below apply.
 /// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the key is not a key combination, the scope is none of those, or the function none of
@@ -860,7 +924,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_Set(const char *scope, const char *key, c
 /// @lua ecs.key.functions
 OPENECS_EXPORT SHUWUR SHUResult ECSKey_ListFunctions(ECSValue *retList);
 
-/// @brief Opens a panel in the current workspace and focuses it. Any plugin may open any panel type. Main thread only.
+/// @brief Opens a panel in the current workspace and focuses it. Any plugin may open any panel type. Main thread only. Not in a panel's or popup's Draw.
 /// @param plugin The plugin that opens the panel.
 /// @param retPanel The new panel. A missing type gives a placeholder.
 /// @param type Name of the panel type.
@@ -871,7 +935,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_ListFunctions(ECSValue *retList);
 /// @lua ecs.layout.open
 OPENECS_EXPORT SHUWUR SHUResult ECSLayout_Open(ECSPlugin plugin, ECSPanel *retPanel, const char *type, const ECSValue *state, ECSPanel target, ECSZone zone);
 
-/// @brief Moves a panel into a target's group, or beside it, also from another workspace or OS window; or out into a new pop-out window. Main thread only.
+/// @brief Moves a panel into a target's group, or beside it, also from another workspace or OS window; or out into a new pop-out window. Main thread only. Not in a panel's or popup's Draw.
 /// @param panel Panel to move.
 /// @param target The target panel, or nullptr with ECSZone_Window.
 /// @param zone Where next to the target, or ECSZone_Window for a new pop-out window in the panel's workspace. A panel alone in its OS window stays.
@@ -879,7 +943,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSLayout_Open(ECSPlugin plugin, ECSPanel *retPa
 /// @lua ecs.layout.move
 OPENECS_EXPORT SHUWUR SHUResult ECSLayout_Move(ECSPanel panel, ECSPanel target, ECSZone zone);
 
-/// @brief Closes a panel. If it has unsaved work, the user is asked first and may cancel. Main thread only.
+/// @brief Closes a panel. If it has unsaved work, the user is asked first and may cancel. Main thread only. Not in a panel's or popup's Draw.
 /// @param panel Panel to close. Its handle is invalid after the panel closes.
 /// @return true if the panel closed; false if the user kept its unsaved work.
 /// @note Keys run ecs.layout.close, the user's close: it closes the focused panel, unless its group is locked.
@@ -901,6 +965,12 @@ OPENECS_EXPORT ECSPanel ECSLayout_GetFocus(void);
 /// @return The panel, or nullptr if no open panel has the id.
 /// @lua ecs.layout.findPanel
 OPENECS_EXPORT ECSPanel ECSLayout_FindPanel(u32 id);
+
+/// @brief Finds an open panel of a type: one in the current workspace first, then one in any workspace. Main thread only.
+/// @param type The panel type's full name, such as "console.log".
+/// @return The panel, or nullptr if no open panel has the type.
+/// @lua ecs.layout.findByType
+OPENECS_EXPORT ECSPanel ECSLayout_FindByType(const char *type);
 
 /// @brief Counts the workspaces. Main thread only.
 /// @return Number of workspaces.
@@ -955,6 +1025,13 @@ OPENECS_EXPORT SHUWUR SHUResult ECSSession_ListPresets(ECSValue *retList);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.session.listSessions
 OPENECS_EXPORT SHUWUR SHUResult ECSSession_ListSessions(ECSValue *retList);
+
+/// @brief Adds one of the plugin's functions to the title bar's menu Tools (DESIGN 6.8). The entry shows the function's description and its keys after the prefix. Main thread only.
+/// @param plugin The plugin. It owns the function.
+/// @param function Name of a service function whose signature is void(handle<ecs.panel>) or void(); it runs on the focused panel.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the function is not the plugin's, or SHUResult_ErrAllocation.
+/// @lua ecs.app.addMenuEntry
+OPENECS_EXPORT SHUWUR SHUResult ECSApp_AddMenuEntry(ECSPlugin plugin, const char *function);
 
 /// @brief Quits OpenECS, as the main window's close button does: the user is asked about unsaved work first and may cancel. It happens after the current callback returns. Main thread only.
 /// @lua ecs.app.quit
@@ -1035,7 +1112,7 @@ OPENECS_EXPORT void ECSEvent_Unsubscribe(ECSSubscription *subscription);
 
 /// @brief Starts a timer that calls a function on the main thread, once or repeatedly. A panel's timer is stopped in the panel type's Destroy, as its subscriptions end there. Main thread only.
 /// @param plugin The plugin that owns the timer.
-/// @param retTimer The new timer. A one-shot timer's handle is invalid after its function returns.
+/// @param retTimer The new timer. A one-shot timer ends when its function runs; stopping it after that does nothing.
 /// @param seconds Time until the first call, and between repeated calls. Must be positive for a repeating timer; 0 for a one-shot timer means the next pass of the main loop.
 /// @param repeat true to call the function until the timer is stopped.
 /// @param function Function to call.
@@ -1044,7 +1121,7 @@ OPENECS_EXPORT void ECSEvent_Unsubscribe(ECSSubscription *subscription);
 /// @lua ecs.timer.start
 OPENECS_EXPORT SHUWUR SHUResult ECSTimer_Start(ECSPlugin plugin, ECSTimer *retTimer, f64 seconds, bool repeat, ECSTimerFunction function, void *data);
 
-/// @brief Stops a timer and sets the handle to nullptr. A timer may stop itself from its own function. Main thread only.
+/// @brief Stops a timer and sets the handle to nullptr. A timer may stop itself from its own function. A timer that ended or stopped already does nothing. Main thread only.
 /// @param timer Timer to stop, or a handle to nullptr.
 /// @lua timer:stop
 OPENECS_EXPORT void ECSTimer_Stop(ECSTimer *timer);
@@ -1124,6 +1201,21 @@ OPENECS_EXPORT const char *ECSPanel_GetTitle(ECSPanel panel);
 /// @lua panel.title
 OPENECS_EXPORT void ECSPanel_SetTitle(ECSPanel panel, const char *title);
 
+/// @brief Sets a badge after the panel's title, in its tab and its grip, such as how many messages came while the panel was not shown: a short text, framed in its colour. A
+/// lone panel's grip shows all the time while the panel has a badge, so the badge is seen. Main thread only.
+/// @param panel Panel to change.
+/// @param text The badge, such as "3", or nullptr or "" for none. The core copies it.
+/// @param color Its colour, or 0 for the theme's text colour. The core keeps the colour, so a badge in a colour of the theme is set again when the theme changes.
+/// @lua panel:setBadge(text, color), with a colour text such as "error", or nil for the text colour
+OPENECS_EXPORT void ECSPanel_SetBadge(ECSPanel panel, const char *text, ECSColor color);
+
+/// @brief Gets the badge after the panel's title. Main thread only.
+/// @param panel Panel to read.
+/// @param retColor Gets its colour, 0 for the theme's text colour, or nullptr.
+/// @return The badge, or nullptr for none. Valid until the badge changes.
+/// @lua panel.badge, and panel.badgeColor, "#RRGGBBAA" or nil for the text colour
+OPENECS_EXPORT const char *ECSPanel_GetBadge(ECSPanel panel, ECSColor *retColor);
+
 /// @brief Gets a panel's id, which is unique and stable within a session. Main thread only.
 /// @param panel The panel.
 /// @return The id.
@@ -1135,6 +1227,24 @@ OPENECS_EXPORT u32 ECSPanel_GetID(ECSPanel panel);
 /// @return The name. Valid while the panel exists.
 /// @lua panel.type
 OPENECS_EXPORT const char *ECSPanel_GetType(ECSPanel panel);
+
+/// @brief Gets where a panel is in its OS window, and the window's size, in the panel's surface pixels, so a popup can be anchored anywhere in the window. Main thread only.
+/// @param panel The panel.
+/// @param retPlace Gets the place; zeros while the panel is not shown.
+/// @lua panel.place
+OPENECS_EXPORT void ECSPanel_GetPlace(ECSPanel panel, ECSPanelPlace *retPlace);
+
+/// @brief Finds where the title bar of a panel's OS window shows the button of ecs.titleButtons that runs a function, as its last frame drew it,
+/// from the panel's corner, in its surface pixels, so a popup can open below the button (DESIGN 6.11). Main thread only.
+/// @param panel The panel.
+/// @param function Name of the function, such as "onlr.palette".
+/// @param retX Gets the button's left edge, from the panel's; negative when the button is to the panel's left.
+/// @param retY Gets the button's top, from the panel's; negative above the panel.
+/// @param retWidth Gets the button's width.
+/// @param retHeight Gets the button's height.
+/// @return false while the panel is not shown, or its title bar does not show the button: it has no title bar, is too narrow, or has no such button.
+/// @lua panel:findTitleButton
+OPENECS_EXPORT bool ECSPanel_FindTitleButton(ECSPanel panel, const char *function, f32 *retX, f32 *retY, f32 *retWidth, f32 *retHeight);
 
 /// @brief Says whether a panel accepts typed text, and where its text cursor is. While the panel has focus and accepts text, it gets Text events, and the system's input method shows its window beside the cursor. A key that runs a binding types no text. Main thread only.
 /// @param panel The panel.
@@ -1154,7 +1264,7 @@ OPENECS_EXPORT void ECSPanel_SetTextInput(ECSPanel panel, bool accept, f32 x, f3
 /// @lua panel:acceptDrops
 OPENECS_EXPORT SHUWUR SHUResult ECSPanel_AcceptDrops(ECSPanel panel, const char *const *types, usz count);
 
-/// @brief Starts dragging data from a panel, while a pointer button that was pressed on the panel is held, usually from its PointerDown or PointerMove event. The panel then gets no pointer moves until the release, and still gets its PointerUp. The core marks the panels that accept the type; on release, the one under the pointer gets a Drop event. Escape cancels. Main thread only.
+/// @brief Starts dragging data from a panel, while a pointer button that was pressed on the panel is held, usually from its PointerDown or PointerMove event. The panel then gets no pointer moves until the release, and still gets its PointerUp; another panel under the pointer gets them. The core marks the panels that accept the type, and the one under the pointer gets DragOver at each move, the panel itself too, and DragLeave when the data leaves it; on release, it gets DragLeave, then a Drop event. Escape cancels, and sends DragLeave. Main thread only.
 /// @param panel The panel the drag starts from.
 /// @param type The type of the data, such as "color".
 /// @param value The data, or nullptr. The core copies it.
@@ -1162,7 +1272,17 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPanel_AcceptDrops(ECSPanel panel, const char 
 /// @lua panel:startDrag
 OPENECS_EXPORT SHUWUR SHUResult ECSPanel_StartDrag(ECSPanel panel, const char *type, const ECSValue *value);
 
-/// @brief Opens a popup next to a rectangle of a shown panel: below it, or above it if there is no room below. It closes when code closes it, on a press outside every popup, on Escape if it is a menu, and when its panel closes, fails or is hidden. Main thread only.
+/// @brief Starts dragging data from a popup, as ECSPanel_StartDrag does from a panel, while a pointer button that was pressed on the popup is held,
+/// usually from its PointerDown or PointerMove event. The popup gets no pointer moves until the release, and still gets its PointerUp; the data lands
+/// on a panel, not on a popup. Escape cancels the drag, and leaves the popup open. Main thread only.
+/// @param popup The popup the drag starts from.
+/// @param type The type of the data, such as "color".
+/// @param value The data, or nullptr. The core copies it.
+/// @return SHUResult_Ok, SHUResult_Err if no pointer button that was pressed on the popup is held, or SHUResult_ErrAllocation.
+/// @lua popup:startDrag
+OPENECS_EXPORT SHUWUR SHUResult ECSPopup_StartDrag(ECSPopup popup, const char *type, const ECSValue *value);
+
+/// @brief Opens a popup next to a rectangle of a shown panel: below it, or above it if there is no room below. It closes when code closes it, on a press outside every popup while a menu is open, on Escape if it is a menu, and when its panel closes, fails or is hidden. Main thread only.
 /// @param panel The panel the popup belongs to.
 /// @param retPopup The new popup.
 /// @param desc Description of the popup. The core copies it.
@@ -1170,7 +1290,16 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPanel_StartDrag(ECSPanel panel, const char *t
 /// @lua panel:openPopup
 OPENECS_EXPORT SHUWUR SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc);
 
-/// @brief Closes a popup and sets the handle to nullptr. Its Closed function runs after the current callback returns. Main thread only.
+/// @brief Opens a popup from another popup, such as a submenu from its menu: beside the other popup, to its right, or to its left if there is no
+/// room on the right, with its top at the anchor's. It belongs to the other popup's panel, and closes with the other popup, before it. Main thread only.
+/// @param parent The popup it opens from.
+/// @param retPopup The new popup.
+/// @param desc Description of the popup; its anchor's top is in the parent's surface pixels, and its left edge and height are not used. The core copies it.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the description has no Draw function or no size, SHUResult_ErrNotFound if the parent has closed or its panel is not shown, or SHUResult_ErrAllocation.
+/// @lua popup:openPopup
+OPENECS_EXPORT SHUWUR SHUResult ECSPopup_OpenFrom(ECSPopup parent, ECSPopup *retPopup, const ECSPopupDesc *desc);
+
+/// @brief Closes a popup and sets the handle to nullptr, and the popups opened from it before it. Its Closed function runs after the current callback returns. Main thread only.
 /// @param popup The popup, or a handle to nullptr. A popup that has already closed is ignored.
 /// @lua popup:close
 OPENECS_EXPORT void ECSPopup_Close(ECSPopup *popup);
@@ -1187,16 +1316,83 @@ OPENECS_EXPORT void ECSPopup_Redraw(ECSPopup popup);
 /// @lua popup:setSize
 OPENECS_EXPORT void ECSPopup_SetSize(ECSPopup popup, f32 width, f32 height);
 
-/// @brief Gets the type of dropped data.
-/// @param data The data of a Drop event.
+/// @brief Says whether a menu popup accepts typed text, and where its text cursor is, as ECSPanel_SetTextInput does for a panel. While it is the
+/// newest menu and accepts text, it gets Text events, the keys that type text type it, and the system's input method shows its window beside
+/// the cursor. A tooltip accepts none. Main thread only.
+/// @param popup The popup.
+/// @param accept true to accept text.
+/// @param x Horizontal position of the text cursor's rectangle, in the popup's surface pixels.
+/// @param y Vertical position of the rectangle, in the popup's surface pixels.
+/// @param width Width of the rectangle, in surface pixels.
+/// @param height Height of the rectangle, in surface pixels.
+/// @lua popup:setTextInput
+OPENECS_EXPORT void ECSPopup_SetTextInput(ECSPopup popup, bool accept, f32 x, f32 y, f32 width, f32 height);
+
+/// @brief Says which entries a menu popup shows, in order, and which is chosen, so a test can read them. Call it again when they change. Main thread only.
+/// @param popup The popup.
+/// @param items The entries, or nullptr if count is 0. The core copies them.
+/// @param count Number of entries.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+/// @lua popup:setItems
+OPENECS_EXPORT SHUWUR SHUResult ECSPopup_SetItems(ECSPopup popup, const ECSPopupItem *items, usz count);
+
+/// @brief Opens a menu of entries at the pointer, over a shown panel, as its right click would, or near the panel's top left corner when the pointer
+/// is not over it. The core draws it as it draws its own menus, and closes any other menu of the core. Long menus scroll. Choosing an entry closes
+/// the menu, then runs its function on the panel, or its Click as the panel's plugin. The menu closes when its panel closes, fails or is hidden.
+/// Main thread only.
+/// @param panel The panel the menu is for.
+/// @param entries The entries, in order. The core copies them, apart from each one's data.
+/// @param count Number of entries.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if an entry has no label and no function, SHUResult_ErrNotFound if the panel is not shown,
+/// or SHUResult_ErrAllocation.
+/// @lua panel:openMenu
+OPENECS_EXPORT SHUWUR SHUResult ECSPanel_OpenMenu(ECSPanel panel, const ECSMenuEntry *entries, usz count);
+
+/// @brief Shows the tool's tooltip below an anchor of a shown panel, as a popup's (4.6), or above it if there is no room below, in place of any other tooltip. The
+/// core draws it, as it draws its own: a text, wrapped, and the keys that do the same, dimmed below it. It takes no pointer events. It stays until
+/// it is hidden, another shows, or its panel closes, fails or is hidden; the plugin decides when it is due and when it goes. Main thread only.
+/// @param panel The panel.
+/// @param x The anchor's left edge, in the panel's surface pixels; it may lie anywhere in the panel's OS window.
+/// @param y Its top.
+/// @param height Its height.
+/// @param text The text, or nullptr. The core copies it.
+/// @param keys The keys that do the same, such as "Ctrl+S", or nullptr. The core copies it.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if both texts are nullptr, SHUResult_ErrNotFound if the panel is not shown, or SHUResult_ErrAllocation.
+/// @lua panel:showTooltip
+OPENECS_EXPORT SHUWUR SHUResult ECSPanel_ShowTooltip(ECSPanel panel, f32 x, f32 y, f32 height, const char *text, const char *keys);
+
+/// @brief Shows the tool's tooltip below an anchor of a popup, as ECSPanel_ShowTooltip does for a panel. Main thread only.
+/// @param popup The popup.
+/// @param x The anchor's left edge, in the popup's surface pixels.
+/// @param y Its top.
+/// @param height Its height.
+/// @param text The text, or nullptr. The core copies it.
+/// @param keys The keys that do the same, or nullptr. The core copies it.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if both texts are nullptr or the popup is a tooltip, SHUResult_ErrNotFound if the popup has
+/// closed or is not shown yet, or SHUResult_ErrAllocation.
+/// @lua popup:showTooltip
+OPENECS_EXPORT SHUWUR SHUResult ECSPopup_ShowTooltip(ECSPopup popup, f32 x, f32 y, f32 height, const char *text, const char *keys);
+
+/// @brief Hides the tool's tooltip, if a panel or one of its popups showed it. Main thread only.
+/// @param panel The panel.
+/// @lua panel:hideTooltip
+OPENECS_EXPORT void ECSPanel_HideTooltip(ECSPanel panel);
+
+/// @brief Hides the tool's tooltip, if a popup showed it. It also goes when the popup closes. Main thread only.
+/// @param popup The popup.
+/// @lua popup:hideTooltip
+OPENECS_EXPORT void ECSPopup_HideTooltip(ECSPopup popup);
+
+/// @brief Gets the type of dragged or dropped data.
+/// @param data The data of a DragOver or Drop event.
 /// @return The type, such as "color". Valid during the event.
-/// @lua none: a Lua panel's drop event has the field dataType.
+/// @lua none: a Lua panel's dragOver and drop events have the field dataType.
 OPENECS_EXPORT const char *ECSDropData_GetType(ECSDropData data);
 
-/// @brief Gets dropped data.
-/// @param data The data of a Drop event.
+/// @brief Gets dragged or dropped data.
+/// @param data The data of a DragOver or Drop event.
 /// @return The value; a nil value if the drag gave none. Valid during the event.
-/// @lua none: a Lua panel's drop event has the field value.
+/// @lua none: a Lua panel's dragOver and drop events have the field value.
 OPENECS_EXPORT const ECSValue *ECSDropData_GetValue(ECSDropData data);
 
 #pragma endregion Core Functions

@@ -6,6 +6,7 @@
 #include "app/Workers.h"
 #include "base/Log.h"
 #include "base/Lua.h"
+#include "base/Paths.h"
 #include "base/Profile.h"
 #include "base/Sanitizers.h"
 #include "base/Timers.h"
@@ -17,6 +18,7 @@
 #include "interface/Menus.h"
 #include "interface/Panels.h"
 #include "interface/Popups.h"
+#include "interface/Tooltips.h"
 #include "interface/Window.h"
 #include "runtime/Events.h"
 #include "runtime/Plugins.h"
@@ -54,6 +56,8 @@ static struct
     ECSIPresetInfo preset; // identity and contents of the preset, or of the session that replaced it
     char *presetPath;
     char *sessionPath;       // nullptr when OpenECS starts from the preset
+    char *joinedPreset;      // the preset that the session takes its menus, keys and settings from again (DESIGN 13.5), or nullptr
+    char *savedPreset;       // how a saved session names the preset: a name, or an absolute path; nullptr when the session does not know its preset
     char *lastSession;       // where the session is saved on quit, or nullptr if there is no state folder
     char *configFolder;      // nullptr if there is none
     char *presetsFolder;     // the user's presets, or nullptr if there is no configuration folder
@@ -127,15 +131,58 @@ static char *ECSIApp_FindXdgFolder(const char *variable, const char *fallback)
 #endif
 }
 
-/// @brief Removes everything a failed plugin registered: its panel types, functions, settings, timers, events and keys.
+/// @brief Frees what a worker or pool thread kept, as it ends.
+static void ECSIApp_EndThread(void)
+{
+    ECSIServices_EndThread();
+    ECSIPlugins_EndThread();
+}
+
+/// @brief Stops a plugin's code that runs apart from the main loop: its workers, and its background work, whose done functions run now.
+static void ECSIApp_StopPluginCode(ECSPlugin plugin)
+{
+    ECSIWorkers_StopPlugin(plugin);
+    ECSIPlugin_StopWork(plugin);
+    ECSITasks_ForgetPlugin(plugin);
+}
+
+/// @brief Stops a failed or disabled plugin's code, then removes everything it registered: its panel types, functions, settings, timers, events,
+/// keys and entries of the menu Tools.
 static void ECSIApp_RemoveRegistrations(ECSPlugin plugin)
 {
+    // a plugin whose start fails may have started workers and background work before it failed
+    ECSIApp_StopPluginCode(plugin);
     ECSIPanels_RemovePlugin(plugin);
     ECSIServices_RemovePlugin(plugin);
     ECSISettings_RemovePlugin(plugin);
     ECSIEvents_StopTimersOfPlugin(plugin);
     ECSIEvents_RemovePlugin(plugin);
     ECSIKeys_RemovePlugin(plugin);
+    ECSIMenus_RemovePlugin(plugin);
+}
+
+/// @brief Quits SDL. On Linux, SDL closes the D-Bus connection with its last tray, and its notifications then remove a filter from a new connection,
+/// on which libdbus would abort; for this quit alone it only warns, unless the user chose with DBUS_FATAL_WARNINGS, and a restart starts with the
+/// environment as it was.
+static void ECSIApp_QuitSDL(void)
+{
+#if defined(SDL_PLATFORM_LINUX)
+    bool chosen = SDL_getenv_unsafe("DBUS_FATAL_WARNINGS") != nullptr;
+
+    if (!chosen)
+    {
+        (void)SDL_setenv_unsafe("DBUS_FATAL_WARNINGS", "0", 1);
+    }
+
+    SDL_Quit();
+
+    if (!chosen)
+    {
+        (void)SDL_unsetenv_unsafe("DBUS_FATAL_WARNINGS");
+    }
+#else
+    SDL_Quit();
+#endif
 }
 
 /// @brief Stops the program if a start-up step failed. The dialog names the step, its file, the last error and where the log is.
@@ -162,8 +209,29 @@ static void ECSIApp_ExitOnFailure(SHUResult result, const char *step, const char
 
     SDL_free(message);
 
-    SDL_Quit();
+    ECSIApp_QuitSDL();
     exit((int)result);
+}
+
+/// @brief Points the XDG folders at the test's own home, test-home/ in the program's folder, so a plugin under test, such as fs's trash, writes
+/// nothing in the user's folders (DESIGN 17.5). Windows has no XDG folders, so there it changes nothing. Called before any thread starts.
+static void ECSIApp_SetTestHome(void)
+{
+#if !defined(SDL_PLATFORM_WINDOWS)
+    static const char *const FOLDERS[][2] = {{"XDG_DATA_HOME", "data"}, {"XDG_CONFIG_HOME", "config"}, {"XDG_STATE_HOME", "state"}};
+
+    for (usz i = 0; i < SDL_arraysize(FOLDERS); i++)
+    {
+        char *folder = nullptr;
+
+        if (SDL_asprintf(&folder, "%stest-home/%s", SDL_GetBasePath(), FOLDERS[i][1]) >= 0)
+        {
+            (void)SDL_setenv_unsafe(FOLDERS[i][0], folder, 1);
+        }
+
+        SDL_free(folder);
+    }
+#endif
 }
 
 /// @brief Lists every plugin in some folders of plugins: each folder in them that holds a manifest.
@@ -201,24 +269,35 @@ static SHUResult ECSIApp_FindPlugins(const char *const *folders, usz folderCount
     return SHUResult_Ok;
 }
 
+/// @brief Gives the file that the preset's fields, such as its settings and plugins, come from: the preset that a session takes them from again, the session, or the preset.
+static const char *ECSIApp_GetPresetSource(void)
+{
+    if (APP.joinedPreset != nullptr)
+    {
+        return APP.joinedPreset;
+    }
+
+    return APP.sessionPath != nullptr ? APP.sessionPath : APP.presetPath;
+}
+
 /// @brief Names the file that asks for the preset's plugins, for reports: the tool's last session, a session or the preset.
 /// @return The name, which the caller frees, or nullptr when it cannot be allocated.
 static char *ECSIApp_NamePluginsSource(bool lastSession)
 {
     const char *source = "the preset";
 
-    if (lastSession)
+    if (APP.joinedPreset == nullptr && lastSession)
     {
         source = "the tool's last session";
     }
-    else if (APP.sessionPath != nullptr)
+    else if (APP.joinedPreset == nullptr && APP.sessionPath != nullptr)
     {
         source = "the session";
     }
 
     char *name = nullptr;
 
-    if (SDL_asprintf(&name, "%s '%s'", source, APP.sessionPath != nullptr ? APP.sessionPath : APP.presetPath) < 0)
+    if (SDL_asprintf(&name, "%s '%s'", source, ECSIApp_GetPresetSource()) < 0)
     {
         return nullptr;
     }
@@ -298,8 +377,8 @@ static void ECSIApp_LoadPlugins(const ECSIPresetInfo *preset)
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Some plugins failed to load; their panels are shown as placeholders.");
     }
 
-    // a last session keeps the plugins it was saved with, even when the preset has changed since
-    if (result && lastSession)
+    // a last session that does not know its preset keeps the plugins it was saved with, even when the preset has changed since
+    if (result && lastSession && APP.joinedPreset == nullptr)
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The last session keeps the plugins it was saved with. Start with --fresh to use the preset '%s' instead.", APP.presetPath);
     }
@@ -333,12 +412,16 @@ static i32 ECSIApp_ShorterWait(i32 first, i32 second)
     return first < 0 || (second >= 0 && second < first) ? second : first;
 }
 
-/// @brief Starts from a session in place of the preset: the session's identity wins, so it may name another tool.
+/// @brief Starts from a session in place of the preset: the session's identity wins, so it may name another tool. A session that names its preset takes the
+/// preset's fields from it again, such as its settings and keys, and keeps what the user made (DESIGN 13.5).
 static void ECSIApp_UseSession(const char *path)
 {
     APP.sessionPath = SDL_strdup(path);
     ECSISession_FreeInfo(&APP.preset);
+    SDL_free(APP.savedPreset);
+    APP.savedPreset = nullptr;
     ECSIApp_ExitOnFailure(APP.sessionPath == nullptr ? SHUResult_ErrAllocation : ECSISession_ReadInfo(APP.sessionPath, &APP.preset), "reading the session", path);
+    ECSIApp_ExitOnFailure(ECSISession_JoinPreset(APP.sessionPath, &APP.preset, APP.presetsFolder, &APP.joinedPreset, &APP.savedPreset), "reading the session's preset", path);
 }
 
 /// @brief Tells whether the tool's last session can be read. One that cannot is reported and moved aside, so the tool starts from its preset now and at the next start.
@@ -408,7 +491,8 @@ static char *ECSIApp_FindSessionsFolder(void)
     return folder;
 }
 
-/// @brief Starts SDL's video. A test, and writing definitions, need no display and make no sound; the environment variables still choose other drivers.
+/// @brief Starts SDL's video. A test, and writing definitions, need no display, make no sound and see no real gamepad; the environment variables still choose
+/// other drivers.
 static void ECSIApp_StartSDL(void)
 {
     if (APP.test || APP.definitions)
@@ -416,6 +500,8 @@ static void ECSIApp_StartSDL(void)
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+        // only devices with no vendor and product are allowed, which none has; virtual gamepads skip this list, so a test sees only its own
+        SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, "0x0000/0x0000");
     }
 
     // the core quits when the main window closes, after asking about unsaved work; SDL's own quit for the last window would come with the close and answer that question
@@ -481,20 +567,16 @@ static void ECSIApp_Misused(const ECSICallback *callback)
     {
         ECSIApp_RequestMisusedPlugin(request);
     }
-    else if (!SDL_RunOnMainThread(ECSIApp_RequestMisusedPlugin, request, false))
+    else
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Plugin '%s' misused a function, and cannot be disabled: %s", name, SDL_GetError());
-        SDL_free(request);
-        SDL_free(name);
-        SDL_free(misuse);
+        ECSITasks_RunOnMainThread(ECSIApp_RequestMisusedPlugin, request);
     }
 }
 
 /// @brief Notes a misuse as it happens: a test fails on it.
 static void ECSIApp_Misuse(const char *message)
 {
-    (void)message;
-    ECSITest_NoteMisuse();
+    ECSITest_NoteMisuse(message);
 }
 
 /// @brief Notes a misuse of a core function, which the Lua module found in an argument from Lua.
@@ -515,7 +597,8 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     // read the preset first, because SDL needs the tool's identity before it starts
     ECSIApp_ExitOnFailure(ECSILua_Initialize(), "starting Lua", nullptr);
     ECSIApp_ExitOnFailure(ECSIEvents_Initialize(), "declaring the core's events", nullptr);
-    ECSIApp_ExitOnFailure(ECSITasks_Initialize(), "preparing worker threads", nullptr);
+    ECSIEvents_SetHeard(ECSIPanels_Hear);
+    ECSIApp_ExitOnFailure(ECSITasks_Initialize(ECSIApp_EndThread), "preparing worker threads", nullptr);
     ECSIApp_ExitOnFailure(ECSIServices_Initialize(), "preparing services", nullptr);
     ECSIApp_ExitOnFailure(ECSIServices_RegisterCore("ecs.app.quit", (ECSFunction)ECSApp_Quit, "void()", "Quit"), "registering the core's functions", nullptr);
 
@@ -527,23 +610,38 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     if (APP.test)
     {
         ECSIApp_ExitOnFailure(ECSITest_Load(arguments->test, &testPreset), "reading the test", arguments->test);
+
+        // a test's screenshots of one state match, so the hint holds still
+        ECSIWindow_HoldHint();
+    }
+
+    if (APP.test)
+    {
+        ECSIApp_SetTestHome();
     }
 
     ECSIApp_FindUserFolders();
 
-    ECSIApp_ExitOnFailure(ECSISession_FindPreset(&APP.presetPath, APP.test ? testPreset : arguments->preset, APP.presetsFolder), "finding the preset", APP.test ? testPreset : arguments->preset);
+    const char *presetName = APP.test ? testPreset : arguments->preset;
+    ECSIApp_ExitOnFailure(ECSISession_FindPreset(&APP.presetPath, presetName, APP.presetsFolder), "finding the preset", presetName);
     ECSIApp_ExitOnFailure(ECSISession_ReadInfo(APP.presetPath, &APP.preset), "reading the preset", APP.presetPath);
+
+    // a saved session names the preset by its name, so it is found when OpenECS moves, or by its absolute path, so it is found from any folder
+    APP.savedPreset = ECSISession_IsPresetPath(presetName) ? ECSIPath_GetAbsolute(APP.presetPath) : SDL_strdup(presetName);
+    ECSIApp_ExitOnFailure(APP.savedPreset == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok, "naming the preset", presetName);
     SDL_free(testPreset);
 
-    // a session on the command line replaces the preset; its identity wins, so it may name another tool
-    if (arguments->session != nullptr && !APP.test)
+    // a session on the command line, or the test's, replaces the preset; its identity wins, so it may name another tool
+    const char *session = APP.test ? ECSITest_GetSession() : arguments->session;
+
+    if (session != nullptr)
     {
-        ECSIApp_UseSession(arguments->session);
+        ECSIApp_UseSession(session);
     }
 
     char *coreSettingsPath = nullptr;
     ECSIApp_ExitOnFailure(SDL_asprintf(&coreSettingsPath, "%s%s", SDL_GetBasePath(), OPENECS_CORE_SETTINGS_FILE) < 0 ? SHUResult_ErrAllocation : SHUResult_Ok, "finding the core's settings", nullptr);
-    ECSIApp_ExitOnFailure(ECSISettings_Initialize(coreSettingsPath, ECSValue_GetTableField(APP.preset.file, "settings"), APP.sessionPath != nullptr ? APP.sessionPath : APP.presetPath, APP.preset.appID, APP.configFolder), "reading the settings", nullptr);
+    ECSIApp_ExitOnFailure(ECSISettings_Initialize(coreSettingsPath, ECSValue_GetTableField(APP.preset.file, "settings"), ECSIApp_GetPresetSource(), APP.preset.appID, APP.configFolder), "reading the settings", nullptr);
     SDL_free(coreSettingsPath);
 
     // with ecs.keepSession, the tool's last session replaces the preset, unless the command line asks for a fresh start
@@ -552,7 +650,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     if (APP.sessionPath == nullptr && !arguments->fresh && ECSISettings_PeekBool(OPENECS_KEEP_SESSION, false) && APP.lastSession != nullptr && SDL_GetPathInfo(APP.lastSession, nullptr) && ECSIApp_CheckLastSession())
     {
         ECSIApp_UseSession(APP.lastSession);
-        ECSIApp_ExitOnFailure(ECSISettings_SetPreset(ECSValue_GetTableField(APP.preset.file, "settings"), APP.sessionPath), "reading the session's settings", APP.sessionPath);
+        ECSIApp_ExitOnFailure(ECSISettings_SetPreset(ECSValue_GetTableField(APP.preset.file, "settings"), ECSIApp_GetPresetSource()), "reading the session's settings", APP.sessionPath);
     }
 
     ECSSettingDesc keepSession = {.name = OPENECS_KEEP_SESSION, .type = ECSSettingType_Bool, .description = "Save the tool's session when it quits, and start from it the next time"};
@@ -565,6 +663,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     ECSIApp_ReadReloadSettings(nullptr);
     ECSSettingDesc profile = {.name = OPENECS_PROFILE, .type = ECSSettingType_Bool, .description = "Measure where the time goes, by step of each frame, by plugin and by panel, for a profiler to show", .Changed = ECSIApp_ReadProfileSetting};
     ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&profile), "declaring the profile setting", nullptr);
+    ECSIProfile_SetPluginFinder(ECSIPlugin_FindByPath);
     ECSIApp_ReadProfileSetting(nullptr);
     const char *sourcePath = APP.sessionPath != nullptr ? APP.sessionPath : APP.presetPath;
 
@@ -585,9 +684,9 @@ void ECSIApp_Start(const ECSIArguments *arguments)
 
     char *sessionsFolder = ECSIApp_FindSessionsFolder();
 
-    // the layout is reset from the preset, or from the session the command line named
-    const char *origin = arguments->session != nullptr && !APP.test ? arguments->session : APP.presetPath;
-    ECSISessionFolders folders = {.presets = APP.presetsFolder, .sessions = sessionsFolder, .state = APP.stateFolder, .origin = origin};
+    // the layout is reset from the preset, or from the session the command line or the test named
+    const char *origin = session != nullptr ? session : APP.presetPath;
+    ECSISessionFolders folders = {.presets = APP.presetsFolder, .sessions = sessionsFolder, .state = APP.stateFolder, .origin = origin, .preset = APP.savedPreset};
     ECSIApp_ExitOnFailure(ECSISession_Initialize(&folders, !APP.test), "registering the session functions", nullptr);
     SDL_free(sessionsFolder);
 
@@ -635,7 +734,7 @@ int ECSIApp_Install(const ECSIArguments *arguments)
     SDL_free(APP.dataFolder);
     ECSILua_Terminate();
     ECSISanitizers_CheckLeaks();
-    SDL_Quit();
+    ECSIApp_QuitSDL();
     ECSILog_CloseFile();
     return result ? 1 : 0;
 }
@@ -751,9 +850,7 @@ static void ECSIApp_UnloadPlugins(ECSPlugin *plugins, ECSPanel *affected, const 
             }
         }
 
-        ECSIWorkers_StopPlugin(plugins[i]);
-        ECSIPlugin_StopWork(plugins[i]);
-        ECSITasks_ForgetPlugin(plugins[i]);
+        ECSIApp_StopPluginCode(plugins[i]);
         ECSIServices_DestroyHandlesOfPlugin(plugins[i]);
 
         if (noted)
@@ -1077,6 +1174,7 @@ int ECSIApp_Run(void)
         i32 wait = ECSIApp_ShorterWait(ECSIEvents_GetWait(), ECSIWindow_GetFrameWait());
         wait = ECSIApp_ShorterWait(wait, ECSITest_GetWait());
         wait = ECSIApp_ShorterWait(wait, ECSIApp_GetWatchWait());
+        wait = ECSIApp_ShorterWait(wait, ECSITasks_GetWait());
         (void)ECSIProfile_SetStep(ECSIProfileStep_Wait);
         bool woken = SDL_WaitEventTimeout(&event, wait);
         (void)ECSIProfile_SetStep(ECSIProfileStep_Input);
@@ -1094,6 +1192,9 @@ int ECSIApp_Run(void)
             break;
         }
 
+        // functions that other threads sent run here, then the code of the plugins disabled before them is unloaded
+        ECSITasks_RunMain();
+        ECSIPlugins_UnloadDisabled();
         (void)ECSIProfile_SetStep(ECSIProfileStep_Timers);
         ECSITimers_Run();
         (void)ECSIProfile_SetStep(ECSIProfileStep_Events);
@@ -1109,6 +1210,7 @@ int ECSIApp_Run(void)
 
         // popups of closed or hidden panels close, and their Closed functions run before the panels are destroyed
         ECSIPopups_CloseHidden();
+        ECSIMenus_Update();
         ECSIEvents_Deliver();
         ECSIPanels_DestroyClosed();
         ECSIPopups_DestroyClosed();
@@ -1123,6 +1225,9 @@ int ECSIApp_Run(void)
         }
 
         ECSIInput_UpdateTextInput();
+
+        // the title bar's menus and buttons follow the settings, the plugins and the focused panel
+        ECSIMenus_UpdateTitleBar();
 
         // while a test runs, frames are not paced, so each step of the test sees a drawn window
         i32 frameWait = ECSIWindow_GetFrameWait();
@@ -1161,6 +1266,7 @@ ECSIRestart ECSIApp_Stop(void)
     ECSIInput_Terminate();
     ECSIDialogs_Terminate();
     ECSIClipboard_Terminate();
+    ECSITooltips_Terminate();
     ECSIMenus_Terminate();
     ECSIKeys_Terminate();
     ECSIPopups_Terminate();
@@ -1191,6 +1297,8 @@ ECSIRestart ECSIApp_Stop(void)
     ECSISession_FreeInfo(&APP.preset);
     SDL_free(APP.presetPath);
     SDL_free(APP.sessionPath);
+    SDL_free(APP.joinedPreset);
+    SDL_free(APP.savedPreset);
     SDL_free(APP.lastSession);
     SDL_free(APP.configFolder);
     SDL_free(APP.presetsFolder);
@@ -1215,10 +1323,13 @@ ECSIRestart ECSIApp_Stop(void)
     arrfree(APP.waiting);
     ECSILua_Terminate();
 
+    // the lines that wait for ecs.logged are freed before the check for leaks
+    ECSILog_Terminate();
+
     // Debug builds check for leaks here, when OpenECS has freed its memory but SDL still holds its own
     ECSISanitizers_CheckLeaks();
 
-    SDL_Quit();
+    ECSIApp_QuitSDL();
     ECSILog_CloseFile();
     return restart;
 }

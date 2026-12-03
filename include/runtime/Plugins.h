@@ -2,6 +2,7 @@
 
 // Plugins: finding plugins, reading their manifests, and loading them in dependency order.
 
+#include "base/Lua.h"
 #include "base/Profile.h"
 #include "base/Values.h"
 
@@ -72,6 +73,12 @@ void ECSIPlugins_Destroy(void);
 /// @brief Reports each error of a plugin's callback that happened more than once, with how often it happened.
 void ECSIPlugins_ReportRepeatedErrors(void);
 
+/// @brief Unloads the libraries of the plugins disabled since the last call. Call it after the main thread's queue ran, which may hold their functions.
+void ECSIPlugins_UnloadDisabled(void);
+
+/// @brief Frees what the calling thread kept of its misuses. A worker or pool thread calls it as it ends.
+void ECSIPlugins_EndThread(void);
+
 /// @brief Frees every plugin and closes their libraries. Call it after ECSIPlugins_Destroy, when no worker thread runs their code.
 void ECSIPlugins_Unload(void);
 
@@ -93,6 +100,12 @@ SHUWUR SHUResult ECSIPlugins_SaveStates(ECSValue *states);
 /// @return The name its manifest gives.
 const char *ECSIPlugin_GetName(ECSPlugin plugin);
 
+/// @brief Finds the plugin whose folder holds a file, for the profile's Lua functions (DESIGN 3.5).
+/// @param path The file's full path.
+/// @param retFolderLength Set to the length of the plugin's folder, at the start of the path.
+/// @return The plugin's name, or nullptr if no plugin's folder holds the file.
+const char *ECSIPlugin_FindByPath(const char *path, usz *retFolderLength);
+
 /// @brief Gets a plugin's description, from its manifest.
 /// @param plugin The plugin.
 /// @return The description, or an empty string. Valid while the plugin is loaded.
@@ -102,6 +115,10 @@ const char *ECSIPlugin_GetDescription(ECSPlugin plugin);
 /// @param plugin The plugin.
 /// @return The version its manifest gives.
 const char *ECSIPlugin_GetVersion(ECSPlugin plugin);
+
+/// @brief Gives an error that plugins reported, in the order they came, as "plugin: message", each once.
+/// @return The error, or nullptr past the last one.
+const char *ECSIPlugins_GetError(usz index);
 
 /// @brief Reports an error of a plugin's callback. Repeats of the same error are counted, not reported again; ECSIPlugins_ReportRepeatedErrors reports the counts.
 /// @param plugin The plugin.
@@ -146,9 +163,6 @@ typedef SHUResult (*ECSIPluginsVisitFunction)(ECSPlugin plugin, void *data);
 /// @return SHUResult_Ok, or the first error that the function gave; every plugin is visited still.
 SHUResult ECSIPlugins_ForEach(ECSIPluginsVisitFunction Visit, void *data);
 
-/// @brief Tells whether a plugin's code runs: it loaded, did not fail and is not disabled.
-bool ECSIPlugin_IsEnabled(ECSPlugin plugin);
-
 /// @brief Marks a plugin that is about to be disabled: it takes no new background work until it is loaded again.
 void ECSIPlugin_StopWork(ECSPlugin plugin);
 
@@ -170,9 +184,6 @@ void ECSIPlugins_SetCopyLibraries(bool copy);
 
 /// @brief Marks a plugin that a reload failed to start, so ECSIPlugins_FindChanged watches its files while it is disabled; or unmarks it.
 void ECSIPlugins_SetWaiting(const char *name, bool waits);
-
-/// @brief Tells whether a reload failed to start a plugin, which waits for a change of its files.
-bool ECSIPlugins_Waits(const char *name);
 
 /// @brief Checks the files of each plugin that runs or waits, and gives those that changed since its code last started and stayed the same since the last check.
 /// @return stb_ds array of the plugins' names, or nullptr for none. Free each name with SDL_free, and the array with arrfree.
@@ -218,15 +229,16 @@ bool ECSIPlugin_Leave(ECSICallback *callback);
 /// @param message What the check says.
 void ECSIPlugin_NoteMisuse(ECSPlugin checker, const char *message);
 
+/// @brief Reports the misuse that a C function noted while Lua called it through the FFI, which waited until Lua can run (DESIGN 10.4).
+/// @param state The Lua state whose code made the call; its stack trace names the line.
+void ECSIPlugin_ReportDeferredMisuse(lua_State *state);
+
 /// @brief Counts the misuses on this thread, so a caller sees whether a call misused a function.
 u64 ECSIPlugin_GetMisuseCount(void);
 
 /// @brief Gets what the last misuse on this thread said, without a stack trace, for the error that Lua raises for it.
 /// @return The message, valid until the next misuse on this thread.
 const char *ECSIPlugin_GetLastMisuse(void);
-
-/// @brief Tells whether the callback that runs on this thread misused a function, so its error is not reported twice.
-bool ECSIPlugin_IsMisusing(void);
 
 /// @brief Lists the names of the disabled plugins, for the session.
 SHUWUR SHUResult ECSIPlugins_GetDisabled(ECSValue *retList);

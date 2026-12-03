@@ -10,12 +10,18 @@
 struct ECSIPopup
 {
     ECSPanel panel;
+    ECSPopup parent; // the popup it opened from, beside its anchor, such as a submenu's menu, or nullptr
+    u32 id;          // no other popup since the start had it, so a pointer kept to a freed popup does not match a new one at its address
     ECSPopupDesc desc;
     SDL_Surface *pixels; // what it drew last, or nullptr before it is first drawn
     bool needsDraw;
-    bool closed;   // out of the list of open popups, waiting for its Closed function and ECSIPopups_DestroyClosed; it gets no more events
-    bool released; // its Closed function has run, so ECSIPopups_DestroyClosed frees it
-    void *view;    // how the window shows it, or nullptr
+    bool closed;         // out of the list of open popups, waiting for its Closed function and ECSIPopups_DestroyClosed; it gets no more events
+    bool released;       // its Closed function has run, so ECSIPopups_DestroyClosed frees it
+    void *view;          // how the window shows it, or nullptr
+    ECSPopupItem *items; // stb_ds array of the entries a menu says it shows, with texts it owns, for tests
+    bool textInput;      // a menu that accepts typed text while it is the newest
+    SDL_FRect textArea;  // its text cursor's rectangle, in its surface pixels
+    bool core;           // the core's own, such as the tooltip: its functions are the core's, not its panel's plugin's
 };
 
 /// @brief Function that frees what the window shows a popup with, before the popup is freed.
@@ -36,6 +42,10 @@ ECSPopup *ECSIPopups_GetOpen(usz *retCount);
 /// @brief Gets the newest open menu, which takes the key presses.
 /// @return The menu, or nullptr if no menu is open.
 ECSPopup ECSIPopups_GetMenu(void);
+
+/// @brief Opens a popup of the core's own on a panel, such as the tooltip, whose functions are the core's; it closes as a plugin's popup does.
+/// @return SHUResult_Ok, SHUResult_ErrNotFound if the panel is not shown, or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSIPopup_OpenCore(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc);
 
 /// @brief Closes every open popup, as a press outside them does.
 void ECSIPopups_CloseAll(void);
@@ -61,5 +71,11 @@ bool ECSIPopup_Draw(ECSPopup popup);
 /// @param popup The popup.
 /// @param event The event, with positions in the popup's surface pixels. The queue keeps a copy.
 void ECSIPopup_PostEvent(ECSPopup popup, const ECSPanelEvent *event);
+
+/// @brief Queues typed text for a popup, as a Text event; the queue keeps a copy of the text.
+/// @param popup The popup.
+/// @param text The text, in UTF-8.
+/// @param modifiers The modifiers held, as ECSModifier bits.
+void ECSIPopup_PostText(ECSPopup popup, const char *text, u32 modifiers);
 
 #pragma endregion Declarations

@@ -5,8 +5,7 @@
 #include "runtime/Plugins.h"
 #include "runtime/Services.h"
 
-#include "lua/lauxlib.h"
-#include "lua/lua.h"
+#include "lua/compat-5.3.h"
 
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
@@ -16,8 +15,15 @@
 /// @brief Name of the metatable of worker handles.
 #define OPENECS_LUA_WORKER "ecs.worker"
 
-/// @brief How many Lua instructions a worker runs between checks of whether it was stopped.
-#define OPENECS_WORKER_CHECK_INTERVAL 1000
+/// @brief The registry key of a worker's state under which its worker is: the address of this constant, as each state has its own registry.
+static const char OPENECS_WORKER_KEY = 0;
+
+/// @brief A value that goes between a worker's thread and the main thread: the bytes that LuaJIT's string.buffer encodes it to (DESIGN 3.4).
+typedef struct ECSIMessage
+{
+    usz size;
+    char bytes[];
+} ECSIMessage;
 
 /// @brief A Lua script that runs on a thread of its own, in a Lua state of its own.
 typedef struct ECSIWorker
@@ -28,19 +34,19 @@ typedef struct ECSIWorker
     char *folder;  // the plugin's folder, where the script's require finds its modules
     char *name;    // the plugin's name, for the script's ecs.plugin
     char *version; // the plugin's version, for the script's ecs.plugin
-    ECSValue *input;
+    ECSIMessage *input;
     SDL_Thread *thread;
 
-    SDL_AtomicInt stopping; // stop was asked: the script ends at its next receive, or within a few instructions
+    SDL_AtomicInt stopping; // stop was asked: the script ends at its next receive or call of ecs
 
     // the lock guards the messages both ways and the end of the script
     SDL_Mutex *lock;
     SDL_Condition *arrived; // a message came to the worker, or it should stop
-    ECSValue **inbox;       // stb_ds array: messages to the worker, oldest first
-    ECSValue **outbox;      // stb_ds array: messages to the main thread, oldest first
+    ECSIMessage **inbox;    // stb_ds array: messages to the worker, oldest first
+    ECSIMessage **outbox;   // stb_ds array: messages to the main thread, oldest first
     bool finished;          // the script ended, and the thread does nothing more but end
     bool succeeded;         // the script returned, rather than raised an error
-    ECSValue *result;       // what the script returned, or nullptr
+    ECSIMessage *result;    // what the script returned, or nullptr
     char *error;            // the error it raised, or nullptr
 
     // main thread only: registry references in the core's state
@@ -60,43 +66,157 @@ static void SDLCALL ECSIWorkers_Pump(void *data);
 /// @brief Queues a pump on the main thread, unless one is queued already. Any thread.
 static void ECSIWorkers_Post(void)
 {
-    if (SDL_CompareAndSwapAtomicInt(&WORKERS.posted, 0, 1) && ECS_RunOnMainThread(ECSIWorkers_Pump, nullptr))
+    if (SDL_CompareAndSwapAtomicInt(&WORKERS.posted, 0, 1))
     {
-        SDL_SetAtomicInt(&WORKERS.posted, 0);
+        ECSITasks_RunOnMainThread(ECSIWorkers_Pump, nullptr);
     }
 }
 
-/// @brief Copies the Lua value at an index into a new message, or raises a Lua error.
-static ECSValue *ECSIWorkers_CopyMessage(lua_State *state, int index)
-{
-    ECSValue *message = nullptr;
-    SHUResult result = ECSValue_Create(&message);
-    result = result ? result : ECSILua_GetMessage(state, index, message);
+/// @brief The registry keys of a state's string.buffer encode and decode functions, which each state keeps once it used them.
+static const char OPENECS_WORKER_ENCODE = 0;
+static const char OPENECS_WORKER_DECODE = 0;
 
-    if (result)
+/// @brief Pushes a state's string.buffer encode or decode function, by its registry key.
+static void ECSIWorkers_PushCoder(lua_State *state, const char *key)
+{
+    lua_rawgetp(state, LUA_REGISTRYINDEX, key);
+
+    if (!lua_isnil(state, -1))
     {
-        ECSValue_Destroy(&message);
-        ECSIServices_Raise(state, result, "the message cannot be copied");
+        return;
+    }
+
+    lua_pop(state, 1);
+    lua_getglobal(state, "require");
+    lua_pushliteral(state, "string.buffer");
+    lua_call(state, 1, 1);
+    lua_getfield(state, -1, "encode");
+    lua_rawsetp(state, LUA_REGISTRYINDEX, &OPENECS_WORKER_ENCODE);
+    lua_getfield(state, -1, "decode");
+    lua_rawsetp(state, LUA_REGISTRYINDEX, &OPENECS_WORKER_DECODE);
+    lua_pop(state, 1);
+    lua_rawgetp(state, LUA_REGISTRYINDEX, key);
+}
+
+/// @brief Replaces the Lua value at an index with the string that string.buffer encodes it to. It raises the encoder's error for a value that it cannot
+/// encode, such as a function, a handle or a struct, before anything is allocated.
+static void ECSIWorkers_Encode(lua_State *state, int index)
+{
+    index = lua_absindex(state, index);
+    ECSIWorkers_PushCoder(state, &OPENECS_WORKER_ENCODE);
+    lua_pushvalue(state, index);
+    lua_call(state, 1, 1);
+    lua_replace(state, index);
+}
+
+/// @brief Copies the encoded string at an index into a new message.
+/// @return nullptr if there is no memory for it.
+static ECSIMessage *ECSIWorkers_TakeMessage(lua_State *state, int index)
+{
+    usz size = 0;
+    const char *bytes = lua_tolstring(state, index, &size);
+    ECSIMessage *message = SDL_malloc(sizeof(ECSIMessage) + size);
+
+    if (message != nullptr)
+    {
+        message->size = size;
+        SDL_memcpy(message->bytes, bytes, size);
     }
 
     return message;
 }
 
-/// @brief Destroys the values of a list of messages, and the list.
-static void ECSIWorkers_FreeMessages(ECSValue ***messages)
+/// @brief Encodes the Lua value at an index into a new message, or raises a Lua error.
+static ECSIMessage *ECSIWorkers_CopyMessage(lua_State *state, int index)
+{
+    lua_pushvalue(state, index);
+    ECSIWorkers_Encode(state, -1);
+    ECSIMessage *message = ECSIWorkers_TakeMessage(state, -1);
+    lua_pop(state, 1);
+
+    if (message == nullptr)
+    {
+        luaL_error(state, "out of memory");
+    }
+
+    return message;
+}
+
+/// @brief Pushes the value that a message holds, which string.buffer decodes in the state that receives it; nil for no message.
+static void ECSIWorkers_PushMessage(lua_State *state, const ECSIMessage *message)
+{
+    if (message == nullptr)
+    {
+        lua_pushnil(state);
+        return;
+    }
+
+    ECSIWorkers_PushCoder(state, &OPENECS_WORKER_DECODE);
+    lua_pushlstring(state, message->bytes, message->size);
+    lua_call(state, 1, 1);
+}
+
+/// @brief Pushes the value of the message that a light userdata names: the function of a protected call, after which the caller frees the message.
+static int ECSIWorkers_Decode(lua_State *state)
+{
+    ECSIWorkers_PushMessage(state, lua_touserdata(state, 1));
+    return 1;
+}
+
+/// @brief The key of each state's ECSIWorkers_Decode in its registry.
+static const char OPENECS_WORKERS_DECODE_KEY = 0;
+
+/// @brief Pushes ECSIWorkers_Decode. LuaJIT has no light C functions, so it is made once for each state and kept in its registry.
+static void ECSIWorkers_PushDecode(lua_State *state)
+{
+    lua_rawgetp(state, LUA_REGISTRYINDEX, &OPENECS_WORKERS_DECODE_KEY);
+
+    if (lua_isnil(state, -1))
+    {
+        lua_pop(state, 1);
+        lua_pushcfunction(state, ECSIWorkers_Decode);
+        lua_pushvalue(state, -1);
+        lua_rawsetp(state, LUA_REGISTRYINDEX, &OPENECS_WORKERS_DECODE_KEY);
+    }
+}
+
+/// @brief Frees a list of messages.
+static void ECSIWorkers_FreeMessages(ECSIMessage ***messages)
 {
     for (usz i = 0; i < arrlenu(*messages); i++)
     {
-        ECSValue_Destroy(&(*messages)[i]);
+        SDL_free((*messages)[i]);
     }
 
     arrfree(*messages);
+}
+
+/// @brief Gets the worker whose state runs the code.
+static ECSIWorker *ECSIWorkers_GetCurrent(lua_State *state)
+{
+    lua_rawgetp(state, LUA_REGISTRYINDEX, &OPENECS_WORKER_KEY);
+    ECSIWorker *worker = lua_touserdata(state, -1);
+    lua_pop(state, 1);
+    return worker;
+}
+
+/// @brief Ends a worker's script with an error once the worker should stop. Each call of ecs checks it, as LuaJIT runs no hooks in the code it compiles.
+/// The log and error functions are the main state's too, which has no worker.
+static void ECSIWorkers_CheckStopped(lua_State *state)
+{
+    ECSIWorker *worker = ECSIWorkers_GetCurrent(state);
+
+    if (worker != nullptr && SDL_GetAtomicInt(&worker->stopping))
+    {
+        luaL_error(state, "the worker was stopped");
+    }
 }
 
 #pragma region Log
 
 static int ECSIWorkers_Log(lua_State *state, ECSLogLevel level)
 {
+    ECSIWorkers_CheckStopped(state);
     ECS_Log(lua_touserdata(state, lua_upvalueindex(1)), level, "%s", ECSILua_CheckString(state, 1));
     return 0;
 }
@@ -132,6 +252,7 @@ static const luaL_Reg OPENECS_WORKERS_LOG[] = {
 /// @brief ecs.fail(message): logs a failure the plugin returns, while ecs.logServiceErrors is on, and gives the message, for return nil, ecs.fail(message).
 static int ECSIWorkers_Fail(lua_State *state)
 {
+    ECSIWorkers_CheckStopped(state);
     const char *message = ECSILua_CheckString(state, 1);
     const char *error = nullptr;
     ECS_Fail(lua_touserdata(state, lua_upvalueindex(1)), &error, "%s", message);
@@ -142,6 +263,7 @@ static int ECSIWorkers_Fail(lua_State *state)
 /// @brief ecs.check(condition, message): a misuse when the condition is false or nil. It stops the Lua code, with the line that called the checking function.
 static int ECSIWorkers_Check(lua_State *state)
 {
+    ECSIWorkers_CheckStopped(state);
     ECSILua_CheckAny(state, 1);
     const char *message = ECSILua_CheckString(state, 2);
 
@@ -171,29 +293,13 @@ static const luaL_Reg OPENECS_WORKERS_ERRORS[] = {
 
 #pragma region Worker Thread
 
-/// @brief Gets the worker whose state runs the code.
-static ECSIWorker *ECSIWorkers_GetCurrent(lua_State *state)
-{
-    return *(ECSIWorker **)lua_getextraspace(state);
-}
-
-/// @brief Ends the script with an error once the worker should stop, so a loop that never receives ends too.
-static void ECSIWorkers_Hook(lua_State *state, lua_Debug *debug)
-{
-    (void)debug;
-
-    if (SDL_GetAtomicInt(&ECSIWorkers_GetCurrent(state)->stopping))
-    {
-        luaL_error(state, "the worker was stopped");
-    }
-}
-
 /// @brief ecs.worker.send(value): sends a copy of a value to the main thread.
 static int ECSIWorkers_SendToMain(lua_State *state)
 {
+    ECSIWorkers_CheckStopped(state);
     ECSILua_CheckAny(state, 1);
     ECSIWorker *worker = ECSIWorkers_GetCurrent(state);
-    ECSValue *message = ECSIWorkers_CopyMessage(state, 1);
+    ECSIMessage *message = ECSIWorkers_CopyMessage(state, 1);
 
     SDL_LockMutex(worker->lock);
     arrput(worker->outbox, message);
@@ -208,7 +314,7 @@ static int ECSIWorkers_Receive(lua_State *state)
     f64 seconds = (f64)ECSILua_OptNumber(state, 1, -1.0);
     ECSIWorker *worker = ECSIWorkers_GetCurrent(state);
     u64 end = SDL_GetTicksNS() + (u64)(SDL_max(seconds, 0.0) * (f64)SDL_NS_PER_SECOND);
-    ECSValue *message = nullptr;
+    ECSIMessage *message = nullptr;
 
     SDL_LockMutex(worker->lock);
 
@@ -241,13 +347,16 @@ static int ECSIWorkers_Receive(lua_State *state)
 
     if (SDL_GetAtomicInt(&worker->stopping))
     {
-        ECSValue_Destroy(&message);
+        SDL_free(message);
         return luaL_error(state, "the worker was stopped");
     }
 
-    ECSILua_PushValue(state, message);
-    ECSValue_Destroy(&message);
-    return 1;
+    // the message is freed even if decoding it fails, which only running out of memory does
+    ECSIWorkers_PushDecode(state);
+    lua_pushlightuserdata(state, message);
+    int failed = lua_pcall(state, 1, 1, 0);
+    SDL_free(message);
+    return failed ? lua_error(state) : 1;
 }
 
 static const luaL_Reg OPENECS_WORKERS_OWN[] = {
@@ -263,7 +372,7 @@ static int ECSIWorkers_Script(lua_State *state)
 {
     ECSIWorker *worker = ECSIWorkers_GetCurrent(state);
 
-    luaL_getsubtable(state, LUA_REGISTRYINDEX, LUA_LOADED_TABLE);
+    luaL_getsubtable(state, LUA_REGISTRYINDEX, "_LOADED");
     lua_newtable(state);
     ECSIWorkers_PushLog(state, worker->plugin);
     lua_setfield(state, -2, "log");
@@ -294,12 +403,14 @@ static int ECSIWorkers_Script(lua_State *state)
     }
 
     // the input is the script's ..., as a file's arguments are
-    ECSILua_PushValue(state, worker->input);
+    ECSIWorkers_PushMessage(state, worker->input);
     lua_call(state, 1, 1);
+    ECSIWorkers_Encode(state, -1);
+    worker->result = ECSIWorkers_TakeMessage(state, -1);
 
-    if (ECSValue_Create(&worker->result) || ECSILua_GetValue(state, -1, worker->result))
+    if (worker->result == nullptr)
     {
-        ECSIServices_Raise(state, SHUResult_ErrBadData, "what the worker returned cannot be copied");
+        return luaL_error(state, "out of memory");
     }
 
     return 0;
@@ -316,8 +427,8 @@ static int SDLCALL ECSIWorkers_Run(void *data)
     }
     else
     {
-        *(ECSIWorker **)lua_getextraspace(state) = worker;
-        lua_sethook(state, ECSIWorkers_Hook, LUA_MASKCOUNT, OPENECS_WORKER_CHECK_INTERVAL);
+        lua_pushlightuserdata(state, worker);
+        lua_rawsetp(state, LUA_REGISTRYINDEX, &OPENECS_WORKER_KEY);
         lua_pushcfunction(state, ECSIWorkers_Script);
         ECSICallback callback;
         ECSIPlugin_Enter(&callback, worker->plugin, nullptr, ECSICallbackType_Plugin);
@@ -328,12 +439,15 @@ static int SDLCALL ECSIWorkers_Run(void *data)
         {
             const char *message = lua_tostring(state, -1);
             worker->error = SDL_strdup(message == nullptr ? "the worker cannot run" : message);
-            ECSValue_Destroy(&worker->result);
+            SDL_free(worker->result);
+            worker->result = nullptr;
         }
 
         lua_close(state);
     }
 
+    ECSIServices_EndThread();
+    ECSIPlugins_EndThread();
     SDL_LockMutex(worker->lock);
     worker->finished = true;
     SDL_UnlockMutex(worker->lock);
@@ -345,7 +459,7 @@ static int SDLCALL ECSIWorkers_Run(void *data)
 
 #pragma region Main Thread
 
-/// @brief Asks a worker to stop: its receive ends the script, and so does its next check.
+/// @brief Asks a worker to stop: its next receive or call of ecs ends the script.
 static void ECSIWorkers_Stop(ECSIWorker *worker)
 {
     SDL_SetAtomicInt(&worker->stopping, 1);
@@ -372,8 +486,8 @@ static void ECSIWorkers_Free(ECSIWorker *worker)
 
     ECSIWorkers_FreeMessages(&worker->inbox);
     ECSIWorkers_FreeMessages(&worker->outbox);
-    ECSValue_Destroy(&worker->input);
-    ECSValue_Destroy(&worker->result);
+    SDL_free(worker->input);
+    SDL_free(worker->result);
     SDL_free(worker->error);
     SDL_free(worker->path);
     SDL_free(worker->folder);
@@ -403,12 +517,30 @@ static void ECSIWorkers_Call(ECSIWorker *worker, int function, int argumentCount
     (void)ECSIPlugin_Leave(&callback);
 }
 
+/// @brief Calls one of a worker's functions with the values on top of the stack and then the value of a message, and reports an error.
+/// @param count How many values are on the stack before the message's.
+static void ECSIWorkers_Deliver(ECSIWorker *worker, int function, const ECSIMessage *message, int count)
+{
+    lua_State *state = ECSILua_GetState();
+    ECSIWorkers_PushDecode(state);
+    lua_pushlightuserdata(state, (void *)message);
+
+    if (lua_pcall(state, 1, 1, 0) != LUA_OK)
+    {
+        ECSIPlugin_ReportError(worker->plugin, lua_tostring(state, -1));
+        lua_pop(state, count + 1);
+        return;
+    }
+
+    ECSIWorkers_Call(worker, function, count + 1);
+}
+
 /// @brief Takes the messages a worker sent and delivers them to its message function, unless the worker was stopped.
 /// @return Whether the worker's script had ended when its messages were taken.
 static bool ECSIWorkers_DeliverMessages(ECSIWorker *worker)
 {
     SDL_LockMutex(worker->lock);
-    ECSValue **messages = worker->outbox;
+    ECSIMessage **messages = worker->outbox;
     worker->outbox = nullptr;
     bool finished = worker->finished;
     SDL_UnlockMutex(worker->lock);
@@ -417,8 +549,7 @@ static bool ECSIWorkers_DeliverMessages(ECSIWorker *worker)
     {
         if (!SDL_GetAtomicInt(&worker->stopping))
         {
-            ECSILua_PushValue(ECSILua_GetState(), messages[i]);
-            ECSIWorkers_Call(worker, worker->messageReference, 1);
+            ECSIWorkers_Deliver(worker, worker->messageReference, messages[i], 0);
         }
     }
 
@@ -446,13 +577,11 @@ static void ECSIWorkers_DeliverEnd(ECSIWorker *worker)
 
     if (worker->succeeded)
     {
-        ECSILua_PushValue(state, worker->result);
-    }
-    else
-    {
-        lua_pushstring(state, error);
+        ECSIWorkers_Deliver(worker, worker->doneReference, worker->result, 1);
+        return;
     }
 
+    lua_pushstring(state, error);
     ECSIWorkers_Call(worker, worker->doneReference, 2);
 }
 
@@ -511,8 +640,13 @@ static int ECSIWorkers_Start(lua_State *state)
         return 2;
     }
 
-    // the handle comes first, since making it may raise an error, which would leave the worker unfreed
-    ECSIWorker **handle = lua_newuserdatauv(state, sizeof(ECSIWorker *), 0);
+    // the input is encoded first, as an input that cannot be is the caller's error, raised before anything is allocated
+    lua_getfield(state, 1, "input");
+    ECSIWorkers_Encode(state, -1);
+    int input = lua_gettop(state);
+
+    // the handle comes next, since making it may raise an error, which would leave the worker unfreed
+    ECSIWorker **handle = lua_newuserdata(state, sizeof(ECSIWorker *));
     *handle = nullptr;
     luaL_setmetatable(state, OPENECS_LUA_WORKER);
     ECSIWorker *worker = SDL_calloc(1, sizeof(ECSIWorker));
@@ -533,12 +667,10 @@ static int ECSIWorkers_Start(lua_State *state)
     worker->lock = SDL_CreateMutex();
     worker->arrived = SDL_CreateCondition();
 
-    lua_getfield(state, 1, "input");
-    SHUResult result = ECSValue_Create(&worker->input);
-    result = result ? result : ECSILua_GetMessage(state, -1, worker->input);
-    lua_pop(state, 1);
+    worker->input = ECSIWorkers_TakeMessage(state, input);
+    SHUResult result = SHUResult_Ok;
 
-    if (!result && (worker->path == nullptr || worker->folder == nullptr || worker->name == nullptr || worker->version == nullptr || worker->lock == nullptr || worker->arrived == nullptr))
+    if ((worker->input == nullptr || worker->path == nullptr || worker->folder == nullptr || worker->name == nullptr || worker->version == nullptr || worker->lock == nullptr || worker->arrived == nullptr))
     {
         result = SHUResult_ErrAllocation;
     }
@@ -581,7 +713,7 @@ static int ECSIWorkers_SendToWorker(lua_State *state)
         return 0;
     }
 
-    ECSValue *message = ECSIWorkers_CopyMessage(state, 2);
+    ECSIMessage *message = ECSIWorkers_CopyMessage(state, 2);
 
     SDL_LockMutex(worker->lock);
     arrput(worker->inbox, message);

@@ -13,8 +13,33 @@ typedef enum BuildType
     BuildType_MinSizeRel,
 } BuildType;
 
-static const char *const BUILD_TYPE_STRINGS[] = {"Debug", "Release", "RelWithDebInfo", "MinSizeRel"};
-#define BuildType_String(buildType) BUILD_TYPE_STRINGS[(buildType)]
+// the build types as the flag -b takes them, case aside, and as the build folders are named
+static const SHUFlagChoice BUILD_TYPES[] = {
+    {"Debug", "the default, with the static analyzer and the sanitizers"},
+    {"Release", "an optimized build"},
+    {"RelWithDebInfo", "a release with debug information"},
+    {"MinSizeRel", "a small release"},
+    {NULL, NULL},
+};
+#define BuildType_String(buildType) BUILD_TYPES[(buildType)].name
+
+typedef enum TestState
+{
+    TestState_Waiting,
+    TestState_Running,
+    TestState_Ended,
+} TestState;
+
+/// @brief A test of an example, and what came of it.
+typedef struct Test
+{
+    char *path;          // with forward slashes, as the test gets it
+    char *log;           // its output
+    const char *example; // its example's name; the tests of one example run one after another
+    TestState state;
+    i64 process;
+    int code; // its exit code, -1 when it did not end by itself or could not start
+} Test;
 
 /// @brief What the build does and where it goes, in groups, as shuild keeps its own state.
 static struct
@@ -22,16 +47,14 @@ static struct
     // what the command line chooses
     struct
     {
-        BuildType type;
+        int type; // a BuildType
         const char *compiler;
-        bool std;              // also build the standard plugins, from std/
-        bool examples;         // also build the examples, from examples/
-        bool test;             // run the examples' tests after the build
-        char **testedExamples; // the examples whose tests run, as the command line names them, or none for every example
-        int testedExampleCount;
-        bool help;                     // print the help, and build nothing
-        const char *badArgument;       // the first argument that cannot be read
-        const char *badArgumentReason; // and why
+        bool noStd;         // do not build the standard plugins, from std/
+        bool examples;      // also build the examples, from examples/
+        SHUFlagList tests;  // run the tests of the examples it names, or of every example, after the build
+        const char *jobs;   // how many tests run at once
+        const char *output; // the folder the build goes into, named from OpenECS's folder, such as build/
+        bool help;          // print the help, and build nothing
     } FLAGS;
 
     // the build's folders, from the build type and the system the compiler compiles for
@@ -45,25 +68,48 @@ static struct
 
     bool windows; // the compiler compiles for Windows
 
-    // the examples' tests that ran, and those that failed
+    // the examples' tests, in the order they are printed, and how many failed
     struct
     {
-        int run;
+        Test *list;
+        int count;
+        int capacity;
         int failed;
+        int jobs; // how many run at once
     } TESTS;
-} CONFIG = {.FLAGS = {.type = BuildType_Debug, .std = true, .compiler = SHUM_HOST_WINDOWS || SHUM_HOST_MACOS ? "clang" : "gcc"}};
+} CONFIG = {.FLAGS = {.type = BuildType_Debug, .compiler = SHUM_HOST_WINDOWS || SHUM_HOST_MACOS ? "clang" : "gcc", .jobs = "0", .output = "build/"}};
+
+// the flags, which shuild reads and prints the help of
+static const SHUFlag FLAGS[] = {
+    SHU_FLAG_CHOICE("-b", "--build", "TYPE", &CONFIG.FLAGS.type, BUILD_TYPES, "Build type:"),
+    SHU_FLAG_SWITCH("-n", "--no-std", &CONFIG.FLAGS.noStd, "Do not build the standard plugins of std/"),
+    SHU_FLAG_SWITCH("-e", "--examples", &CONFIG.FLAGS.examples, "Also build the examples of examples/, into bin/examples/"),
+    SHU_FLAG_LIST("-t", "--test", "EXAMPLE", &CONFIG.FLAGS.tests,
+                  "Build with the examples, then run the tests of the examples named, such as c12_sketch,\n"
+                  "or of every example. Prints pass or FAIL for each, and fails when a test fails or its output has a sanitizer's report"),
+    SHU_FLAG_STRING("-j", "--jobs", "N", &CONFIG.FLAGS.jobs,
+                    "How many tests run at once, up to 64; 0, the default, runs as many as the computer has processors.\n"
+                    "The tests of one example run one after another"),
+    SHU_FLAG_STRING("-o", "--output", "FOLDER", &CONFIG.FLAGS.output,
+                    "Where the build goes, named from this folder: build/, the default, or another, such as ../out/.\n"
+                    "Each build type has a folder in it, such as ../out/Debug/"),
+    SHU_FLAG_STRING("-c", "--compiler", "CC", &CONFIG.FLAGS.compiler,
+                    "The compiler: gcc (default for linux), clang, or on Windows LLVM-MinGW's clang (default for windows).\n"
+                    "A cross compiler, such as x86_64-w64-mingw32-gcc, builds for its system into TYPE-SYSTEM/ of the output folder"),
+    SHU_FLAG_SWITCH("-h", "--help", &CONFIG.FLAGS.help, "Show this help"),
+};
 
 #pragma endregion Setup
 
-static void ReadArguments(int argc, char **argv);
-static void PrintUsage(void);
+static void CheckArguments(void);
 static void Configure(void);
 static void SetBuildFlags(bool ownCode);
 static bool IsBuilt(const char *library, bool shared);
 
 static void Shuild_SDL(void);
 static void Shuild_SDL_ttf(void);
-static void Shuild_lua(void);
+static void Shuild_luajit(void);
+static void CopyLuaJitModules(void);
 static void Shuild_clay(void);
 static void Shuild_stb(void);
 static void Shuild_libffi(void);
@@ -75,23 +121,20 @@ static void RunTests(void);
 
 int main(int argc, char **argv)
 {
-    ReadArguments(argc, argv);
+    SHU_FlagsRead(FLAGS, argc, argv);
     SHU_CompilerConfigureTry(CONFIG.FLAGS.compiler);
 
     // a changed shuild.c is compiled again and run with the same arguments, so a bad argument is reported after it, by the new program
     SHU_UtilAutomate(argc, argv);
 
-    if (CONFIG.FLAGS.badArgument != NULL)
-    {
-        PrintUsage();
-        SHU_UtilFail("%s: " SHUM_LOG_VALUE("%s"), CONFIG.FLAGS.badArgumentReason, CONFIG.FLAGS.badArgument);
-    }
-
     if (CONFIG.FLAGS.help)
     {
-        PrintUsage();
+        SHU_FlagsPrintHelp(FLAGS);
         return 0;
     }
+
+    SHU_FlagsCheck(FLAGS);
+    CheckArguments();
 
     Configure();
 
@@ -107,9 +150,9 @@ int main(int argc, char **argv)
         Shuild_SDL_ttf();
     }
 
-    if (!IsBuilt("lua", false))
+    if (!IsBuilt("luajit", false) || !SHU_UtilFileExists(SHU_UtilFormat("%sshare/luajit/jit/vmdef.lua", CONFIG.DIRS.dependencies)))
     {
-        Shuild_lua();
+        Shuild_luajit();
     }
 
     if (!IsBuilt("clay", false))
@@ -131,7 +174,7 @@ int main(int argc, char **argv)
     Shuild_OpenECS();
     Shuild_Plugins();
 
-    if (CONFIG.FLAGS.test)
+    if (CONFIG.FLAGS.tests.given)
     {
         RunTests();
     }
@@ -139,139 +182,73 @@ int main(int argc, char **argv)
     return 0;
 }
 
-static void PrintUsage(void)
+/// @brief Checks what the flags cannot check alone: the examples that -t names, the number of jobs and the output folder.
+static void CheckArguments(void)
 {
-    printf(SHUM_COLOR_BOLD("Usage:") " ./shuild.ignore [" SHUM_COLOR_GREEN("FLAG") "...]\n");
-    printf("\n");
-    printf(SHUM_COLOR_BOLD("Flags:") "\n");
-    printf("  " SHUM_COLOR_GREEN("-b") ", " SHUM_COLOR_GREEN("--build") " " SHUM_COLOR_CYAN("TYPE") "   Build type:\n");
-    printf("                       " SHUM_LOG_VALUE("debug") "           the default, with the static analyzer and the sanitizers\n");
-    printf("                       " SHUM_LOG_VALUE("release") "         an optimized build\n");
-    printf("                       " SHUM_LOG_VALUE("relwithdebinfo") "  a release with debug information\n");
-    printf("                       " SHUM_LOG_VALUE("minsizerel") "      a small release\n");
-    printf("  " SHUM_COLOR_GREEN("-n") ", " SHUM_COLOR_GREEN("--no-std") "       Do not build the standard plugins of std/\n");
-    printf("  " SHUM_COLOR_GREEN("-e") ", " SHUM_COLOR_GREEN("--examples") "     Also build the examples of examples/, into bin/examples/\n");
-    printf("  " SHUM_COLOR_GREEN("-t") ", " SHUM_COLOR_GREEN("--test") " [" SHUM_COLOR_CYAN("EXAMPLE") "...]\n");
-    printf("                     Build in Debug with the examples, then run the tests of the examples named, such as c12_sketch,\n");
-    printf("                     or of every example. Prints pass or FAIL for each, and fails when a test fails or its output has a sanitizer's report\n");
-    printf("  " SHUM_COLOR_GREEN("-c") ", " SHUM_COLOR_GREEN("--compiler") " " SHUM_COLOR_CYAN("CC") "  The compiler: gcc (default for linux), clang, or on Windows LLVM-MinGW's clang (default for windows).\n");
-    printf("                     A cross compiler, such as x86_64-w64-mingw32-gcc, builds for its system into build/TYPE-SYSTEM/\n");
-    printf("  " SHUM_COLOR_GREEN("-h") ", " SHUM_COLOR_GREEN("--help") "         Show this help\n");
-}
+    // shuild names every path from this folder, so the output folder is one too; a folder ends with a slash
+    const char *output = CONFIG.FLAGS.output;
+    usz outputLength = strlen(output);
 
-/// @brief Notes the first argument that cannot be read. main reports it, after shuild.c is compiled again if it changed.
-static void NoteBadArgument(const char *reason, const char *argument)
-{
-    if (CONFIG.FLAGS.badArgument == NULL)
+    if (outputLength == 0 || output[0] == '/' || output[0] == '\\' || (outputLength > 1 && output[1] == ':'))
     {
-        CONFIG.FLAGS.badArgumentReason = reason;
-        CONFIG.FLAGS.badArgument = argument;
+        SHU_UtilFail("-o takes a folder named from OpenECS's folder, such as ../out/, not " SHUM_LOG_VALUE("%s"), output);
     }
-}
 
-/// @brief Reads every flag into CONFIG.
-static void ReadArguments(int argc, char **argv)
-{
-    bool buildTypeNamed = false;
-
-    for (int i = 1; i < argc; i++)
+    if (output[outputLength - 1] != '/')
     {
-        const char *flag = argv[i];
-        bool takesValue = !strcmp(flag, "-b") || !strcmp(flag, "--build") || !strcmp(flag, "-c") || !strcmp(flag, "--compiler");
+        CONFIG.FLAGS.output = SHU_UtilFormat("%s/", output);
+    }
 
-        if (takesValue && i + 1 == argc)
+    for (int i = 0; i < CONFIG.FLAGS.tests.count; i++)
+    {
+        if (SHU_UtilFileExists(SHU_UtilFormat("examples/%s/", CONFIG.FLAGS.tests.values[i])) != SHUFileType_Directory)
         {
-            NoteBadArgument("A value is missing after the flag", flag);
-            return;
-        }
-
-        if (!strcmp(flag, "-b") || !strcmp(flag, "--build"))
-        {
-            const char *name = argv[++i];
-            usz type = 0;
-
-            while (type < sizeof(BUILD_TYPE_STRINGS) / sizeof(*BUILD_TYPE_STRINGS) && strcasecmp(name, BuildType_String(type)) != 0)
-            {
-                type++;
-            }
-
-            if (type == sizeof(BUILD_TYPE_STRINGS) / sizeof(*BUILD_TYPE_STRINGS))
-            {
-                NoteBadArgument("Unknown build type", name);
-                return;
-            }
-
-            CONFIG.FLAGS.type = (BuildType)type;
-            buildTypeNamed = true;
-        }
-        else if (!strcmp(flag, "-c") || !strcmp(flag, "--compiler"))
-        {
-            CONFIG.FLAGS.compiler = argv[++i];
-        }
-        else if (!strcmp(flag, "-n") || !strcmp(flag, "--no-std"))
-        {
-            CONFIG.FLAGS.std = false;
-        }
-        else if (!strcmp(flag, "-e") || !strcmp(flag, "--examples"))
-        {
-            CONFIG.FLAGS.examples = true;
-        }
-        else if (!strcmp(flag, "-t") || !strcmp(flag, "--test"))
-        {
-            CONFIG.FLAGS.test = true;
-
-            // the arguments after it that are no flags name examples, such as c12_sketch
-            CONFIG.FLAGS.testedExamples = &argv[i + 1];
-
-            while (i + 1 < argc && argv[i + 1][0] != '-')
-            {
-                if (SHU_UtilFileExists(SHU_UtilFormat("examples/%s/", argv[i + 1])) != SHUFileType_Directory)
-                {
-                    NoteBadArgument("No example is named", argv[i + 1]);
-                    return;
-                }
-
-                CONFIG.FLAGS.testedExampleCount++;
-                i++;
-            }
-        }
-        else if (!strcmp(flag, "-h") || !strcmp(flag, "--help"))
-        {
-            CONFIG.FLAGS.help = true;
-        }
-        else
-        {
-            NoteBadArgument(flag[0] == '-' ? "Unknown flag" : "Unknown argument", flag);
-            return;
+            SHU_UtilFail("No example is named: " SHUM_LOG_VALUE("%s"), CONFIG.FLAGS.tests.values[i]);
         }
     }
 
-    // only Debug builds run tests, and the tests are the examples' (DESIGN 17.5)
-    if (CONFIG.FLAGS.test)
+    // the tests are the examples' (DESIGN 17.5)
+    if (CONFIG.FLAGS.tests.given)
     {
-        if (buildTypeNamed && CONFIG.FLAGS.type != BuildType_Debug)
-        {
-            NoteBadArgument("The tests run with a Debug build, not", BuildType_String(CONFIG.FLAGS.type));
-            return;
-        }
-
         CONFIG.FLAGS.examples = true;
     }
+
+    // 0, the default, is the number of processors; Windows waits for 64 processes at most
+    char *end = NULL;
+    long jobs = strtol(CONFIG.FLAGS.jobs, &end, 10);
+
+    if (*end != '\0' || jobs < 0 || jobs > 64)
+    {
+        SHU_UtilFail("-j takes a number from 0 to 64, not " SHUM_LOG_VALUE("%s"), CONFIG.FLAGS.jobs);
+    }
+
+    if (jobs == 0)
+    {
+#if SHUM_HOST_WINDOWS
+        SYSTEM_INFO info = {0};
+        GetSystemInfo(&info);
+        jobs = (long)info.dwNumberOfProcessors;
+#else
+        jobs = sysconf(_SC_NPROCESSORS_ONLN);
+#endif
+    }
+
+    CONFIG.TESTS.jobs = (int)SHUMax(1L, SHUMin(jobs, 64L));
 }
 
 /// @brief Names the build's folders from the configured compiler, and configures shuild's cache.
 static void Configure(void)
 {
-    // a build for another system goes to folders of its own, such as build/Debug-Windows/
+    // a build for another system goes to folders of its own, such as build/Debug-Windows/; -o names the folder in place of build/
     SHUPlatform target = SHU_CompilerGetTarget();
     const char *system = SHUM_PLATFORM_IS_HOST(target) ? "" : SHU_UtilFormat("-%s", SHUPlatform_GetString(target));
     CONFIG.windows = target == SHUPlatform_Windows;
     CONFIG.DIRS.build = SHU_UtilFormat(".shu/%s%s/", BuildType_String(CONFIG.FLAGS.type), system);
-    CONFIG.DIRS.output = SHU_UtilFormat("build/%s%s/", BuildType_String(CONFIG.FLAGS.type), system);
+    CONFIG.DIRS.output = SHU_UtilFormat("%s%s%s/", CONFIG.FLAGS.output, BuildType_String(CONFIG.FLAGS.type), system);
     CONFIG.DIRS.dependencies = SHU_UtilFormat("%sdependencies/", CONFIG.DIRS.build);
 
     // a program built for another system cannot run here
-    if (CONFIG.FLAGS.test && !SHUM_PLATFORM_IS_HOST(target))
+    if (CONFIG.FLAGS.tests.given && !SHUM_PLATFORM_IS_HOST(target))
     {
         SHU_UtilFail("the tests cannot run here, as OpenECS is built for " SHUM_LOG_VALUE("%s") ".", SHUPlatform_GetString(target));
     }
@@ -289,7 +266,7 @@ static void Configure(void)
     CONFIG.DIRS.cmake = SHU_UtilFormat("%scmake/%s/", CONFIG.DIRS.build, compilerName);
 
     SHU_UtilLog("building " SHUM_LOG_VALUE("%s") " with " SHUM_LOG_VALUE("%s") " for " SHUM_LOG_VALUE("%s") "; standard plugins: " SHUM_LOG_VALUE("%s") ", examples: " SHUM_LOG_VALUE("%s"),
-                BuildType_String(CONFIG.FLAGS.type), CONFIG.FLAGS.compiler, SHUPlatform_GetString(target), CONFIG.FLAGS.std ? "yes" : "no", CONFIG.FLAGS.examples ? "yes" : "no");
+                BuildType_String(CONFIG.FLAGS.type), CONFIG.FLAGS.compiler, SHUPlatform_GetString(target), !CONFIG.FLAGS.noStd ? "yes" : "no", CONFIG.FLAGS.examples ? "yes" : "no");
 }
 
 // our code gets warnings, and in Debug gcc's static analyzer and the address and undefined-behaviour sanitizers, which MinGW does not have;
@@ -305,7 +282,7 @@ static void SetBuildFlags(bool ownCode)
         SHU_CompilerAddFlags("-w");
     }
 
-    switch (CONFIG.FLAGS.type)
+    switch ((BuildType)CONFIG.FLAGS.type)
     {
     case BuildType_Debug:
         if (ownCode)
@@ -402,33 +379,199 @@ static void Shuild_SDL_ttf(void)
                  "-DSDLTTF_VENDORED=ON -DSDLTTF_SAMPLES=OFF"); // options
 }
 
-static void Shuild_lua(void)
+/// @brief Tells whether the target's lj_arch.h defines a macro with a value, as LuaJIT's Makefile finds it in TARGET_TESTARCH.
+static bool LuaJitArchHas(const char *defines, const char *name, const char *value)
 {
-    char *headerOutputDir = SHU_UtilFormat("%sinclude/lua/", CONFIG.DIRS.dependencies);
-    SHU_UtilCopyFile("dependencies/lua/lua.h", headerOutputDir);
-    SHU_UtilCopyFile("dependencies/lua/lauxlib.h", headerOutputDir);
-    SHU_UtilCopyFile("dependencies/lua/lualib.h", headerOutputDir);
-    SHU_UtilCopyFile("dependencies/lua/luaconf.h", headerOutputDir);
+    // the line ends with \r\n where the compiler writes Windows' line ends
+    const char *line = SHU_UtilFormat("#define %s %s", name, value);
+    usz length = strlen(line);
 
+    for (const char *found = strstr(defines, line); found != NULL; found = strstr(found + 1, line))
+    {
+        if (found[length] == '\n' || found[length] == '\r')
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// @brief Writes LuaJIT's generated files into its folder of the build, as LuaJIT's src/Makefile does, and gives the name of its architecture,
+/// such as x64. The host tools minilua and buildvm are built with the host's compiler, which is the configured one unless it builds for another system.
+static const char *MakeLuaJitFiles(const char *generated)
+{
+    const char *root = SHU_UtilGetScriptDirectory();
+    char *source = SHU_UtilFormat("%sdependencies/luajit/src/", root);
+    char *out = SHU_UtilFormat("%s%s", root, generated);
+    char *log = SHU_UtilFormat("%sluajit.log", generated);
+    bool cross = !SHUM_PLATFORM_IS_HOST(SHU_CompilerGetTarget());
+    const char *hostCompiler = cross ? "cc" : CONFIG.FLAGS.compiler;
+    const char *exe = SHUM_HOST_WINDOWS ? ".exe" : "";
+    // cmd.exe drops the first and last quotes of a command that starts with one; call keeps them
+    const char *run = SHUM_HOST_WINDOWS ? "call " : "";
+    SHU_UtilCreateDirectory(SHU_UtilFormat("%sjit/", generated));
+
+    // the target's architecture, from the macros that its compiler defines in lj_arch.h
+    char *archFile = SHU_UtilFormat("%sarch.txt", generated);
+    SHU_UtilRunLogged(log, "%s\"%s\" -E -dM -x c \"%slj_arch.h\" -o \"%s%s\"", run, CONFIG.FLAGS.compiler, source, root, archFile);
+    SHUSlice archText = SHU_UtilReadFile(archFile);
+    const char *defines = archText.data;
+    const char *arch = LuaJitArchHas(defines, "LJ_TARGET_X64", "1") ? "x64" : LuaJitArchHas(defines, "LJ_TARGET_ARM64", "1") ? "arm64"
+                                                                                                                             : NULL;
+
+    if (arch == NULL)
+    {
+        SHU_UtilFail(SHUM_LOG_NAME("LuaJIT") " is built for x64 and arm64 only.");
+    }
+
+    // DASM_AFLAGS of the Makefile
+    const char *const flags[][3] = {
+        {"LJ_LE", "1", "-D ENDIAN_LE"},
+        {"LJ_ARCH_BITS", "64", "-D P64"},
+        {"LJ_HASJIT", "1", "-D JIT"},
+        {"LJ_HASFFI", "1", "-D FFI"},
+        {"LJ_DUALNUM", "1", "-D DUALNUM"},
+        {"LJ_ARCH_HASFPU", "1", "-D FPU"},
+        {"LJ_NO_UNWIND", "1", "-D NO_UNWIND"},
+        {"LJ_ABI_PAUTH", "1", "-D PAUTH"},
+        {"LJ_ABI_BRANCH_TRACK", "1", "-D BRANCH_TRACK"},
+        {"LJ_ABI_SHADOW_STACK", "1", "-D SHADOW_STACK"},
+    };
+    char *dasmFlags = LuaJitArchHas(defines, "LJ_LE", "1") ? "" : "-D ENDIAN_BE";
+
+    for (usz i = 0; i < sizeof(flags) / sizeof(*flags); i++)
+    {
+        dasmFlags = LuaJitArchHas(defines, flags[i][0], flags[i][1]) ? SHU_UtilFormat("%s %s", dasmFlags, flags[i][2]) : dasmFlags;
+    }
+
+    const char *version = strstr(defines, "#define LJ_ARCH_VERSION ");
+    char *archVersion = version != NULL ? SHU_UtilFormat("%ld", strtol(version + strlen("#define LJ_ARCH_VERSION "), NULL, 10)) : "";
+    dasmFlags = SHU_UtilFormat("%s%s -D VER=%s%s", dasmFlags, LuaJitArchHas(defines, "LJ_ABI_SOFTFP", "1") ? "" : " -D HFABI", archVersion, CONFIG.windows ? " -D WIN" : "");
+    free(archText.data);
+
+    // the host tools build for the target: its architecture, its system when that is not the host's, and Lua 5.2's functions, as buildvm
+    // writes the tables of the library functions
+    char *hostFlags = SHU_UtilFormat("-O1 -DLUAJIT_ENABLE_LUA52COMPAT -DLUAJIT_TARGET=LUAJIT_ARCH_%s -I\"%s\" -I\"%s\"", arch, out, source);
+
+    if (cross)
+    {
+        hostFlags = SHU_UtilFormat("%s %s", hostFlags, CONFIG.windows ? "-malign-double -DLUAJIT_OS=LUAJIT_OS_WINDOWS" : "-DLUAJIT_OS=LUAJIT_OS_LINUX");
+    }
+
+    char *minilua = SHU_UtilFormat("%sminilua%s", out, exe);
+    SHU_UtilRunLogged(log, "%s\"%s\" %s -o \"%s\" \"%shost/minilua.c\"%s", run, hostCompiler, hostFlags, minilua, source, SHUM_HOST_WINDOWS ? "" : " -lm");
+    SHU_UtilRunLogged(log, "%s\"%s\" \"%sdependencies/luajit/dynasm/dynasm.lua\" %s -o \"%sbuildvm_arch.h\" \"%svm_%s.dasc\"", run, minilua, root, dasmFlags, out, source, arch);
+
+    // luajit.h gets the release number: the time of the submodule's commit, or .relver in a source archive
+    char *relver = SHU_UtilFormat("%sluajit_relver.txt", out);
+
+    if (SHU_UtilRunTry("git -C \"%sdependencies/luajit\" show -s --format=%%ct > \"%s\"", root, relver) != 0)
+    {
+        SHU_UtilCopyFile("dependencies/luajit/.relver", generated);
+        relver = SHU_UtilFormat("%s.relver", out);
+    }
+
+    SHU_UtilRunLogged(log, "%s\"%s\" \"%shost/genversion.lua\" \"%sluajit_rolling.h\" \"%s\" \"%sluajit.h\"", run, minilua, source, source, relver, out);
+
+    // buildvm makes the VM's assembly and the tables of the library functions
+    char *buildvm = SHU_UtilFormat("%sbuildvm%s", out, exe);
+    SHU_UtilRunLogged(log, "%s\"%s\" %s -o \"%s\" \"%shost/buildvm.c\" \"%shost/buildvm_asm.c\" \"%shost/buildvm_peobj.c\" \"%shost/buildvm_lib.c\" \"%shost/buildvm_fold.c\"", run,
+                      hostCompiler, hostFlags, buildvm, source, source, source, source, source);
+
+    const char *const libraries[] = {"lib_base", "lib_math", "lib_bit", "lib_string", "lib_table", "lib_io", "lib_os", "lib_package", "lib_debug", "lib_jit", "lib_ffi", "lib_buffer"};
+    char *libraryFiles = "";
+
+    for (usz i = 0; i < sizeof(libraries) / sizeof(*libraries); i++)
+    {
+        libraryFiles = SHU_UtilFormat("%s \"%s%s.c\"", libraryFiles, source, libraries[i]);
+    }
+
+    SHU_UtilRunLogged(log, "%s\"%s\" -m %s -o \"%s%s\"", run, buildvm, CONFIG.windows ? "peobj" : "elfasm", out, CONFIG.windows ? "lj_vm.o" : "lj_vm.S");
+    const char *const tables[] = {"bcdef", "ffdef", "libdef", "recdef"};
+
+    for (usz i = 0; i < sizeof(tables) / sizeof(*tables); i++)
+    {
+        SHU_UtilRunLogged(log, "%s\"%s\" -m %s -o \"%slj_%s.h\"%s", run, buildvm, tables[i], out, tables[i], libraryFiles);
+    }
+
+    SHU_UtilRunLogged(log, "%s\"%s\" -m folddef -o \"%slj_folddef.h\" \"%slj_opt_fold.c\"", run, buildvm, out, source);
+    SHU_UtilRunLogged(log, "%s\"%s\" -m vmdef -o \"%sjit/vmdef.lua\"%s", run, buildvm, out, libraryFiles);
+    return arch;
+}
+
+// LuaJIT is built as its src/Makefile builds it, with every generated file in the build's folder, never in dependencies/
+static void Shuild_luajit(void)
+{
+    char *generated = SHU_UtilFormat("%sgenerated/luajit/", CONFIG.DIRS.build);
+    MakeLuaJitFiles(generated);
+
+    // the core includes Lua's headers from lua/, and lua-compat-5.3's beside them, as its header for the 5.3 forms includes them (DESIGN 17.4)
+    char *headerOutputDir = SHU_UtilFormat("%sinclude/lua/", CONFIG.DIRS.dependencies);
+    const char *const headers[] = {"lua.h", "lauxlib.h", "lualib.h", "luaconf.h", "lua.hpp"};
+
+    for (usz i = 0; i < sizeof(headers) / sizeof(*headers); i++)
+    {
+        SHU_UtilCopyFile(SHU_UtilFormat("dependencies/luajit/src/%s", headers[i]), headerOutputDir);
+    }
+
+    SHU_UtilCopyFile(SHU_UtilFormat("%sluajit.h", generated), headerOutputDir);
+    SHU_UtilCopyFile("dependencies/lua-compat-5.3/c-api/compat-5.3.h", headerOutputDir);
+
+    // the jit modules, with the generated vmdef.lua, are kept with the built dependencies, which the checks cache without the generated files
+    char *jitDir = SHU_UtilFormat("%sshare/luajit/jit/", CONFIG.DIRS.dependencies);
+    SHU_UtilCopyFile("dependencies/luajit/src/jit/", jitDir);
+    SHU_UtilCopyFile(SHU_UtilFormat("%sjit/vmdef.lua", generated), jitDir);
+
+    char *generatedFromRoot = SHU_UtilFormat("../../../%s", generated);
     char *binOutputDir = SHU_UtilFormat("%slib/", CONFIG.DIRS.dependencies);
 
-    SHU_Module("lua", "dependencies/lua", SHUModuleType_LibraryStatic, binOutputDir)
+    SHU_Module("luajit", "dependencies/luajit/src", SHUModuleType_LibraryStatic, binOutputDir)
     {
         SetBuildFlags(false);
+        // LuaJIT's C is older than C23, so it compiles as its Makefile compiles it, with the compiler's own standard
+        SHU_CompilerAddFlags("-std=gnu11", "-U_FORTIFY_SOURCE");
+        SHU_CompilerAddDefinitions("LUAJIT_ENABLE_LUA52COMPAT", NULL, "_FILE_OFFSET_BITS", "64", "_LARGEFILE_SOURCE", NULL);
 
-        // Lua finds Windows by itself
-        if (SHU_CompilerGetTarget() == SHUPlatform_Linux)
+        // errors unwind with the system's unwinder, through the C frames between a protected call and the error, which gcc and clang give
+        // unwind tables on x64; Windows always unwinds that way
+        if (!CONFIG.windows)
         {
-            SHU_CompilerAddDefinitions("LUA_USE_LINUX", NULL);
-        }
-        else if (SHU_CompilerGetTarget() == SHUPlatform_MacOS)
-        {
-            SHU_CompilerAddDefinitions("LUA_USE_MACOSX", NULL);
+            SHU_CompilerAddFlags("-funwind-tables", "-fno-stack-protector");
+            SHU_CompilerAddDefinitions("LUAJIT_UNWIND_EXTERNAL", NULL);
         }
 
-        SHU_CompilerAddDefinitions("MAKE_LIB", NULL);
-        SHU_ModuleAddSourceFiles("onelua.c");
+        // Debug builds check the C API's use and LuaJIT's own invariants
+        if (CONFIG.FLAGS.type == BuildType_Debug)
+        {
+            SHU_CompilerAddDefinitions("LUA_USE_APICHECK", NULL, "LUA_USE_ASSERT", NULL);
+        }
+
+        SHU_ModuleAddSourceFiles("ljamalg.c");
+
+        // lua-compat-5.3's functions for the C API's 5.3 forms, and its utf8 library, under names of their own beside Lua's
+        SHU_CompilerAddDefinitions("COMPAT53_PREFIX", "compat53");
+        SHU_ModuleAddSourceFiles("../../lua-compat-5.3/c-api/compat-5.3.c", "../../lua-compat-5.3/lutf8lib.c");
+
+        // on Windows, buildvm writes the VM as an object file with its unwind data, which goes into the library below
+        if (!CONFIG.windows)
+        {
+            SHU_ModuleAddSourceFiles(SHU_UtilFormat("%slj_vm.S", generatedFromRoot));
+        }
+
+        SHU_ModuleAddIncludeDirectories(generatedFromRoot, "./", "../../lua-compat-5.3/");
     }
+
+    if (CONFIG.windows)
+    {
+        SHU_UtilRun("%s\"%s\" rs \"%s%s\" \"%slj_vm.o\"", SHUM_HOST_WINDOWS ? "call " : "", SHU_CompilerGetTool("ar", "llvm-ar"), binOutputDir, SHU_UtilLibraryFile("luajit", SHUModuleType_LibraryStatic), generated);
+    }
+}
+
+// the Lua files of LuaJIT's jit module go next to the program as jit/, so require("jit.p"), jit.v and jit.dump work for whoever studies traces
+static void CopyLuaJitModules(void)
+{
+    SHU_UtilCopyFile(SHU_UtilFormat("%sshare/luajit/jit/", CONFIG.DIRS.dependencies), SHU_UtilFormat("%sbin/jit/", CONFIG.DIRS.output));
 }
 
 static void Shuild_clay(void)
@@ -707,10 +850,13 @@ static void Shuild_OpenECS(void)
         // the dependencies' headers are system headers, so their warnings and macros stay out of our checks: shu.h, which OpenECS.h includes, and
         // the built dependencies'; ffi.h includes ffitarget.h beside it as <ffitarget.h>, which must not be a system copy of another libffi
         SHU_CompilerAddFlags(SHU_UtilFormat("-isystem %sdependencies/shu", SHU_UtilGetScriptDirectory()), SHU_UtilFormat("-isystem %s", dependenciesIncludeDir),
-                             SHU_UtilFormat("-isystem %slibffi", dependenciesIncludeDir));
+                             SHU_UtilFormat("-isystem %slibffi", dependenciesIncludeDir), SHU_UtilFormat("-isystem %slua", dependenciesIncludeDir));
+
+        // lua-compat-5.3's header gives the C API's 5.3 forms, whose functions LuaJIT's library holds under its prefix
+        SHU_CompilerAddDefinitions("COMPAT53_PREFIX", "compat53");
 
         SHU_ModuleAddLibraryDirectories(libraryDir);
-        SHU_ModuleLinkLibraries("clay", "SDL3_ttf", "SDL3", "lua", "ffi", "stb");
+        SHU_ModuleLinkLibraries("clay", "SDL3_ttf", "SDL3", "luajit", "ffi", "stb");
 
         if (!CONFIG.windows)
         {
@@ -791,7 +937,7 @@ static void Shuild_Plugins(void)
 
     // OpenECS-std builds the standard plugins into bin/plugins/ and their presets into bin/presets/, with the built dependencies that they reuse;
     // OpenECS-examples builds the examples into bin/examples/, with the plugin interface alone, as any plugin's author does
-    if (CONFIG.FLAGS.std)
+    if (!CONFIG.FLAGS.noStd)
     {
         Shuild_Repository("std/", SHU_UtilFormat("-d %s", PathFromFolder("std/", CONFIG.DIRS.dependencies)));
     }
@@ -809,15 +955,17 @@ static void Shuild_other(void)
 {
     char *resourcesDir = SHU_UtilFormat("%sbin/resources/", CONFIG.DIRS.output);
     SHU_UtilCopyFile("resources/", resourcesDir);
+    CopyLuaJitModules();
 }
 
-/// @brief Writes a .luarc.json file that points LuaLS at the build's include/, with ecs.lua and the definition files, so editors complete what Lua code uses.
+/// @brief Writes a .luarc.json file that points LuaLS at the build's include/, with ecs.lua and the definition files, so editors complete what Lua code uses,
+/// and reads it as LuaJIT with its extensions, which plugins run on (DESIGN 9.6).
 /// @param ignore Files LuaLS leaves out of the workspace, in .gitignore's grammar: the plugins' types.lua, whose classes the definition files hold already,
 /// and OpenECS's own ecs.lua, as the build's copy is the one in the library.
 static void WriteLuaConfig(const char *folder, const char *include, const char *ignore)
 {
     char *path = SHU_UtilFormat("%s.luarc.json", folder);
-    char *text = SHU_UtilFormat("{\n  \"workspace.library\": [\"%s\"]%s%s%s\n}\n", include, ignore[0] == '\0' ? "" : ",\n  \"workspace.ignoreDir\": [", ignore, ignore[0] == '\0' ? "" : "]");
+    char *text = SHU_UtilFormat("{\n  \"runtime.version\": \"LuaJIT\",\n  \"runtime.enableLuaJITExtensions\": true,\n  \"workspace.library\": [\"%s\"]%s%s%s\n}\n", include, ignore[0] == '\0' ? "" : ",\n  \"workspace.ignoreDir\": [", ignore, ignore[0] == '\0' ? "" : "]");
     SHU_UtilWriteFile(path, csv(cs(text, strlen(text))));
 }
 
@@ -876,9 +1024,8 @@ static void Shuild_Definitions(void)
     WriteLuaConfig("examples/", up, "");
 }
 
-/// @brief Runs a file of an example, if it is a test: a Lua file whose name starts with test (DESIGN 17.5). Prints pass or FAIL, and the output of a test that fails.
-/// A test fails when the program fails, or when its output has a sanitizer's report.
-static void RunTest(const char *path, SHUFileType type, void *data)
+/// @brief Adds a file of an example to the tests, if it is a test: a Lua file whose name starts with test (DESIGN 17.5).
+static void FindTest(const char *path, SHUFileType type, void *data)
 {
     const char *name = path + strlen(path);
 
@@ -900,27 +1047,17 @@ static void RunTest(const char *path, SHUFileType type, void *data)
         *c = *c == '\\' ? '/' : *c;
     }
 
-    (void)data;
-    char *log = SHU_UtilFormat("%stest.log", CONFIG.DIRS.output);
-    bool passed = SHU_UtilRunTry("\"%s\" --test %s > %s 2>&1", SHU_UtilGetPath(SHU_UtilFormat("%sbin/OpenECS", CONFIG.DIRS.output)), test, log) == 0;
-
-    SHUSlice output = SHU_UtilReadFile(log);
-    passed = passed && strstr(output.data, "Sanitizer") == NULL && strstr(output.data, "runtime error:") == NULL;
-
-    CONFIG.TESTS.run++;
-
-    if (passed)
+    if (CONFIG.TESTS.count == CONFIG.TESTS.capacity)
     {
-        printf("pass %s\n", test);
-    }
-    else
-    {
-        CONFIG.TESTS.failed++;
-        printf("FAIL %s\n%s\n", test, (char *)output.data);
+        CONFIG.TESTS.capacity = CONFIG.TESTS.capacity == 0 ? 64 : CONFIG.TESTS.capacity * 2;
+        CONFIG.TESTS.list = realloc(CONFIG.TESTS.list, sizeof(Test) * (usz)CONFIG.TESTS.capacity);
+        SHU_AssertNullPointer(CONFIG.TESTS.list);
     }
 
-    fflush(stdout);
-    free(output.data);
+    // each test writes its own log, named after its example and its file, such as tests/c3_ui/test_c.log
+    const char *example = *(const char **)data;
+    char *log = SHU_UtilFormat("%stests/%s%.*s.log", CONFIG.DIRS.output, example, (int)(strlen(name) - strlen(".lua")), name);
+    CONFIG.TESTS.list[CONFIG.TESTS.count++] = (Test){.path = test, .log = log, .example = example, .process = -1};
 }
 
 /// @brief Tells whether the command line asks for an example's tests: it names the example, or names none.
@@ -935,41 +1072,193 @@ static bool IsTested(const char *path)
         start--;
     }
 
-    bool named = CONFIG.FLAGS.testedExampleCount == 0;
+    bool named = CONFIG.FLAGS.tests.count == 0;
 
-    for (int i = 0; i < CONFIG.FLAGS.testedExampleCount && !named; i++)
+    for (int i = 0; i < CONFIG.FLAGS.tests.count && !named; i++)
     {
-        named = (int)strlen(CONFIG.FLAGS.testedExamples[i]) == end - start && strncmp(path + start, CONFIG.FLAGS.testedExamples[i], (usz)(end - start)) == 0;
+        named = (int)strlen(CONFIG.FLAGS.tests.values[i]) == end - start && strncmp(path + start, CONFIG.FLAGS.tests.values[i], (usz)(end - start)) == 0;
     }
 
     return named;
 }
 
-/// @brief Runs the test of each example of the folder that the command line asks for.
-static void RunExampleTests(const char *path, SHUFileType type, void *data)
+/// @brief Adds the tests of each example of the folder that the command line asks for.
+static void FindExampleTests(const char *path, SHUFileType type, void *data)
 {
+    (void)data;
+
     if (type == SHUFileType_Directory && IsTested(path))
     {
-        SHU_UtilListDirectory(path, false, RunTest, data);
+        // the example's name, with a separator at its end, such as c3_ui/
+        const char *example = path + strlen(path) - 1;
+
+        while (example > path && example[-1] != '/' && example[-1] != SHUM_PATH_SEPARATOR)
+        {
+            example--;
+        }
+
+        SHU_UtilCreateDirectory(SHU_UtilFormat("%stests/%s", CONFIG.DIRS.output, example));
+        SHU_UtilListDirectory(path, false, FindTest, &example);
     }
 }
 
-// the examples are the tests: each test of bin/examples/, or of the examples the command line names, runs with the Debug build, on SDL's offscreen driver
-// unless SDL_VIDEO_DRIVER names another (DESIGN 17.5)
+/// @brief Starts a test with the shell, its output going to its log.
+/// @return Its process, or -1 when it cannot start.
+static i64 StartTest(const Test *test)
+{
+    char *command = SHU_UtilFormat("\"%s\" --test %s > %s 2>&1", SHU_UtilGetPath(SHU_UtilFormat("%sbin/OpenECS", CONFIG.DIRS.output)), test->path, test->log);
+
+#if SHUM_HOST_WINDOWS
+    // cmd keeps the quotes of the program's path, as system's cmd does
+    const char *shell = getenv("COMSPEC") != NULL ? getenv("COMSPEC") : "cmd.exe";
+    return (i64)_spawnl(_P_NOWAIT, shell, shell, "/c", command, NULL);
+#else
+    pid_t pid = fork();
+
+    if (pid == 0)
+    {
+        execl("/bin/sh", "sh", "-c", command, (char *)NULL);
+        _exit(127);
+    }
+
+    return pid > 0 ? (i64)pid : -1;
+#endif
+}
+
+/// @brief Waits until one of the running tests ends.
+/// @return The index of the test, and its exit code in retCode, -1 when it did not end by itself.
+static int WaitForTest(int *retCode)
+{
+#if SHUM_HOST_WINDOWS
+    // Windows waits for 64 processes at most, which CheckArguments keeps -j under
+    HANDLE handles[MAXIMUM_WAIT_OBJECTS];
+    int indices[MAXIMUM_WAIT_OBJECTS];
+    DWORD count = 0;
+
+    for (int i = 0; i < CONFIG.TESTS.count; i++)
+    {
+        if (CONFIG.TESTS.list[i].state == TestState_Running)
+        {
+            indices[count] = i;
+            handles[count++] = (HANDLE)(intptr_t)CONFIG.TESTS.list[i].process;
+        }
+    }
+
+    DWORD ended = WaitForMultipleObjects(count, handles, FALSE, INFINITE);
+    int index = indices[ended < WAIT_OBJECT_0 + count ? ended - WAIT_OBJECT_0 : 0];
+    int status = 0;
+    *retCode = _cwait(&status, (intptr_t)CONFIG.TESTS.list[index].process, _WAIT_CHILD) == -1 ? -1 : status;
+
+    return index;
+#else
+    while (true)
+    {
+        int status = 0;
+        pid_t pid = waitpid(-1, &status, 0);
+
+        if (pid == -1 && errno == EINTR)
+        {
+            continue;
+        }
+
+        if (pid == -1)
+        {
+            SHU_UtilFail("the tests cannot be waited for: %s", strerror(errno));
+        }
+
+        for (int i = 0; i < CONFIG.TESTS.count; i++)
+        {
+            if (CONFIG.TESTS.list[i].state == TestState_Running && CONFIG.TESTS.list[i].process == (i64)pid)
+            {
+                *retCode = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+                return i;
+            }
+        }
+    }
+#endif
+}
+
+/// @brief Starts the tests that can start: at most -j run at once, and the tests of one example run one after another, in order,
+/// as they share its folder.
+static void StartTests(int *running)
+{
+    for (int i = 0; i < CONFIG.TESTS.count && *running < CONFIG.TESTS.jobs; i++)
+    {
+        Test *test = &CONFIG.TESTS.list[i];
+        Test *previous = i > 0 ? &CONFIG.TESTS.list[i - 1] : NULL;
+
+        if (test->state != TestState_Waiting || (previous != NULL && previous->example == test->example && previous->state != TestState_Ended))
+        {
+            continue;
+        }
+
+        test->process = StartTest(test);
+        test->state = test->process < 0 ? TestState_Ended : TestState_Running;
+        test->code = test->process < 0 ? -1 : 0;
+        *running += test->state == TestState_Running;
+    }
+}
+
+/// @brief Prints pass or FAIL for a test that ended, and the output of a test that fails.
+/// A test fails when the program fails, or when its output has a sanitizer's report.
+static void PrintTest(const Test *test)
+{
+    SHUSlice output = SHU_UtilReadFile(test->log);
+    bool passed = test->code == 0 && strstr(output.data, "Sanitizer") == NULL && strstr(output.data, "runtime error:") == NULL;
+
+    if (passed)
+    {
+        printf("pass %s\n", test->path);
+    }
+    else
+    {
+        CONFIG.TESTS.failed++;
+        printf("FAIL %s, its log is %s\n%s\n", test->path, test->log, (char *)output.data);
+    }
+
+    fflush(stdout);
+    free(output.data);
+}
+
+// the examples are the tests: each test of bin/examples/, or of the examples the command line names, runs with the build, on SDL's offscreen driver
+// unless SDL_VIDEO_DRIVER names another (DESIGN 17.5); -j tests run at once, and each is printed in order, once it and those before it ended
 static void RunTests(void)
 {
     char *examples = SHU_UtilFormat("%sbin/examples/", CONFIG.DIRS.output);
-    SHU_UtilListDirectory(examples, false, RunExampleTests, NULL);
+    SHU_UtilListDirectory(examples, false, FindExampleTests, NULL);
 
-    if (CONFIG.TESTS.run == 0)
+    if (CONFIG.TESTS.count == 0)
     {
         SHU_UtilFail("no test is found in " SHUM_LOG_PATH("%s") ".", examples);
     }
 
-    if (CONFIG.TESTS.failed > 0)
+    int running = 0;
+    int printed = 0;
+
+    while (printed < CONFIG.TESTS.count)
     {
-        SHU_UtilFail("%d of %d tests failed.", CONFIG.TESTS.failed, CONFIG.TESTS.run);
+        StartTests(&running);
+
+        // a test that cannot start has ended already, so nothing is waited for
+        if (running > 0 && CONFIG.TESTS.list[printed].state != TestState_Ended)
+        {
+            int code = -1;
+            Test *test = &CONFIG.TESTS.list[WaitForTest(&code)];
+            test->code = code;
+            test->state = TestState_Ended;
+            running--;
+        }
+
+        while (printed < CONFIG.TESTS.count && CONFIG.TESTS.list[printed].state == TestState_Ended)
+        {
+            PrintTest(&CONFIG.TESTS.list[printed++]);
+        }
     }
 
-    SHU_UtilLog("all %d tests passed.", CONFIG.TESTS.run);
+    if (CONFIG.TESTS.failed > 0)
+    {
+        SHU_UtilFail("%d of %d tests failed.", CONFIG.TESTS.failed, CONFIG.TESTS.count);
+    }
+
+    SHU_UtilLog("all %d tests passed.", CONFIG.TESTS.count);
 }

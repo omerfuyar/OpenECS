@@ -31,13 +31,15 @@ cp "$ttf/freetype/docs/FTL.TXT" "$folder/licenses/FreeType.txt"
 cp "$ttf/harfbuzz/COPYING" "$folder/licenses/HarfBuzz.txt"
 cp "$ttf/plutosvg/LICENSE" "$folder/licenses/PlutoSVG.txt"
 cp "$ttf/plutovg/LICENSE" "$folder/licenses/PlutoVG.txt"
-sed -n '/^\* Copyright (C) 1994/,/^\*\*\*/p' dependencies/lua/lua.h | sed 's/^\* \{0,1\}//' > "$folder/licenses/Lua.txt"
+cp dependencies/luajit/COPYRIGHT "$folder/licenses/LuaJIT.txt"
+cp dependencies/lua-compat-5.3/LICENSE "$folder/licenses/lua-compat-5.3.txt"
 cp dependencies/libffi/LICENSE "$folder/licenses/libffi.txt"
 cp dependencies/clay/LICENSE.md "$folder/licenses/Clay.txt"
 cp dependencies/stb/LICENSE "$folder/licenses/stb.txt"
+cp resources/JetBrainsMono-LICENSE.txt "$folder/licenses/JetBrainsMono.txt"
 cp resources/Roboto-LICENSE.txt "$folder/licenses/Roboto.txt"
 
-# the libraries that the standard plugins include or link, and the font draw ships
+# the libraries that the standard plugins include or link
 std_notices=$(.github/scripts/licenses-std.sh "$folder/licenses")
 
 cat > "$folder/licenses/README.txt" << NOTICE
@@ -51,6 +53,7 @@ Lua: MIT license
 libffi: MIT license
 Clay: zlib license
 stb (stb_image, stb_vorbis): MIT license or public domain
+JetBrains Mono font: SIL Open Font License 1.1
 Roboto font: Apache License 2.0
 $std_notices
 NOTICE

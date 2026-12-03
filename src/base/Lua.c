@@ -1,8 +1,7 @@
 #include "base/Lua.h"
 
-#include "lua/lua.h"
-#include "lua/lauxlib.h"
-#include "lua/lualib.h"
+#include "lua/compat-5.3.h"
+#include "lua/luajit.h"
 
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
@@ -13,10 +12,13 @@ static struct
 {
     lua_State *state;
     int writer;                           // registry reference of the writer function
+    int isInt64;                          // registry reference of the function that tells LuaJIT's 64-bit integer cdata
     ECSILuaReadHandleFunction ReadHandle; // set by the Services module
     ECSILuaPushHandleFunction PushHandle;
-    char *warning; // the pieces of a warning that Lua gives in pieces, joined so far, or nullptr
+    ECSILuaPushStructFieldsFunction PushStructFields;
+    ECSILuaSampleFunction Sample; // while LuaJIT's profiler samples the core's state
     ECSILuaMisuseFunction Misuse;
+    void *ffiCall; // the function that a Lua wrapper calls through the FFI, or nullptr
 } LUA = {0};
 
 /// @brief File-level state of each thread.
@@ -29,9 +31,9 @@ static thread_local struct
 static const char OPENECS_LUA_WRITER[] =
     "local format, concat = string.format, table.concat\n"
     "local keywords = {}\n"
-    "for word in ('and break do else elseif end false for function global goto if in local nil not or repeat return then true until while'):gmatch('%a+') do keywords[word] = true end\n"
+    "for word in ('and break const continue do else elseif end false for function global goto if in local nil not or repeat return then true until while'):gmatch('%a+') do keywords[word] = true end\n"
     "local function number(n)\n"
-    "  if math.type(n) == 'integer' then return format('%d', n) end\n"
+    "  if n % 1 == 0 and n > -2^63 and n < 2^63 then return format('%d', n) end\n"
     "  if n ~= n or n == math.huge or n == -math.huge then return format('%q', n) end\n"
     "  local text = format('%.15g', n)\n"
     "  if tonumber(text) ~= n then text = format('%.17g', n) end\n"
@@ -62,6 +64,12 @@ static const char OPENECS_LUA_WRITER[] =
     "  return concat(out)\n"
     "end\n";
 
+/// @brief A function that tells whether a value is a 64-bit integer cdata of LuaJIT's FFI, which only the FFI tells apart from other cdata.
+static const char OPENECS_LUA_IS_INT64[] =
+    "local ffi = require('ffi')\n"
+    "local signed, unsigned = ffi.typeof('int64_t'), ffi.typeof('uint64_t')\n"
+    "return function(value) return ffi.istype(signed, value) or ffi.istype(unsigned, value) end\n";
+
 /// @brief Deepest nesting of tables that converts to a value; deeper tables are most likely cycles.
 #define OPENECS_MAX_VALUE_DEPTH 64
 
@@ -89,7 +97,7 @@ static int ECSILua_CompareTexts(const void *first, const void *second)
 }
 
 /// @brief Copies the Lua value at an index of the stack into a value. Named fields are added in the order of their names, so the same table always gives the same value.
-/// @param handles Whether handles stay handles: in the core's state only, and not in a value that goes to another thread, where a handle is skipped.
+/// @param handles Whether handles stay handles: in the core's state only, and not in a data file, where a handle is skipped.
 static SHUResult ECSILua_ToValue(lua_State *state, int index, ECSValue *retValue, bool handles, u32 depth)
 {
     index = lua_absindex(state, index);
@@ -123,6 +131,7 @@ static SHUResult ECSILua_ToValue(lua_State *state, int index, ECSValue *retValue
         return SDL_strlen(text) == length ? ECSValue_SetString(retValue, text) : ECSValue_SetBuffer(retValue, (SHUSliceView){.data = text, .size = length});
     }
     case LUA_TUSERDATA:
+    case OPENECS_LUA_TCDATA:
     {
         const char *type = nullptr;
         void *object = nullptr;
@@ -130,11 +139,29 @@ static SHUResult ECSILua_ToValue(lua_State *state, int index, ECSValue *retValue
         // the value keeps the handle itself, so the handle it gives back is gone once its object is, and the object lives while the value does
         if (handles && LUA.ReadHandle != nullptr && LUA.ReadHandle(index, &type, &object))
         {
+            void *const *handle = lua_topointer(state, index);
             lua_pushvalue(state, index);
-            return ECSIValue_SetLuaHandle(retValue, type, object, luaL_ref(state, LUA_REGISTRYINDEX));
+            return ECSIValue_SetLuaHandle(retValue, type, object, luaL_ref(state, LUA_REGISTRYINDEX), handle);
         }
 
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, handles ? "A userdata that is not a handle, or whose object is gone, is not data; it is skipped." : "A handle or other userdata is not data that can go to another thread; it is skipped.");
+        // a struct is the table of its fields (DESIGN 10.11); struct types are the core's state's
+        if (state == LUA.state && LUA.PushStructFields != nullptr && LUA.PushStructFields(index))
+        {
+            SHUResult result = ECSILua_ToValue(state, -1, retValue, handles, depth);
+            lua_pop(state, 1);
+            return result;
+        }
+
+        // a string.buffer's or an FFI array's bytes are a buffer, as an argument's are (DESIGN 10.7)
+        usz length = 0;
+        const char *bytes = ECSILua_ToBytes(state, index, &length, nullptr);
+
+        if (bytes != nullptr)
+        {
+            return ECSValue_SetBuffer(retValue, (SHUSliceView){.data = bytes, .size = length});
+        }
+
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, handles ? "A userdata or cdata that is not a handle, or whose object is gone, is not data; it is skipped." : "A handle, userdata or cdata is not data that a file holds; it is skipped.");
         ECSValue_SetNil(retValue);
         return SHUResult_Ok;
     }
@@ -160,7 +187,7 @@ static SHUResult ECSILua_ToValue(lua_State *state, int index, ECSValue *retValue
         ECSValue *item = nullptr;
         SHU_ReturnResult(ECSValue_AddListItem(retValue, &item));
 
-        lua_rawgeti(state, index, (lua_Integer)i);
+        lua_rawgeti(state, index, (int)i);
         SHUResult result = ECSILua_ToValue(state, -1, item, handles, depth + 1);
         lua_pop(state, 1);
         SHU_ReturnResult(result);
@@ -269,7 +296,7 @@ static void ECSILua_PushOrderedValue(const ECSValue *value)
     for (usz i = 0; i < count; i++)
     {
         ECSILua_PushOrderedValue(ECSValue_GetListItem(value, i));
-        lua_rawseti(state, -2, (lua_Integer)i + 1);
+        lua_rawseti(state, -2, (int)i + 1);
     }
 
     lua_pushinteger(state, (lua_Integer)count);
@@ -285,7 +312,7 @@ static void ECSILua_PushOrderedField(const char *name, const ECSValue *field, vo
 {
     (void)userData;
     lua_State *state = LUA.state;
-    lua_Integer length = (lua_Integer)lua_rawlen(state, -1);
+    int length = (int)lua_rawlen(state, -1);
 
     // a field that is a handle is left out with its name, so the names and values after it keep their places
     if (ECSValue_GetType(field) == ECSValueType_Handle)
@@ -318,21 +345,6 @@ static int ECSILua_WriteProtected(lua_State *state)
     return 1;
 }
 
-/// @brief Lua's allocator: SDL's, like the rest of the core.
-static void *ECSILua_Allocate(void *userData, void *block, size_t oldSize, size_t newSize)
-{
-    (void)userData;
-    (void)oldSize;
-
-    if (newSize == 0)
-    {
-        SDL_free(block);
-        return nullptr;
-    }
-
-    return SDL_realloc(block, newSize);
-}
-
 /// @brief Logs an error raised outside a protected call. Lua aborts the program after it.
 static int ECSILua_Panic(lua_State *state)
 {
@@ -341,32 +353,23 @@ static int ECSILua_Panic(lua_State *state)
     return 0;
 }
 
-/// @brief Logs Lua's warnings. A warning may come in pieces, which are joined first; control messages such as "@on" are ignored.
-static void ECSILua_Warn(void *userData, const char *message, int toContinue)
+// lua-compat-5.3's utf8 library, which lutf8lib.c names so beside LuaJIT's own libraries
+int luaopen_compat53_utf8(lua_State *state);
+
+/// @brief Opens every library for a state: LuaJIT's, with bit, ffi and jit, and utf8 from lua-compat-5.3. require finds LuaJIT's jit modules, such as jit.p,
+/// in the program's folder, where the build puts them.
+static void ECSILua_OpenLibraries(lua_State *state)
 {
-    (void)userData;
+    luaL_openlibs(state);
+    luaL_requiref(state, "utf8", luaopen_compat53_utf8, 1);
+    lua_pop(state, 1);
 
-    if (LUA.warning == nullptr && !toContinue && message[0] == '@')
-    {
-        return;
-    }
-
-    char *joined = nullptr;
-
-    if (SDL_asprintf(&joined, "%s%s", LUA.warning == nullptr ? "" : LUA.warning, message) < 0)
-    {
-        joined = nullptr;
-    }
-
-    SDL_free(LUA.warning);
-    LUA.warning = joined;
-
-    if (!toContinue && LUA.warning != nullptr)
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Lua: %s", LUA.warning);
-        SDL_free(LUA.warning);
-        LUA.warning = nullptr;
-    }
+    lua_getglobal(state, "package");
+    lua_pushfstring(state, "%s?.lua;", SDL_GetBasePath());
+    lua_getfield(state, -2, "path");
+    lua_concat(state, 2);
+    lua_setfield(state, -2, "path");
+    lua_pop(state, 1);
 }
 
 /// @brief Takes another reference to a Lua handle that a value keeps.
@@ -379,17 +382,6 @@ static int ECSILua_KeepHandle(int reference)
 static void ECSILua_DropHandle(int reference)
 {
     luaL_unref(LUA.state, LUA_REGISTRYINDEX, reference);
-}
-
-/// @brief Gives the object of a Lua handle that a value keeps, or nullptr once it is gone.
-static void *ECSILua_GetHandleObject(int reference)
-{
-    const char *type = nullptr;
-    void *object = nullptr;
-    lua_rawgeti(LUA.state, LUA_REGISTRYINDEX, reference);
-    bool found = LUA.ReadHandle != nullptr && LUA.ReadHandle(lua_gettop(LUA.state), &type, &object);
-    lua_pop(LUA.state, 1);
-    return found ? object : nullptr;
 }
 
 static void ECSILua_Push(lua_State *state, const ECSValue *value);
@@ -441,7 +433,7 @@ static void ECSILua_Push(lua_State *state, const ECSValue *value)
     for (usz i = 0; i < count; i++)
     {
         ECSILua_Push(state, ECSValue_GetListItem(value, i));
-        lua_rawseti(state, -2, (lua_Integer)i + 1);
+        lua_rawseti(state, -2, (int)i + 1);
     }
 
     ECSIValue_TableForEachField(value, ECSILua_PushField, state);
@@ -451,7 +443,7 @@ static void ECSILua_Push(lua_State *state, const ECSValue *value)
 
 SHUResult ECSILua_Initialize(void)
 {
-    LUA.state = lua_newstate(ECSILua_Allocate, nullptr, luaL_makeseed(nullptr));
+    LUA.state = luaL_newstate();
 
     if (LUA.state == nullptr)
     {
@@ -459,10 +451,9 @@ SHUResult ECSILua_Initialize(void)
     }
 
     lua_atpanic(LUA.state, ECSILua_Panic);
-    lua_setwarnf(LUA.state, ECSILua_Warn, nullptr);
 
     // every library is open for plugins; data files see only a few, through their own environment
-    luaL_openlibs(LUA.state);
+    ECSILua_OpenLibraries(LUA.state);
 
     if (luaL_loadbufferx(LUA.state, OPENECS_LUA_WRITER, sizeof(OPENECS_LUA_WRITER) - 1, "=writer", "t") != LUA_OK || lua_pcall(LUA.state, 0, 1, 0) != LUA_OK)
     {
@@ -471,15 +462,60 @@ SHUResult ECSILua_Initialize(void)
     }
 
     LUA.writer = luaL_ref(LUA.state, LUA_REGISTRYINDEX);
-    ECSIValue_SetLuaFunctions(ECSILua_KeepHandle, ECSILua_DropHandle, ECSILua_GetHandleObject);
+
+    if (luaL_loadbufferx(LUA.state, OPENECS_LUA_IS_INT64, sizeof(OPENECS_LUA_IS_INT64) - 1, "=int64", "t") != LUA_OK || lua_pcall(LUA.state, 0, 1, 0) != LUA_OK)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The test of 64-bit integers does not load: %s", lua_tostring(LUA.state, -1));
+        return SHUResult_ErrInternal;
+    }
+
+    LUA.isInt64 = luaL_ref(LUA.state, LUA_REGISTRYINDEX);
+    ECSIValue_SetLuaFunctions(ECSILua_KeepHandle, ECSILua_DropHandle);
     return SHUResult_Ok;
+}
+
+/// @brief LuaJIT's profiler's callback, which runs on the main thread when the VM can stop: it names the Lua function that ran.
+static void ECSILua_Sample(void *data, lua_State *state, int samples, int vmstate)
+{
+    (void)data;
+
+    // a sample in C code is that C's plugin's time
+    if (vmstate == 'C' || LUA.Sample == nullptr)
+    {
+        return;
+    }
+
+    size_t length = 0;
+    const char *function = luaJIT_profile_dumpstack(state, "pF", 1, &length);
+    LUA.Sample(function, length, samples);
+}
+
+void ECSILua_SetSampling(ECSILuaSampleFunction Sample)
+{
+    SDL_assert(LUA.state != nullptr);
+
+    if (LUA.Sample != nullptr)
+    {
+        luaJIT_profile_stop(LUA.state);
+    }
+
+    LUA.Sample = Sample;
+
+    if (Sample != nullptr)
+    {
+        luaJIT_profile_start(LUA.state, "fi1", ECSILua_Sample, nullptr);
+    }
 }
 
 void ECSILua_Terminate(void)
 {
     // a value that outlives the state lets go of no handle
-    ECSIValue_SetLuaFunctions(nullptr, nullptr, nullptr);
-    SDL_free(LUA.warning);
+    ECSIValue_SetLuaFunctions(nullptr, nullptr);
+
+    if (LUA.Sample != nullptr)
+    {
+        luaJIT_profile_stop(LUA.state);
+    }
 
     if (LUA.state != nullptr)
     {
@@ -492,14 +528,16 @@ void ECSILua_Terminate(void)
 lua_State *ECSILua_GetState(void)
 {
     SDL_assert(LUA.state != nullptr);
+    SDL_assert(LUA.ffiCall == nullptr || !SDL_IsMainThread());
 
     return LUA.state;
 }
 
-void ECSILua_SetHandleFunctions(ECSILuaReadHandleFunction Read, ECSILuaPushHandleFunction Push)
+void ECSILua_SetValueFunctions(ECSILuaReadHandleFunction Read, ECSILuaPushHandleFunction Push, ECSILuaPushStructFieldsFunction PushStructFields)
 {
     LUA.ReadHandle = Read;
     LUA.PushHandle = Push;
+    LUA.PushStructFields = PushStructFields;
 }
 
 SHUResult ECSILua_GetValue(lua_State *state, int index, ECSValue *retValue)
@@ -508,14 +546,6 @@ SHUResult ECSILua_GetValue(lua_State *state, int index, ECSValue *retValue)
     SDL_assert(retValue != nullptr);
 
     return ECSILua_ToValue(state, index, retValue, state == LUA.state, 0);
-}
-
-SHUResult ECSILua_GetMessage(lua_State *state, int index, ECSValue *retValue)
-{
-    SDL_assert(state != nullptr);
-    SDL_assert(retValue != nullptr);
-
-    return ECSILua_ToValue(state, index, retValue, false, 0);
 }
 
 void ECSILua_PushValue(lua_State *state, const ECSValue *value)
@@ -531,7 +561,11 @@ void ECSILua_CheckFunctionField(lua_State *state, int index, const char *name)
     SDL_assert(name != nullptr);
 
     int type = lua_getfield(state, index, name);
-    luaL_argexpected(state, type == LUA_TFUNCTION || type == LUA_TNIL, index, lua_pushfstring(state, "%s as a function or nil", name));
+    if (type != LUA_TFUNCTION && type != LUA_TNIL)
+    {
+        luaL_typerror(state, index, lua_pushfstring(state, "%s as a function or nil", name));
+    }
+
     lua_pop(state, 1);
 }
 
@@ -551,12 +585,12 @@ int ECSILua_ReferenceFunctionField(lua_State *state, int index, const char *name
 
 lua_State *ECSILua_NewState(void)
 {
-    lua_State *state = lua_newstate(ECSILua_Allocate, nullptr, luaL_makeseed(nullptr));
+    lua_State *state = luaL_newstate();
 
     if (state != nullptr)
     {
         lua_atpanic(state, ECSILua_Panic);
-        luaL_openlibs(state);
+        ECSILua_OpenLibraries(state);
     }
 
     return state;
@@ -567,6 +601,24 @@ void ECSILua_SetMisuseFunction(ECSILuaMisuseFunction Misuse)
     LUA.Misuse = Misuse;
 }
 
+/// @brief Notes a misuse whose message is on the top of the stack, and raises it with the line at a level of the stack before it.
+[[noreturn]] static void ECSILua_RaiseMisuse(lua_State *state, int level)
+{
+    if (LUA.Misuse != nullptr)
+    {
+        lua_State *outer = ECSILua_SetCaller(state);
+        LUA.Misuse(lua_tostring(state, -1));
+        (void)ECSILua_SetCaller(outer);
+    }
+
+    // as luaL_error, with the Lua caller's line before the message
+    luaL_where(state, level);
+    lua_insert(state, -2);
+    lua_concat(state, 2);
+    lua_error(state);
+    unreachable();
+}
+
 void ECSILua_Misuse(lua_State *state, const char *format, ...)
 {
     SDL_assert(state != nullptr);
@@ -574,53 +626,151 @@ void ECSILua_Misuse(lua_State *state, const char *format, ...)
 
     va_list arguments;
     va_start(arguments, format);
-    const char *message = lua_pushvfstring(state, format, arguments);
+    (void)lua_pushvfstring(state, format, arguments);
     va_end(arguments);
+    ECSILua_RaiseMisuse(state, 1);
+}
 
-    if (LUA.Misuse != nullptr)
-    {
-        lua_State *outer = ECSILua_SetCaller(state);
-        LUA.Misuse(message);
-        (void)ECSILua_SetCaller(outer);
-    }
+void ECSILua_MisuseAt(lua_State *state, int level, const char *format, ...)
+{
+    SDL_assert(state != nullptr);
+    SDL_assert(format != nullptr);
 
-    // as luaL_error, with the Lua caller's line before the message
-    luaL_where(state, 1);
-    lua_insert(state, -2);
-    lua_concat(state, 2);
-    lua_error(state);
-    unreachable();
+    va_list arguments;
+    va_start(arguments, format);
+    (void)lua_pushvfstring(state, format, arguments);
+    va_end(arguments);
+    ECSILua_RaiseMisuse(state, level);
 }
 
 void ECSILua_ArgError(lua_State *state, int argument, const char *message)
 {
+    ECSILua_ArgErrorAt(state, 0, argument, message);
+}
+
+void ECSILua_ArgErrorAt(lua_State *state, int level, int argument, const char *message)
+{
     // as luaL_argerror: a method's self is not counted
     lua_Debug info;
 
-    if (!lua_getstack(state, 0, &info))
+    if (!lua_getstack(state, level, &info))
     {
-        ECSILua_Misuse(state, "bad argument #%d (%s)", argument, message);
+        ECSILua_MisuseAt(state, level + 1, "bad argument #%d (%s)", argument, message);
     }
 
-    lua_getinfo(state, "n", &info);
+    lua_getinfo(state, "nS", &info);
+
+    // a function called without a name, such as through pcall, is named by its chunk when the core named the chunk after it, as a wrapper's is
+    const char *name = info.name != nullptr                                                                 ? info.name
+                       : SDL_strcmp(info.what, "C") != 0 && info.source != nullptr && info.source[0] == '=' ? info.source + 1
+                                                                                                            : "?";
 
     if (info.namewhat != nullptr && SDL_strcmp(info.namewhat, "method") == 0 && --argument == 0)
     {
-        ECSILua_Misuse(state, "calling '%s' on bad self (%s)", info.name != nullptr ? info.name : "?", message);
+        ECSILua_MisuseAt(state, level + 1, "calling '%s' on bad self (%s)", name, message);
     }
 
-    ECSILua_Misuse(state, "bad argument #%d to '%s' (%s)", argument, info.name != nullptr ? info.name : "?", message);
+    ECSILua_MisuseAt(state, level + 1, "bad argument #%d to '%s' (%s)", argument, name, message);
 }
 
 void ECSILua_TypeError(lua_State *state, int argument, const char *typeName)
 {
-    const char *given = luaL_getmetafield(state, argument, "__name") == LUA_TSTRING ? lua_tostring(state, -1)
-                        : lua_type(state, argument) == LUA_TLIGHTUSERDATA           ? "light userdata"
-                                                                                    : luaL_typename(state, argument);
-    ECSILua_ArgError(state, argument, lua_pushfstring(state, "%s expected, got %s", typeName, given));
+    ECSILua_TypeErrorAt(state, 0, argument, argument, typeName);
 }
 
-const char *ECSILua_CheckLString(lua_State *state, int argument, usz *retLength)
+void ECSILua_TypeErrorAt(lua_State *state, int level, int argument, int index, const char *typeName)
+{
+    const char *given = luaL_getmetafield(state, index, "__name") == LUA_TSTRING ? lua_tostring(state, -1)
+                        : lua_type(state, index) == LUA_TLIGHTUSERDATA           ? "light userdata"
+                                                                                 : luaL_typename(state, index);
+    ECSILua_ArgErrorAt(state, level, argument, lua_pushfstring(state, "%s expected, got %s", typeName, given));
+}
+
+/// @brief The function that ECSILua_PushBytesOf pushes. A cdata gives its bytes if it is an array or a struct, which its type's name tells once for each
+/// type; a pointer's or a number's bytes are not its data, and neither are a handle's, a struct whose first field is ecsObject (DESIGN 10.7).
+static const char OPENECS_LUA_BYTES_OF[] =
+    "local ffi, buffer = require('ffi'), require('string.buffer')\n"
+    "local typeof, sizeof, cast, find, offsetof = ffi.typeof, ffi.sizeof, ffi.cast, string.find, ffi.offsetof\n"
+    "local bytes, bufferMetatable, whole = ffi.typeof('uint8_t *'), getmetatable(buffer.new()), {}\n"
+    "return function(value)\n"
+    "  local kind = type(value)\n"
+    "  if kind == 'cdata' then\n"
+    "    local ctype = typeof(value)\n"
+    "    local id = tonumber(ctype)\n"
+    "    local isWhole = whole[id]\n"
+    "    if isWhole == nil then\n"
+    "      local name = tostring(ctype)\n"
+    "      local struct = find(name, '^ctype<struct ') ~= nil and find(name, '[*&]>$') == nil\n"
+    "      isWhole = find(name, '%]>$') ~= nil or (struct or find(name, '^ctype<union ') ~= nil and find(name, '[*&]>$') == nil)\n"
+    "      if struct and offsetof(ctype, 'ecsObject') == 0 then isWhole = false end\n"
+    "      whole[id] = isWhole\n"
+    "    end\n"
+    "    if isWhole then return cast(bytes, value), sizeof(value) end\n"
+    "  elseif kind == 'userdata' and getmetatable(value) == bufferMetatable then\n"
+    "    return value:ref()\n"
+    "  end\n"
+    "end\n";
+
+/// @brief The registry's key of the function that ECSILua_PushBytesOf pushes, made once for each state.
+static const char OPENECS_LUA_BYTES_OF_KEY = 0;
+
+void ECSILua_PushBytesOf(lua_State *state)
+{
+    lua_rawgetp(state, LUA_REGISTRYINDEX, &OPENECS_LUA_BYTES_OF_KEY);
+
+    if (lua_isnil(state, -1))
+    {
+        lua_pop(state, 1);
+        int loaded = luaL_loadbufferx(state, OPENECS_LUA_BYTES_OF, sizeof(OPENECS_LUA_BYTES_OF) - 1, "=bytes", "t");
+        SDL_assert(loaded == LUA_OK);
+        lua_call(state, 0, 1);
+        lua_pushvalue(state, -1);
+        lua_rawsetp(state, LUA_REGISTRYINDEX, &OPENECS_LUA_BYTES_OF_KEY);
+    }
+}
+
+const char *ECSILua_ToBytes(lua_State *state, int index, usz *retLength, bool *retText)
+{
+    size_t length = 0;
+    bool text = lua_type(state, index) == LUA_TSTRING;
+
+    if (retText != nullptr)
+    {
+        *retText = text;
+    }
+
+    if (text)
+    {
+        const char *string = lua_tolstring(state, index, &length);
+        *retLength = length;
+        return string;
+    }
+
+    index = lua_absindex(state, index);
+    ECSILua_PushBytesOf(state);
+    lua_pushvalue(state, index);
+    lua_call(state, 1, 2);
+
+    // the pointer's cdata holds the pointer; the bytes are the value's, which stays on the stack
+    const char *bytes = lua_isnil(state, -2) ? nullptr : *(const char *const *)lua_topointer(state, -2);
+    *retLength = bytes == nullptr ? 0 : (usz)lua_tointeger(state, -1);
+    lua_pop(state, 2);
+    return bytes;
+}
+
+const char *ECSILua_CheckBytes(lua_State *state, int argument, usz *retLength, bool *retText)
+{
+    const char *bytes = ECSILua_ToBytes(state, argument, retLength, retText);
+
+    if (bytes == nullptr)
+    {
+        ECSILua_TypeError(state, argument, "string, string.buffer or cdata");
+    }
+
+    return bytes;
+}
+
+static const char *ECSILua_CheckLString(lua_State *state, int argument, usz *retLength)
 {
     size_t length = 0;
     const char *text = lua_tolstring(state, argument, &length);
@@ -664,6 +814,29 @@ i64 ECSILua_CheckInteger(lua_State *state, int argument)
     }
 
     return (i64)integer;
+}
+
+bool ECSILua_ToInt64(lua_State *state, int index, i64 *retValue)
+{
+    SDL_assert(state != nullptr);
+    SDL_assert(retValue != nullptr);
+
+    if (lua_type(state, index) != OPENECS_LUA_TCDATA || state != LUA.state)
+    {
+        int isInteger = 0;
+        *retValue = (i64)lua_tointegerx(state, index, &isInteger);
+        return isInteger;
+    }
+
+    // a cdata's bytes are where lua_topointer points
+    index = lua_absindex(state, index);
+    lua_rawgeti(state, LUA_REGISTRYINDEX, LUA.isInt64);
+    lua_pushvalue(state, index);
+    lua_call(state, 1, 1);
+    bool isInteger = lua_toboolean(state, -1);
+    lua_pop(state, 1);
+    *retValue = isInteger ? *(const i64 *)lua_topointer(state, index) : 0;
+    return isInteger;
 }
 
 i64 ECSILua_OptInteger(lua_State *state, int argument, i64 fallback)
@@ -732,6 +905,16 @@ int ECSILua_CheckOption(lua_State *state, int argument, const char *fallback, co
     ECSILua_ArgError(state, argument, lua_pushfstring(state, "invalid option '%s'", name));
 }
 
+void **ECSILua_GetFfiCall(void)
+{
+    return &LUA.ffiCall;
+}
+
+bool ECSILua_InFfiCall(void)
+{
+    return LUA.ffiCall != nullptr && SDL_IsMainThread();
+}
+
 lua_State *ECSILua_SetCaller(lua_State *state)
 {
     lua_State *previous = LUA_THREAD.caller;
@@ -744,13 +927,41 @@ lua_State *ECSILua_GetCaller(void)
     return LUA_THREAD.caller;
 }
 
+/// @brief The key of each state's message handler in its registry.
+static const char OPENECS_LUA_TRACEBACK_KEY = 0;
+
 SHUResult ECSILua_Call(lua_State *state, int argumentCount, int resultCount)
 {
     SDL_assert(state != nullptr);
 
     int base = lua_gettop(state) - argumentCount;
 
-    lua_pushcfunction(state, ECSILua_Traceback);
+    // a C function that Lua called through the FFI may be compiled code, which Lua cannot run inside, even when the core runs it (DESIGN 10.4)
+    if (ECSILua_InFfiCall())
+    {
+        static const char message[] = "A C function that Lua calls ran Lua through the core, such as a Lua panel's create; a C function that Lua calls calls Lua only through its callbacks";
+        lua_settop(state, base - 1);
+        lua_pushstring(state, message);
+
+        if (LUA.Misuse != nullptr)
+        {
+            LUA.Misuse(message);
+        }
+
+        return SHUResult_Err;
+    }
+
+    // LuaJIT has no light C functions, so the handler is made once for each state and kept in its registry
+    lua_rawgetp(state, LUA_REGISTRYINDEX, &OPENECS_LUA_TRACEBACK_KEY);
+
+    if (lua_isnil(state, -1))
+    {
+        lua_pop(state, 1);
+        lua_pushcfunction(state, ECSILua_Traceback);
+        lua_pushvalue(state, -1);
+        lua_rawsetp(state, LUA_REGISTRYINDEX, &OPENECS_LUA_TRACEBACK_KEY);
+    }
+
     lua_insert(state, base);
     int status = lua_pcall(state, argumentCount, resultCount, base);
     lua_remove(state, base);
@@ -773,9 +984,8 @@ SHUResult ECSILua_ReadData(const char *path, ECSValue *retValue)
         return SHUResult_ErrFile;
     }
 
-    // the first upvalue of a loaded chunk is its environment
     ECSILua_PushDataEnvironment();
-    lua_setupvalue(state, -2, 1);
+    lua_setfenv(state, -2);
 
     if (lua_pcall(state, 0, 1, 0) != LUA_OK)
     {

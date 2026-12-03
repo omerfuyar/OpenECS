@@ -14,11 +14,11 @@
 /// @brief The field of a keys table that holds the keys after the core prefix.
 #define OPENECS_KEYS_PREFIX "prefix"
 
-/// @brief A default key that a plugin bound for one of its panel types.
+/// @brief A default key that a plugin bound for one of its panel types, for all of them, or after the prefix.
 typedef struct ECSIPanelBinding
 {
     ECSPlugin plugin;
-    char *panelType;
+    char *scope; // the panel type it works for, the plugin's name for all of its panel types, or "prefix" for a key after the prefix
     char *key;
     char *function;
 } ECSIPanelBinding;
@@ -42,27 +42,36 @@ typedef struct ECSIKeysTable
 /// @brief Number of keys tables in effect: the core's settings file, the preset, the current workspace and the user's settings.
 #define OPENECS_KEYS_TABLE_COUNT 4
 
-/// @brief How specific a binding is; within one layer, a more specific binding wins.
+/// @brief How specific a binding is; within one layer, a more specific binding wins: a panel type's, a plugin's, then the whole tool's, and of
+/// each, the current workspace's over the preset's own.
 typedef enum ECSIBindingScope
 {
     ECSIBindingScope_Tool = 0,
     ECSIBindingScope_Workspace,
+    ECSIBindingScope_Plugin,
+    ECSIBindingScope_WorkspacePlugin,
     ECSIBindingScope_PanelType,
     ECSIBindingScope_WorkspacePanelType,
 } ECSIBindingScope;
 
-/// @brief The binding that a key press runs, found by ECSIKeys_FindFor.
-typedef struct ECSIBindingSearch
+/// @brief A binding of a keys table in effect, or a plugin's for its panel type, with its key read once.
+typedef struct ECSIParsedBinding
 {
     u32 key;
     u32 modifiers;
-    ECSIKeysLayer layer;    // of the table being searched
-    ECSIBindingScope scope; // of the table being searched
-    bool found;             // a binding matched; its function may be nullptr, when false removes the key
-    const char *function;   // the best binding so far
-    ECSIKeysLayer bestLayer;
-    ECSIBindingScope bestScope;
-} ECSIBindingSearch;
+    ECSIKeysLayer layer;
+    ECSIBindingScope scope;
+    const char *scopeName; // the panel type or the plugin it works for, or nullptr for its table's whole scope; the tables and the plugins' bindings own it
+    const char *function;  // nullptr when false removes the key; owned as scopeName is
+} ECSIParsedBinding;
+
+/// @brief A keys table being read into the parsed bindings: its layer, its scope and the panel type or plugin of its inner table.
+typedef struct ECSIBindingRead
+{
+    ECSIKeysLayer layer;
+    ECSIBindingScope scope;
+    const char *scopeName;
+} ECSIBindingRead;
 
 static struct
 {
@@ -70,9 +79,10 @@ static struct
     u32 prefixModifiers;
     bool prefixDirty;                // ecs.prefix changed and is read again at the next key press
     ECSIKeyBinding *prefixKeys;      // stb_ds array of the keys after the prefix, merged from every layer
-    bool prefixKeysDirty;            // the keys tables changed, so the keys after the prefix are merged again
-    usz prefixWorkspace;             // the workspace whose keys the keys after the prefix include
-    ECSIPanelBinding *panelBindings; // stb_ds array of plugins' default keys for their panel types
+    ECSIParsedBinding *bindings;     // stb_ds array of the bindings of the keys tables in effect and of the plugins, parsed from their texts
+    bool tablesDirty;                // the keys tables or the plugins' bindings changed, so the keys after the prefix and the bindings are read again
+    usz tablesWorkspace;             // the workspace whose keys they include
+    ECSIPanelBinding *panelBindings; // stb_ds array of plugins' default keys for their panel types or all of them, and after the prefix with the scope "prefix"
     ECSValue *presetKeys;            // the preset's keys table, or nullptr
     ECSValue **workspaceKeys;        // stb_ds array of each workspace's keys table; nullptr for none
 } KEYS = {0};
@@ -89,6 +99,25 @@ static void ECSIKeys_ReadPrefix(void)
     SHUResult result = ECSISettings_ParseKey(ECSValue_GetString(ECSSetting_Get("ecs.prefix"), ""), &KEYS.prefixKey, &KEYS.prefixModifiers);
     SDL_assert(result == SHUResult_Ok);
     (void)result;
+}
+
+/// @brief Checks whether a scope's keys work while a panel of a type has focus: the scope is the type, or the plugin that owns it. A plugin's name
+/// has no dot, and a panel type's has one after its plugin's name (DESIGN 9.9).
+static bool ECSIKeys_ScopeHolds(const char *scope, const char *panelType)
+{
+    usz length = SDL_strlen(scope);
+    return SDL_strchr(scope, '.') == nullptr ? SDL_strncmp(scope, panelType, length) == 0 && panelType[length] == '.' : SDL_strcmp(scope, panelType) == 0;
+}
+
+/// @brief How specific the bindings of a table of a keys table are: a panel type's, or a plugin's.
+static ECSIBindingScope ECSIKeys_InnerScope(const char *scope, bool workspace)
+{
+    if (SDL_strchr(scope, '.') == nullptr)
+    {
+        return workspace ? ECSIBindingScope_WorkspacePlugin : ECSIBindingScope_Plugin;
+    }
+
+    return workspace ? ECSIBindingScope_WorkspacePanelType : ECSIBindingScope_PanelType;
 }
 
 static void ECSIKeys_FreeBindings(ECSIKeyBinding **bindings)
@@ -155,73 +184,87 @@ static void ECSIKeys_GetTables(ECSIKeysTable retTables[OPENECS_KEYS_TABLE_COUNT]
     retTables[3] = (ECSIKeysTable){ECSISettings_GetKeys(ECSISettingsLayer_User), ECSIKeysLayer_User, false};
 }
 
-/// @brief Merges the keys after the prefix from every layer if the keys tables or the current workspace changed. A higher layer adds to the lower ones.
-static void ECSIKeys_ReadPrefixKeys(void)
+/// @brief Adds a field of a keys table to the parsed bindings: a key with a function's name or false, or the inner table of a panel type or a plugin.
+static void ECSIKeys_ReadField(const char *name, const ECSValue *field, void *userData)
 {
-    usz workspace = ECSILayout_GetCurrentIndex();
+    const ECSIBindingRead *read = userData;
+    ECSValueType type = ECSValue_GetType(field);
 
-    if (!KEYS.prefixKeysDirty && workspace == KEYS.prefixWorkspace)
+    if (type == ECSValueType_Table)
+    {
+        // a panel type's or a plugin's keys; the keys after the prefix are read apart
+        if (read->scopeName == nullptr && SDL_strcmp(name, OPENECS_KEYS_PREFIX) != 0)
+        {
+            ECSIBindingRead inner = {read->layer, ECSIKeys_InnerScope(name, read->scope == ECSIBindingScope_Workspace), name};
+            ECSIValue_TableForEachField(field, ECSIKeys_ReadField, &inner);
+        }
+
+        return;
+    }
+
+    ECSIParsedBinding binding = {.layer = read->layer, .scope = read->scope, .scopeName = read->scopeName};
+
+    if ((type != ECSValueType_String && (type != ECSValueType_Bool || ECSValue_GetBool(field, true))) || ECSISettings_ParseKey(name, &binding.key, &binding.modifiers))
     {
         return;
     }
 
-    KEYS.prefixKeysDirty = false;
-    KEYS.prefixWorkspace = workspace;
+    binding.function = type == ECSValueType_String ? ECSValue_GetString(field, nullptr) : nullptr;
+    arrput(KEYS.bindings, binding);
+}
+
+/// @brief Reads the keys after the prefix and the bindings again if the keys tables, the plugins' bindings or the current workspace changed.
+/// The keys after the prefix merge every layer, a higher layer adding to the lower ones.
+static void ECSIKeys_ReadTables(void)
+{
+    usz workspace = ECSILayout_GetCurrentIndex();
+
+    if (!KEYS.tablesDirty && workspace == KEYS.tablesWorkspace)
+    {
+        return;
+    }
+
+    KEYS.tablesDirty = false;
+    KEYS.tablesWorkspace = workspace;
     ECSIKeys_FreeBindings(&KEYS.prefixKeys);
+    arrfree(KEYS.bindings);
     ECSIKeysTable tables[OPENECS_KEYS_TABLE_COUNT];
     ECSIKeys_GetTables(tables);
+
+    // the plugins' keys after the prefix are defaults below the core's settings file, so the core's keys win
+    for (usz i = 0; i < arrlenu(KEYS.panelBindings); i++)
+    {
+        if (SDL_strcmp(KEYS.panelBindings[i].scope, OPENECS_KEYS_PREFIX) == 0)
+        {
+            ECSIKeys_PutBinding(&KEYS.prefixKeys, KEYS.panelBindings[i].key, KEYS.panelBindings[i].function);
+        }
+    }
 
     for (usz i = 0; i < OPENECS_KEYS_TABLE_COUNT; i++)
     {
         ECSIValue_TableForEachField(ECSValue_GetTableField(tables[i].keys, OPENECS_KEYS_PREFIX), ECSIKeys_AddPrefixKey, nullptr);
-    }
-}
 
-/// @brief Keeps a binding that matches a key press, if it wins over the best one so far: a higher layer wins, then a more specific scope.
-/// @param function The function's name, or nullptr for a binding that removes the key.
-static void ECSIKeys_ConsiderBinding(ECSIBindingSearch *search, const char *text, const char *function)
-{
-    u32 key = 0;
-    u32 modifiers = 0;
-
-    if (ECSISettings_ParseKey(text, &key, &modifiers) || key != search->key || modifiers != search->modifiers)
-    {
-        return;
+        ECSIBindingRead read = {tables[i].layer, tables[i].workspace ? ECSIBindingScope_Workspace : ECSIBindingScope_Tool, nullptr};
+        ECSIValue_TableForEachField(tables[i].keys, ECSIKeys_ReadField, &read);
     }
 
-    if (!search->found || search->layer > search->bestLayer || (search->layer == search->bestLayer && search->scope > search->bestScope))
+    // the plugins' keys for their panel types are defaults too
+    for (usz i = 0; i < arrlenu(KEYS.panelBindings); i++)
     {
-        search->found = true;
-        search->function = function;
-        search->bestLayer = search->layer;
-        search->bestScope = search->scope;
-    }
-}
+        const ECSIPanelBinding *panelBinding = &KEYS.panelBindings[i];
 
-/// @brief Considers a field of a keys table: the name of a function, or false, which removes the key.
-static void ECSIKeys_ConsiderField(const char *name, const ECSValue *field, void *userData)
-{
-    if (ECSValue_GetType(field) == ECSValueType_String)
-    {
-        ECSIKeys_ConsiderBinding(userData, name, ECSValue_GetString(field, nullptr));
-    }
-    else if (ECSValue_GetType(field) == ECSValueType_Bool && !ECSValue_GetBool(field, true))
-    {
-        ECSIKeys_ConsiderBinding(userData, name, nullptr);
-    }
-}
+        if (SDL_strcmp(panelBinding->scope, OPENECS_KEYS_PREFIX) == 0)
+        {
+            continue;
+        }
 
-/// @brief Considers the bindings of a keys table: the ones for the whole table's scope, and the ones for a panel type, which are more specific.
-static void ECSIKeys_ConsiderTable(ECSIBindingSearch *search, const ECSIKeysTable *table, const char *panelType)
-{
-    search->layer = table->layer;
-    search->scope = table->workspace ? ECSIBindingScope_Workspace : ECSIBindingScope_Tool;
-    ECSIValue_TableForEachField(table->keys, ECSIKeys_ConsiderField, search);
+        ECSIParsedBinding binding = {
+            .layer = ECSIKeysLayer_Default, .scope = ECSIKeys_InnerScope(panelBinding->scope, false), .scopeName = panelBinding->scope, .function = panelBinding->function};
 
-    if (panelType != nullptr)
-    {
-        search->scope = table->workspace ? ECSIBindingScope_WorkspacePanelType : ECSIBindingScope_PanelType;
-        ECSIValue_TableForEachField(ECSValue_GetTableField(table->keys, panelType), ECSIKeys_ConsiderField, search);
+        if (!ECSISettings_ParseKey(panelBinding->key, &binding.key, &binding.modifiers))
+        {
+            arrput(KEYS.bindings, binding);
+        }
     }
 }
 
@@ -230,29 +273,23 @@ static void ECSIKeys_ConsiderTable(ECSIBindingSearch *search, const ECSIKeysTabl
 /// @return The function's name, or nullptr if no binding matches or the winning binding removes the key.
 static const char *ECSIKeys_FindFor(u32 key, u32 modifiers, const char *panelType)
 {
-    ECSIBindingSearch search = {.key = key, .modifiers = modifiers};
-    ECSIKeysTable tables[OPENECS_KEYS_TABLE_COUNT];
-    ECSIKeys_GetTables(tables);
+    ECSIKeys_ReadTables();
+    const ECSIParsedBinding *best = nullptr;
 
-    for (usz i = 0; i < OPENECS_KEYS_TABLE_COUNT; i++)
+    // a higher layer wins, then a more specific scope
+    for (usz i = 0; i < arrlenu(KEYS.bindings); i++)
     {
-        ECSIKeys_ConsiderTable(&search, &tables[i], panelType);
-    }
+        const ECSIParsedBinding *binding = &KEYS.bindings[i];
+        bool applies = binding->scopeName == nullptr || (panelType != nullptr && ECSIKeys_ScopeHolds(binding->scopeName, panelType));
 
-    // the plugins' keys for their panel types are defaults too
-    for (usz i = 0; panelType != nullptr && i < arrlenu(KEYS.panelBindings); i++)
-    {
-        const ECSIPanelBinding *binding = &KEYS.panelBindings[i];
-
-        if (SDL_strcmp(binding->panelType, panelType) == 0)
+        if (binding->key == key && binding->modifiers == modifiers && applies &&
+            (best == nullptr || binding->layer > best->layer || (binding->layer == best->layer && binding->scope > best->scope)))
         {
-            search.layer = ECSIKeysLayer_Default;
-            search.scope = ECSIBindingScope_PanelType;
-            ECSIKeys_ConsiderBinding(&search, binding->key, binding->function);
+            best = binding;
         }
     }
 
-    return search.function;
+    return best == nullptr ? nullptr : best->function;
 }
 
 /// @brief Reports a binding whose key is not a key combination, or whose value is neither a function's name nor false; the data is the place the table comes from.
@@ -274,16 +311,12 @@ static void ECSIKeys_CheckInnerField(const char *name, const ECSValue *field, vo
     }
 }
 
-/// @brief Reports a field of a keys table that never works: a bad binding, or a table named neither prefix nor like a panel type.
+/// @brief Reports a field of a keys table that never works: a bad binding, in the table or in the table of a scope.
 static void ECSIKeys_CheckField(const char *name, const ECSValue *field, void *userData)
 {
     if (ECSValue_GetType(field) != ECSValueType_Table)
     {
         ECSIKeys_CheckInnerField(name, field, userData);
-    }
-    else if (SDL_strcmp(name, OPENECS_KEYS_PREFIX) != 0 && SDL_strchr(name, '.') == nullptr)
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "'%s' in the keys of %s is neither prefix nor a panel type.", name, (const char *)userData);
     }
     else
     {
@@ -314,7 +347,7 @@ static void ECSIKeys_ReportField(const char *name, const ECSValue *field, void *
 
 static void ECSIKeys_FreePanelBinding(ECSIPanelBinding *binding)
 {
-    SDL_free(binding->panelType);
+    SDL_free(binding->scope);
     SDL_free(binding->key);
     SDL_free(binding->function);
 }
@@ -353,19 +386,24 @@ static void ECSIKeys_TextField(const char *name, const ECSValue *field, void *us
     }
 }
 
-/// @brief Finds the text of a key of a keys table that runs a function while a panel of a type has focus: one for the type first, then one for the table's whole scope.
+/// @brief Finds the text of a key of a keys table that runs a function while a panel of a type has focus: one for the type first, then one for
+/// its plugin, then one for the table's whole scope.
 static const char *ECSIKeys_TextIn(const ECSValue *keys, const char *panelType, const char *function)
 {
     ECSIKeysTextSearch search = {.panelType = panelType, .function = function};
+    const char *dot = SDL_strchr(panelType, '.');
+    char *plugin = SDL_strndup(panelType, dot == nullptr ? 0 : (usz)(dot - panelType));
     ECSIValue_TableForEachField(ECSValue_GetTableField(keys, panelType), ECSIKeys_TextField, &search);
+    ECSIValue_TableForEachField(plugin == nullptr ? nullptr : ECSValue_GetTableField(keys, plugin), ECSIKeys_TextField, &search);
     ECSIValue_TableForEachField(keys, ECSIKeys_TextField, &search);
+    SDL_free(plugin);
     return search.text;
 }
 
 /// @brief A binding of a keys table, as ECSKey_List gives it.
 typedef struct ECSIListedBinding
 {
-    const char *scope;    // nullptr for the whole tool, "prefix", or a panel type
+    const char *scope;    // nullptr for the whole tool, "prefix", a plugin, or a panel type
     const char *text;     // the key combination as written
     const char *function; // nullptr for a key that false removes
     u32 key;
@@ -486,7 +524,7 @@ SHUResult ECSIKeys_Initialize(void)
     SHU_ReturnResult(ECSISettings_DeclareCore(&prefix));
 
     KEYS.prefixDirty = true;
-    KEYS.prefixKeysDirty = true;
+    KEYS.tablesDirty = true;
     ECSIKeys_ReadPrefix();
     ECSIKeys_CheckKeys(ECSISettings_GetKeys(ECSISettingsLayer_Core), "the core's settings file");
     ECSIKeys_CheckKeys(ECSISettings_GetKeys(ECSISettingsLayer_User), "the user's settings");
@@ -497,9 +535,9 @@ SHUResult ECSIKeys_SetPreset(const ECSValue *keys)
 {
     ECSValue_Destroy(&KEYS.presetKeys);
     ECSIKeys_CheckKeys(keys, "the preset");
-    KEYS.prefixKeysDirty = true;
+    KEYS.tablesDirty = true;
     SHU_ReturnResult(ECSValue_Create(&KEYS.presetKeys));
-    return ECSIValue_Copy(KEYS.presetKeys, keys);
+    return ECSValue_Copy(KEYS.presetKeys, keys);
 }
 
 SHUResult ECSIKeys_AddWorkspace(const ECSValue *keys)
@@ -510,10 +548,10 @@ SHUResult ECSIKeys_AddWorkspace(const ECSValue *keys)
     {
         ECSIKeys_CheckKeys(keys, "a workspace");
         SHU_ReturnResult(ECSValue_Create(&copy));
-        SHU_ReturnResult(ECSIValue_Copy(copy, keys), ECSValue_Destroy(&copy););
+        SHU_ReturnResult(ECSValue_Copy(copy, keys), ECSValue_Destroy(&copy););
     }
 
-    KEYS.prefixKeysDirty = true;
+    KEYS.tablesDirty = true;
     arrput(KEYS.workspaceKeys, copy);
     return SHUResult_Ok;
 }
@@ -526,7 +564,7 @@ void ECSIKeys_ClearWorkspaces(void)
     }
 
     arrfree(KEYS.workspaceKeys);
-    KEYS.prefixKeysDirty = true;
+    KEYS.tablesDirty = true;
 }
 
 const ECSValue *ECSIKeys_GetWorkspace(usz index)
@@ -556,6 +594,7 @@ void ECSIKeys_RemovePlugin(ECSPlugin plugin)
         {
             ECSIKeys_FreePanelBinding(&KEYS.panelBindings[i - 1]);
             arrdel(KEYS.panelBindings, i - 1);
+            KEYS.tablesDirty = true;
         }
     }
 }
@@ -563,6 +602,7 @@ void ECSIKeys_RemovePlugin(ECSPlugin plugin)
 void ECSIKeys_Terminate(void)
 {
     ECSIKeys_FreeBindings(&KEYS.prefixKeys);
+    arrfree(KEYS.bindings);
 
     for (usz i = 0; i < arrlenu(KEYS.panelBindings); i++)
     {
@@ -593,7 +633,7 @@ bool ECSIKeys_IsPrefix(u32 key, u32 modifiers)
 
 const ECSIKeyBinding *ECSIKeys_GetPrefixKeys(void)
 {
-    ECSIKeys_ReadPrefixKeys();
+    ECSIKeys_ReadTables();
     return KEYS.prefixKeys;
 }
 
@@ -641,7 +681,8 @@ char *ECSIKeys_BoundTextOf(const char *panelType, const char *function)
         u32 key = 0;
         u32 modifiers = 0;
 
-        if (SDL_strcmp(binding->panelType, panelType) == 0 && SDL_strcmp(binding->function, function) == 0 && !ECSISettings_ParseKey(binding->key, &key, &modifiers))
+        if (SDL_strcmp(binding->scope, OPENECS_KEYS_PREFIX) != 0 && ECSIKeys_ScopeHolds(binding->scope, panelType) && SDL_strcmp(binding->function, function) == 0 &&
+            !ECSISettings_ParseKey(binding->key, &key, &modifiers))
         {
             const char *found = ECSIKeys_FindFor(key, modifiers, panelType);
 
@@ -655,18 +696,25 @@ char *ECSIKeys_BoundTextOf(const char *panelType, const char *function)
     return nullptr;
 }
 
-SHUResult ECSKey_Bind(ECSPlugin plugin, const char *panelType, const char *key, const char *function)
+SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope, const char *key, const char *function)
 {
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
-    ECSILog_Check(panelType != nullptr && key != nullptr && function != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(scope != nullptr && key != nullptr && function != nullptr, SHUResult_ErrAssertion);
 
     u32 code = 0;
     u32 modifiers = 0;
+    bool prefix = SDL_strcmp(scope, OPENECS_KEYS_PREFIX) == 0;
 
-    // a plugin binds keys only for its own panel types
-    if (!ECSIPlugin_OwnsName(plugin, panelType))
+    // a plugin binds keys only for its own panel types, or all of them by its own name, and keys after the prefix only for its own functions
+    if (!prefix && SDL_strcmp(scope, ECSIPlugin_GetName(plugin)) != 0 && !ECSIPlugin_OwnsName(plugin, scope))
     {
-        (void)ECS_Check(nullptr, false, "Plugin '%s' binds a key for '%s', which is not one of its panel types.", ECSIPlugin_GetName(plugin), panelType);
+        (void)ECS_Check(nullptr, false, "Plugin '%s' binds a key for '%s', which is neither one of its panel types nor its own name.", ECSIPlugin_GetName(plugin), scope);
+        return SHUResult_ErrAssertion;
+    }
+
+    if (prefix && !ECSIPlugin_OwnsName(plugin, function))
+    {
+        (void)ECS_Check(nullptr, false, "Plugin '%s' binds a key after the prefix to '%s', which is not one of its functions.", ECSIPlugin_GetName(plugin), function);
         return SHUResult_ErrAssertion;
     }
 
@@ -678,20 +726,21 @@ SHUResult ECSKey_Bind(ECSPlugin plugin, const char *panelType, const char *key, 
 
     ECSIKeys_ReadPrefix();
 
-    if (code == KEYS.prefixKey && modifiers == KEYS.prefixModifiers)
+    if (!prefix && code == KEYS.prefixKey && modifiers == KEYS.prefixModifiers)
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Plugin '%s' binds '%s', the core prefix; the binding is never triggered.", ECSIPlugin_GetName(plugin), key);
     }
 
-    ECSIPanelBinding binding = {.plugin = plugin, .panelType = SDL_strdup(panelType), .key = SDL_strdup(key), .function = SDL_strdup(function)};
+    ECSIPanelBinding binding = {.plugin = plugin, .scope = SDL_strdup(scope), .key = SDL_strdup(key), .function = SDL_strdup(function)};
 
-    if (binding.panelType == nullptr || binding.key == nullptr || binding.function == nullptr)
+    if (binding.scope == nullptr || binding.key == nullptr || binding.function == nullptr)
     {
         ECSIKeys_FreePanelBinding(&binding);
         return SHUResult_ErrAllocation;
     }
 
     arrput(KEYS.panelBindings, binding);
+    KEYS.tablesDirty = true;
     return SHUResult_Ok;
 }
 
@@ -704,7 +753,7 @@ SHUResult ECSKey_List(ECSValue *retList)
     ECSIKeys_GetTables(tables);
     ECSIBindingList list = {0};
 
-    // the tables from the lowest layer to the highest, and the plugins' keys for their panel types after the core's file, in the defaults' layer
+    // the tables from the lowest layer to the highest, and the plugins' keys after the core's file, in the defaults' layer, so the core's keys win
     for (usz i = 0; i < OPENECS_KEYS_TABLE_COUNT; i++)
     {
         list.table = &tables[i];
@@ -714,7 +763,7 @@ SHUResult ECSKey_List(ECSValue *retList)
         for (usz j = 0; i == 0 && j < arrlenu(KEYS.panelBindings); j++)
         {
             list.table = nullptr;
-            list.scope = KEYS.panelBindings[j].panelType;
+            list.scope = KEYS.panelBindings[j].scope;
             ECSIKeys_ListBinding(&list, KEYS.panelBindings[j].key, KEYS.panelBindings[j].function);
             list.scope = nullptr;
         }
@@ -744,17 +793,19 @@ SHUResult ECSKey_Set(const char *scope, const char *key, const ECSValue *functio
     ECSValueType type = ECSValue_GetType(function);
 
     if (!ECS_Check(nullptr, !ECSISettings_ParseKey(key, &code, &modifiers), "'%s' is not a key combination, such as \"Ctrl+S\".", key) ||
-        !ECS_Check(nullptr, scope == nullptr || SDL_strcmp(scope, OPENECS_KEYS_PREFIX) == 0 || SDL_strchr(scope, '.') != nullptr,
-                   "A key's scope is nil for the whole tool, \"prefix\", or a panel type, such as \"canvas.view\"; not '%s'.", scope != nullptr ? scope : "") ||
+        !ECS_Check(nullptr, scope == nullptr || (scope[0] != '\0' && scope[0] != '.' && scope[SDL_strlen(scope) - 1] != '.'),
+                   "A key's scope is nil for the whole tool, \"prefix\", a plugin, such as \"canvas\", or a panel type, such as \"canvas.view\"; not '%s'.",
+                   scope != nullptr ? scope : "") ||
         !ECS_Check(nullptr, type == ECSValueType_String || type == ECSValueType_Nil || (type == ECSValueType_Bool && !ECSValue_GetBool(function, true)),
                    "A key is set to a function's name, false to remove it, or nil to take the user's binding away."))
     {
         return SHUResult_ErrAssertion;
     }
 
-    SHU_ReturnResult(ECSISettings_SetKey(scope, key, function));
-    KEYS.prefixKeysDirty = true;
-    return SHUResult_Ok;
+    // the user's keys are read again even when the file cannot be written, so the bindings, which point into them, are made again whatever the result
+    SHUResult result = ECSISettings_SetKey(scope, key, function);
+    KEYS.tablesDirty = true;
+    return result;
 }
 
 SHUResult ECSKey_ListFunctions(ECSValue *retList)

@@ -10,6 +10,7 @@
 #include "interface/Layout.h"
 #include "interface/Panels.h"
 #include "runtime/Services.h"
+#include "runtime/Settings.h"
 
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
@@ -17,7 +18,7 @@
 #pragma region Source Only
 
 /// @brief Version of the preset and session format that this core writes.
-#define OPENECS_SESSION_FORMAT 3
+#define OPENECS_SESSION_FORMAT 4
 
 /// @brief Longest path to a part of a file that a problem report names.
 #define OPENECS_SESSION_PATH_SIZE 256
@@ -46,7 +47,11 @@ static const ECSIFieldRule OPENECS_PRESET_RULES[] = {
     {"pluginState", ECSIFieldType_Table, false},
     {"enabled", ECSIFieldType_Table, false},
     {"disabled", ECSIFieldType_Table, false},
+    {"preset", ECSIFieldType_String, false},
 };
+
+/// @brief The fields that a session keeps when its preset gives the others again: what the user made, and the name of the preset (DESIGN 13.5).
+static const char *const OPENECS_SESSION_USER_FIELDS[] = {"workspaces", "currentWorkspace", "pluginState", "enabled", "disabled", "preset"};
 
 /// @brief What the fields of a preset's app table must be.
 static const ECSIFieldRule OPENECS_APP_RULES[] = {
@@ -93,6 +98,7 @@ static struct
     char *sessions;             // the saved sessions, where the dialogs that ask for session files start, or nullptr
     char *state;                // the state folder, or nullptr
     char *origin;               // the preset, or the session the command line named, that ecs.layout.reset builds the layout from
+    char *preset;               // how a saved session names its preset, or nullptr when the session does not know it
     bool canOpen;               // false during a test
     char *next;                 // the session or preset that OpenECS starts again from once it stops, or nullptr
     bool nextIsPreset;          // true when next is a preset
@@ -550,14 +556,19 @@ static void ECSISession_ResetBound(void)
 {
     bool confirmed = ECSILayout_ConfirmCloseAll(false);
 
-    // the file is read again, so a preset changed since the start is used
+    // the file is read again, so a preset changed since the start is used; a session's workspaces take their keys from its preset again
     ECSIPresetInfo info = {0};
+    char *presetPath = nullptr;
+    char *preset = nullptr;
 
-    if (!confirmed || ECSISession_ReadInfo(SESSION.origin, &info))
+    if (!confirmed || ECSISession_ReadInfo(SESSION.origin, &info) || ECSISession_JoinPreset(SESSION.origin, &info, SESSION.presets, &presetPath, &preset))
     {
         ECSISession_FreeInfo(&info);
         return;
     }
+
+    SDL_free(presetPath);
+    SDL_free(preset);
 
     ECSILayout_Clear();
     ECSIKeys_ClearWorkspaces();
@@ -845,6 +856,126 @@ static SHUResult ECSISession_OpenFile(const char *path, bool preset)
     return SHUResult_Ok;
 }
 
+/// @brief Copies fields from one table to another, but those it skips.
+typedef struct ECSISessionCopy
+{
+    ECSValue *table;
+    const char *const *skipped;
+    usz skippedCount;
+    SHUResult result;
+} ECSISessionCopy;
+
+static void ECSISession_CopyField(const char *name, const ECSValue *field, void *userData)
+{
+    ECSISessionCopy *copy = userData;
+
+    for (usz i = 0; i < copy->skippedCount; i++)
+    {
+        if (SDL_strcmp(name, copy->skipped[i]) == 0)
+        {
+            return;
+        }
+    }
+
+    ECSValue *target = nullptr;
+    copy->result = copy->result ? copy->result : ECSValue_SetTableField(copy->table, name, &target);
+    copy->result = copy->result ? copy->result : ECSValue_Copy(target, field);
+}
+
+/// @brief Copies the named fields of a table to another, but those it skips.
+static SHUResult ECSISession_CopyFields(ECSValue *table, const ECSValue *source, const char *const *skipped, usz skippedCount)
+{
+    ECSISessionCopy copy = {.table = table, .skipped = skipped, .skippedCount = skippedCount};
+    ECSIValue_TableForEachField(source, ECSISession_CopyField, &copy);
+    return copy.result;
+}
+
+/// @brief Copies a field of a table to another, if the table has it.
+static SHUResult ECSISession_CopyNamedField(ECSValue *table, const ECSValue *source, const char *name)
+{
+    const ECSValue *field = ECSValue_GetTableField(source, name);
+    ECSValue *target = nullptr;
+
+    if (field == nullptr)
+    {
+        return SHUResult_Ok;
+    }
+
+    SHU_ReturnResult(ECSValue_SetTableField(table, name, &target));
+    return ECSValue_Copy(target, field);
+}
+
+/// @brief Finds the first workspace of a file with a name, or nullptr.
+static const ECSValue *ECSISession_FindWorkspace(const ECSValue *file, const char *name)
+{
+    const ECSValue *workspaces = ECSValue_GetTableField(file, "workspaces");
+
+    for (usz i = 0; i < ECSValue_GetListCount(workspaces); i++)
+    {
+        const ECSValue *workspace = ECSValue_GetListItem(workspaces, i);
+
+        if (SDL_strcmp(ECSValue_GetString(ECSValue_GetTableField(workspace, "name"), ""), name) == 0)
+        {
+            return workspace;
+        }
+    }
+
+    return nullptr;
+}
+
+/// @brief Copies a session's workspaces, each with the keys of the preset's workspace of the same name. A workspace that the preset does not have keeps its own keys.
+static SHUResult ECSISession_JoinWorkspaces(ECSValue *retWorkspaces, const ECSValue *session, const ECSValue *preset)
+{
+    const char *const keys[] = {"keys"};
+    const ECSValue *workspaces = ECSValue_GetTableField(session, "workspaces");
+    ECSValue_SetTable(retWorkspaces);
+
+    for (usz i = 0; i < ECSValue_GetListCount(workspaces); i++)
+    {
+        const ECSValue *saved = ECSValue_GetListItem(workspaces, i);
+        const ECSValue *named = ECSISession_FindWorkspace(preset, ECSValue_GetString(ECSValue_GetTableField(saved, "name"), ""));
+        ECSValue *workspace = nullptr;
+
+        SHU_ReturnResult(ECSValue_AddListItem(retWorkspaces, &workspace));
+        ECSValue_SetTable(workspace);
+        SHU_ReturnResult(ECSISession_CopyFields(workspace, saved, keys, SDL_arraysize(keys)));
+        SHU_ReturnResult(ECSISession_CopyNamedField(workspace, named != nullptr ? named : saved, "keys"));
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief Makes the file a session is applied from: the preset's fields, with what the user made from the session (DESIGN 13.5).
+static SHUResult ECSISession_JoinFiles(ECSValue *retFile, const ECSValue *session, const ECSValue *preset)
+{
+    ECSValue *workspaces = nullptr;
+    ECSValue_SetTable(retFile);
+    SHU_ReturnResult(ECSISession_CopyFields(retFile, preset, OPENECS_SESSION_USER_FIELDS, SDL_arraysize(OPENECS_SESSION_USER_FIELDS)));
+
+    for (usz i = 0; i < SDL_arraysize(OPENECS_SESSION_USER_FIELDS); i++)
+    {
+        if (SDL_strcmp(OPENECS_SESSION_USER_FIELDS[i], "workspaces") != 0)
+        {
+            SHU_ReturnResult(ECSISession_CopyNamedField(retFile, session, OPENECS_SESSION_USER_FIELDS[i]));
+        }
+    }
+
+    SHU_ReturnResult(ECSValue_SetTableField(retFile, "workspaces", &workspaces));
+    return ECSISession_JoinWorkspaces(workspaces, session, preset);
+}
+
+/// @brief Writes the files that a session names: its plugins folder, resolved because the session lives in another folder, and its preset, which gives
+/// the preset's fields again when the session opens (DESIGN 13.5).
+static SHUResult ECSISession_WriteFiles(ECSValue *session, const ECSIPresetInfo *info)
+{
+    if (info->pluginsFolder != nullptr)
+    {
+        SHU_ReturnResult(ECSISession_SetStringField(session, "pluginsDir", info->pluginsFolder));
+    }
+
+    return SESSION.preset != nullptr ? ECSISession_SetStringField(session, "preset", SESSION.preset) : SHUResult_Ok;
+}
+
 #pragma endregion Source Only
 
 bool ECSISession_IsPresetPath(const char *nameOrPath)
@@ -963,6 +1094,80 @@ void ECSISession_FreeInfo(ECSIPresetInfo *info)
     SDL_zerop(info);
 }
 
+SHUResult ECSISession_JoinPreset(const char *path, ECSIPresetInfo *session, const char *presetsFolder, char **retPresetPath, char **retPreset)
+{
+    SDL_assert(path != nullptr);
+    SDL_assert(session != nullptr);
+    SDL_assert(retPresetPath != nullptr);
+    SDL_assert(retPreset != nullptr);
+
+    *retPresetPath = nullptr;
+    *retPreset = nullptr;
+    const char *named = ECSValue_GetString(ECSValue_GetTableField(session->file, "preset"), nullptr);
+
+    if (named == nullptr)
+    {
+        return SHUResult_Ok;
+    }
+
+    // a name is looked up as --preset looks it up; a path is relative to the session's folder, unless it is absolute
+    char *found = nullptr;
+    bool isPath = ECSISession_IsPresetPath(named);
+    SHUResult result = SHUResult_Ok;
+
+    if (isPath)
+    {
+        result = SDL_asprintf(&found, "%.*s%s", ECSIPath_GetFolderLength(path, named), path, named) < 0 ? SHUResult_ErrAllocation : SHUResult_Ok;
+    }
+    else
+    {
+        result = ECSISession_FindPreset(&found, named, presetsFolder);
+    }
+
+    SHU_ReturnResult(result);
+
+    ECSIPresetInfo preset = {0};
+    ECSValue *joined = nullptr;
+    result = SDL_GetPathInfo(found, nullptr) ? ECSISession_ReadInfo(found, &preset) : SHUResult_ErrNotFound;
+
+    // a preset that is gone, or that cannot be read, leaves the session as it was saved
+    if (result && result != SHUResult_ErrAllocation)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The preset '%s' of the session '%s' cannot be read (%s), so the session keeps the menus, keys and settings it was saved with.", found, path,
+                    SHUResult_String(result));
+        ECSISession_FreeInfo(&preset);
+        SDL_free(found);
+        return SHUResult_Ok;
+    }
+
+    result = result ? result : ECSValue_Create(&joined);
+    result = result ? result : ECSISession_JoinFiles(joined, session->file, preset.file);
+
+    // a path is kept absolute, so the session finds its preset from any folder; a name stays a name, so it is found when OpenECS moves
+    if (!result)
+    {
+        *retPreset = isPath ? ECSIPath_GetAbsolute(found) : SDL_strdup(named);
+        result = *retPreset == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
+    }
+
+    if (result)
+    {
+        ECSValue_Destroy(&joined);
+        ECSISession_FreeInfo(&preset);
+        SDL_free(found);
+        SDL_free(*retPreset);
+        *retPreset = nullptr;
+        return result;
+    }
+
+    ECSValue_Destroy(&preset.file);
+    preset.file = joined;
+    ECSISession_FreeInfo(session);
+    *session = preset;
+    *retPresetPath = found;
+    return SHUResult_Ok;
+}
+
 SHUResult ECSISession_Apply(const char *path, const ECSIPresetInfo *info)
 {
     SDL_assert(path != nullptr);
@@ -988,7 +1193,7 @@ SHUResult ECSISession_Build(ECSValue *retSession)
     // a copy of the file the session came from, so fields the core does not use are kept
     ECSValue *field = nullptr;
     usz current = 0;
-    SHUResult result = ECSIValue_Copy(retSession, info->file);
+    SHUResult result = ECSValue_Copy(retSession, info->file);
     result = result ? result : ECSValue_SetTableField(retSession, "format", &field);
 
     if (!result)
@@ -996,13 +1201,15 @@ SHUResult ECSISession_Build(ECSValue *retSession)
         ECSValue_SetInteger(field, OPENECS_SESSION_FORMAT);
     }
 
-    // the plugins folder is written resolved, because the session lives in another folder
-    if (!result && info->pluginsFolder != nullptr)
+    // a value of the wrong type for a setting, which the settings ignore, is not kept
+    ECSValue *settings = (ECSValue *)ECSValue_GetTableField(retSession, "settings");
+
+    if (!result && settings != nullptr)
     {
-        result = ECSValue_SetTableField(retSession, "pluginsDir", &field);
-        result = result ? result : ECSValue_SetString(field, info->pluginsFolder);
+        result = ECSISettings_DropInvalid(settings);
     }
 
+    result = result ? result : ECSISession_WriteFiles(retSession, info);
     result = result ? result : ECSValue_SetTableField(retSession, "pluginState", &field);
     result = result ? result : ECSIPlugins_SaveStates(field);
     result = result ? result : ECSValue_SetTableField(retSession, "disabled", &field);
@@ -1019,7 +1226,7 @@ SHUResult ECSISession_Build(ECSValue *retSession)
         if (keys != nullptr)
         {
             result = ECSValue_SetTableField((ECSValue *)ECSValue_GetListItem(field, i), "keys", &copy);
-            result = result ? result : ECSIValue_Copy(copy, keys);
+            result = result ? result : ECSValue_Copy(copy, keys);
         }
     }
 
@@ -1041,9 +1248,11 @@ SHUResult ECSISession_Initialize(const ECSISessionFolders *folders, bool canOpen
     SESSION.sessions = folders->sessions == nullptr ? nullptr : SDL_strdup(folders->sessions);
     SESSION.state = folders->state == nullptr ? nullptr : SDL_strdup(folders->state);
     SESSION.origin = SDL_strdup(folders->origin);
+    SESSION.preset = folders->preset == nullptr ? nullptr : SDL_strdup(folders->preset);
     SESSION.canOpen = canOpen;
 
-    if ((folders->presets != nullptr && SESSION.presets == nullptr) || (folders->sessions != nullptr && SESSION.sessions == nullptr) || (folders->state != nullptr && SESSION.state == nullptr) || SESSION.origin == nullptr)
+    if ((folders->presets != nullptr && SESSION.presets == nullptr) || (folders->sessions != nullptr && SESSION.sessions == nullptr) || (folders->state != nullptr && SESSION.state == nullptr) ||
+        SESSION.origin == nullptr || (folders->preset != nullptr && SESSION.preset == nullptr))
     {
         return SHUResult_ErrAllocation;
     }
@@ -1070,6 +1279,7 @@ void ECSISession_Terminate(void)
     SDL_free(SESSION.sessions);
     SDL_free(SESSION.state);
     SDL_free(SESSION.origin);
+    SDL_free(SESSION.preset);
     SDL_free(SESSION.next);
     SDL_zero(SESSION);
 }

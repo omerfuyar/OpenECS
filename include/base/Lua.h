@@ -9,6 +9,9 @@
 /// @brief The Lua state, as lua.h declares it, so a header can name it without including Lua.
 typedef struct lua_State lua_State;
 
+/// @brief LuaJIT's type of cdata, which lua.h does not name.
+#define OPENECS_LUA_TCDATA 10
+
 /// @brief Starts the Lua state.
 /// @return SHUResult_Ok, SHUResult_ErrAllocation if Lua cannot start, or SHUResult_ErrInternal if the data file writer does not load.
 SHUWUR SHUResult ECSILua_Initialize(void);
@@ -26,10 +29,24 @@ typedef bool (*ECSILuaReadHandleFunction)(int index, const char **retType, void 
 /// @brief Pushes the handle of an object of a type, for values.
 typedef void (*ECSILuaPushHandleFunction)(const char *type, void *object);
 
-/// @brief Sets the functions that turn handles into values and back. The Services module, which owns handles, sets them; without them, handles are skipped.
+/// @brief Gets the samples of LuaJIT's profiler of the core's state: the Lua function that ran, as its file's full path, then its name or the line where it
+/// starts, such as "/plugins/ui/init.lua:element"; not followed by a zero byte.
+typedef void (*ECSILuaSampleFunction)(const char *function, usz length, int samples);
+
+/// @brief Starts LuaJIT's sampling profiler on the core's state, which samples every millisecond, or stops it (DESIGN 3.5).
+/// @param Sample Gets each sample of Lua code; nullptr stops the profiler.
+void ECSILua_SetSampling(ECSILuaSampleFunction Sample);
+
+/// @brief Pushes the table of the fields of the struct at an index of the stack, for values. Gives false, and pushes nothing, for a value that is not a
+/// struct.
+typedef bool (*ECSILuaPushStructFieldsFunction)(int index);
+
+/// @brief Sets the functions that turn handles and structs into values, and handles back. The Services module, which owns them, sets them; without
+/// them, handles and structs are skipped.
 /// @param Read Reads a handle.
 /// @param Push Pushes a handle.
-void ECSILua_SetHandleFunctions(ECSILuaReadHandleFunction Read, ECSILuaPushHandleFunction Push);
+/// @param PushStructFields Pushes a struct's fields.
+void ECSILua_SetValueFunctions(ECSILuaReadHandleFunction Read, ECSILuaPushHandleFunction Push, ECSILuaPushStructFieldsFunction PushStructFields);
 
 /// @brief Copies the Lua value at an index of a state's stack into a value, by the rules of ECSILua_ReadData. A string with a zero byte becomes a buffer.
 /// In the core's state a handle stays a handle; another state's value goes to another thread, so a handle is skipped there.
@@ -38,11 +55,6 @@ void ECSILua_SetHandleFunctions(ECSILuaReadHandleFunction Read, ECSILuaPushHandl
 /// @param retValue The value to set.
 /// @return SHUResult_Ok, SHUResult_ErrBadData if tables are nested too deeply, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSILua_GetValue(lua_State *state, int index, ECSValue *retValue);
-
-/// @brief Copies the Lua value at an index of a state's stack into a value that goes to another thread: as ECSILua_GetValue does, but a handle is skipped with a
-/// warning in the core's state too, as only the main thread may use the Lua handle that a value keeps.
-/// @return SHUResult_Ok, SHUResult_ErrBadData if tables are nested too deeply, or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSILua_GetMessage(lua_State *state, int index, ECSValue *retValue);
 
 /// @brief Pushes a value onto a state's stack. A table becomes a Lua table with its list items and named fields. On a state other than the core's, a handle becomes nil.
 /// @param state The state.
@@ -78,17 +90,58 @@ void ECSILua_SetMisuseFunction(ECSILuaMisuseFunction Misuse);
 /// @param format printf-style format, as lua_pushfstring takes it.
 [[noreturn]] void ECSILua_Misuse(lua_State *state, const char *format, ...);
 
+/// @brief ECSILua_Misuse for a Lua function that a C function checks for: the error names the line at a level of the stack, where 1 is the function that called the C function.
+/// @param state The state whose code called.
+/// @param level The level of the stack whose line the error names.
+/// @param format printf-style format, as lua_pushfstring takes it.
+[[noreturn]] void ECSILua_MisuseAt(lua_State *state, int level, const char *format, ...);
+
 /// @brief luaL_argerror, which notes the misuse first.
 [[noreturn]] void ECSILua_ArgError(lua_State *state, int argument, const char *message);
+
+/// @brief ECSILua_ArgError for the function at a level of the stack, where 0 is the C function that runs, such as a Lua wrapper of a C function that calls a check.
+/// @param state The state whose code called.
+/// @param level The level of the function whose argument is bad.
+/// @param argument The argument's number.
+/// @param message What is wrong with it.
+[[noreturn]] void ECSILua_ArgErrorAt(lua_State *state, int level, int argument, const char *message);
 
 /// @brief luaL_typeerror, which notes the misuse first.
 [[noreturn]] void ECSILua_TypeError(lua_State *state, int argument, const char *typeName);
 
+/// @brief ECSILua_TypeError for the function at a level of the stack, of a value at an index.
+/// @param state The state whose code called.
+/// @param level The level of the function whose argument is bad, as ECSILua_ArgErrorAt takes it.
+/// @param argument The argument's number.
+/// @param index Index of the argument's value on the stack.
+/// @param typeName The type it should have.
+[[noreturn]] void ECSILua_TypeErrorAt(lua_State *state, int level, int argument, int index, const char *typeName);
+
+/// @brief Pushes the Lua function that gives the bytes of a buffer that is not a string (DESIGN 10.7): a string.buffer's, or a cdata array's or struct's,
+/// as a uint8_t pointer and a length; or nothing for any other value.
+void ECSILua_PushBytesOf(lua_State *state);
+
+/// @brief Gives the bytes of a buffer at an index of the stack (DESIGN 10.7): a string's, a string.buffer's, or a cdata array's or struct's, valid while
+/// the value is.
+/// @param retText Set to whether they are a string's, which must not change; may be nullptr.
+/// @return nullptr if the value is none of them.
+const char *ECSILua_ToBytes(lua_State *state, int index, usz *retLength, bool *retText);
+
+/// @brief ECSILua_ToBytes of an argument, which raises a type error if the argument is no buffer.
+const char *ECSILua_CheckBytes(lua_State *state, int argument, usz *retLength, bool *retText);
+
 /// @brief The checks of luaL_check..., luaL_opt... and luaL_argcheck, which note the misuse before they raise an error.
-const char *ECSILua_CheckLString(lua_State *state, int argument, usz *retLength);
 const char *ECSILua_CheckString(lua_State *state, int argument);
 const char *ECSILua_OptString(lua_State *state, int argument, const char *fallback);
 i64 ECSILua_CheckInteger(lua_State *state, int argument);
+
+/// @brief Reads a 64-bit integer at an index of the core's state: a whole number, or an int64_t or uint64_t cdata of LuaJIT's FFI, such as 123LL,
+/// for one past 2^53. Another state reads a whole number only.
+/// @param state The state.
+/// @param index Index of the value.
+/// @param retValue The integer, or 0 when the value is not one.
+/// @return Whether the value is an integer.
+bool ECSILua_ToInt64(lua_State *state, int index, i64 *retValue);
 i64 ECSILua_OptInteger(lua_State *state, int argument, i64 fallback);
 f64 ECSILua_CheckNumber(lua_State *state, int argument);
 f64 ECSILua_OptNumber(lua_State *state, int argument, f64 fallback);
@@ -97,6 +150,15 @@ void ECSILua_CheckAny(lua_State *state, int argument);
 void *ECSILua_CheckUdata(lua_State *state, int argument, const char *typeName);
 int ECSILua_CheckOption(lua_State *state, int argument, const char *fallback, const char *const options[]);
 #define ECSILua_ArgCheck(state, condition, argument, message) ((void)((condition) || (ECSILua_ArgError((state), (argument), (message)), 0)))
+
+/// @brief Gives where Lua's wrappers of C functions write the function they call through the FFI, or nullptr between their calls (DESIGN 10.4).
+/// Lua cannot run while it is set, as the call may be compiled code.
+/// @return The place, which lives as long as the program.
+void **ECSILua_GetFfiCall(void);
+
+/// @brief Tells whether a C function that Lua called through the FFI runs, so the core must not use Lua.
+/// @return true during such a call.
+bool ECSILua_InFfiCall(void);
 
 /// @brief Sets the Lua state whose code calls C on this thread, while C runs for it, so a misuse can name the Lua line that made it.
 /// @param state The state, or nullptr when the call returns.

@@ -3,8 +3,7 @@
 #include "base/Log.h"
 #include "base/Lua.h"
 
-#include "lua/lauxlib.h"
-#include "lua/lua.h"
+#include "lua/compat-5.3.h"
 
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
@@ -56,9 +55,9 @@ typedef struct ECSIPlugin
     SDL_Time changed;          // the newest change of its files when its code last started
     SDL_Time seen;             // the newest change of its files when they were last checked
     bool waits;                // a reload failed to start it, so a change of its files enables it again
-    bool failed;               // its code failed to start; plugins that depend on it are skipped
-    bool disabled;             // the user disabled it, or a plugin it depends on; its code is not loaded
-    bool stopping;             // it is being disabled, so it takes no new background work; guarded by nothing, as only the main thread writes it
+    SDL_AtomicInt failed;      // its code failed to start; plugins that depend on it are skipped; other threads read it
+    SDL_AtomicInt disabled;    // the user disabled it, or a plugin it depends on; its code is not loaded; other threads read it
+    SDL_AtomicInt stopping;    // it is being disabled, so it takes no new background work; only the main thread writes it, and other threads read it
     SDL_AtomicInt generation;  // grows each time its code is loaded, and when it starts and ends being unloaded, so work of an earlier load is dropped; other threads read it
     ECSValue *keptState;       // the state it saved when it was disabled, or that a session gave it while disabled; nullptr if none
     u32 keptStateVersion;
@@ -106,6 +105,11 @@ static struct
         u64 value; // how often it happened
     } *errors;     // stb_ds hash map with copied keys
     ECSIPluginHooks hooks;
+    struct
+    {
+        SDL_SharedObject *library;
+        char *copy;
+    } *unloading; // stb_ds array of disabled plugins' libraries, unloaded once the functions their threads sent to the main thread ran
 } PLUGINS = {0};
 
 /// @brief File-level state of each thread.
@@ -114,12 +118,14 @@ static thread_local struct
     ECSICallback *callback; // the innermost plugin callback that runs on this thread, or nullptr
     u64 misuses;            // how many misuses this thread noted
     char *misuse;           // what the last one said, or nullptr
+    bool deferred;          // the last misuse came during a call through the FFI, and waits to be reported until Lua can run
+    ECSPlugin checker;      // the plugin whose check that misuse failed, or nullptr for the core
 } PLUGINS_THREAD = {0};
 
 /// @brief Tells whether a plugin's code runs: it loaded, did not fail and is not disabled.
-static bool ECSIPlugin_Runs(const ECSIPlugin *plugin)
+static bool ECSIPlugin_Runs(ECSIPlugin *plugin)
 {
-    return !plugin->failed && !plugin->disabled;
+    return !SDL_GetAtomicInt(&plugin->failed) && !SDL_GetAtomicInt(&plugin->disabled);
 }
 
 static ECSIPlugin *ECSIPlugin_Find(const char *name)
@@ -308,6 +314,14 @@ static bool ECSIManifest_Check(const char *name, const char *path, const ECSValu
     {
         ECSIManifest_Report(path, "'name' must be the name of its folder, '%s'", name);
     }
+    else if (SDL_strchr(name, '.') != nullptr)
+    {
+        ECSIManifest_Report(path, "'name' must have no dot, as the plugin's names are '%s.' and a local name", name);
+    }
+    else if (SDL_strcmp(name, "prefix") == 0)
+    {
+        ECSIManifest_Report(path, "'name' must not be 'prefix', as a plugin's name is the scope of keys for its panels and 'prefix' is the scope of the keys after the prefix");
+    }
     else if (!ECSIValue_IsVersion(ECSValue_GetString(ECSValue_GetTableField(file, "version"), nullptr)))
     {
         ECSIManifest_Report(path, "'version' must be a version text, such as \"1.2.0\"");
@@ -431,6 +445,28 @@ static void ECSIPlugin_UnloadLibrary(SDL_SharedObject *library, char *copy)
     }
 }
 
+/// @brief Unloads a disabled plugin's library once the main thread's queue ran (ECSIPlugins_UnloadDisabled), as it may hold the plugin's functions.
+static void ECSIPlugin_UnloadLater(ECSIPlugin *plugin)
+{
+    if (plugin->library != nullptr)
+    {
+        typeof(*PLUGINS.unloading) unloading = {.library = plugin->library, .copy = plugin->libraryCopy};
+        arrput(PLUGINS.unloading, unloading);
+        plugin->library = nullptr;
+        plugin->libraryCopy = nullptr;
+    }
+}
+
+void ECSIPlugins_UnloadDisabled(void)
+{
+    for (usz i = 0; i < arrlenu(PLUGINS.unloading); i++)
+    {
+        ECSIPlugin_UnloadLibrary(PLUGINS.unloading[i].library, PLUGINS.unloading[i].copy);
+    }
+
+    arrsetlen(PLUGINS.unloading, 0);
+}
+
 /// @brief Copies a native plugin's library to a hidden file in its folder, so it loads from the copy and a build can replace the library meanwhile.
 /// The copy stays in the folder, so the libraries that the plugin keeps beside its own are found as before.
 /// @return The copy's path, or nullptr if it cannot be made, so the library loads from its own file. Free it with SDL_free.
@@ -477,12 +513,21 @@ static SHUResult ECSIPlugin_LoadLibrary(const char *name, const char *folder, SD
     *retLibrary = nullptr;
     *retCopy = nullptr;
 
-    if (SDL_asprintf(&path, OPENECS_LIBRARY_FORMAT, folder, name) >= 0)
+    if (SDL_asprintf(&path, OPENECS_LIBRARY_FORMAT, folder, name) < 0)
     {
-        *retCopy = PLUGINS.copyLibraries ? ECSIPlugin_CopyLibrary(name, folder, path) : nullptr;
-        *retLibrary = SDL_LoadObject(*retCopy != nullptr ? *retCopy : path);
+        return SHUResult_ErrAllocation;
     }
 
+    // a folder with the plugin's sources and no library is a plugin that was not built, such as an example run from its repository
+    if (!SDL_GetPathInfo(path, nullptr))
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot load plugin '%s': %s does not exist. A native plugin is built before it loads.", name, path);
+        SDL_free(path);
+        return SHUResult_ErrFile;
+    }
+
+    *retCopy = PLUGINS.copyLibraries ? ECSIPlugin_CopyLibrary(name, folder, path) : nullptr;
+    *retLibrary = SDL_LoadObject(*retCopy != nullptr ? *retCopy : path);
     SDL_free(path);
 
     if (*retLibrary == nullptr)
@@ -518,7 +563,7 @@ static SHUResult ECSIPlugin_LoadLibrary(const char *name, const char *folder, SD
 /// @return The result it failed with.
 static SHUResult ECSIPlugin_Fail(ECSIPlugin *plugin, const char *what, SHUResult result)
 {
-    plugin->failed = true;
+    SDL_SetAtomicInt(&plugin->failed, 1);
     PLUGINS.hooks.RemoveRegistrations(plugin);
     ECSIPlugin_Forget(plugin);
     SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Plugin '%s' %s (%s).", plugin->name, what, SHUResult_String(result));
@@ -526,15 +571,9 @@ static SHUResult ECSIPlugin_Fail(ECSIPlugin *plugin, const char *what, SHUResult
     // a plugin that the user enables while the program runs stays disabled when it fails, so it can be enabled again
     if (PLUGINS.enabling)
     {
-        if (plugin->library != nullptr)
-        {
-            ECSIPlugin_UnloadLibrary(plugin->library, plugin->libraryCopy);
-            plugin->library = nullptr;
-            plugin->libraryCopy = nullptr;
-        }
-
-        plugin->failed = false;
-        plugin->disabled = true;
+        ECSIPlugin_UnloadLater(plugin);
+        SDL_SetAtomicInt(&plugin->failed, 0);
+        SDL_SetAtomicInt(&plugin->disabled, 1);
         (void)SDL_AddAtomicInt(&plugin->generation, 1);
     }
 
@@ -660,7 +699,7 @@ static SHUResult ECSIPlugin_Start(const char *name, const ECSIManifest *manifest
     {
         ECSIPlugin *plugin = ECSIPlugin_Record(name, manifest);
         SHU_ReturnResult(plugin == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok);
-        plugin->disabled = true;
+        SDL_SetAtomicInt(&plugin->disabled, 1);
         SDL_Log("Plugin '%s' is disabled.", name);
         return OPENECS_PLUGIN_DISABLED;
     }
@@ -694,11 +733,11 @@ static SHUResult ECSIPlugin_Start(const char *name, const ECSIManifest *manifest
     plugin->changed = ECSIPlugin_NewestChange(manifest->folder);
     plugin->seen = plugin->changed;
     plugin->waits = false;
-    plugin->disabled = false;
+    SDL_SetAtomicInt(&plugin->disabled, 0);
     SDL_free(plugin->misuse);
     plugin->misuse = nullptr;
-    plugin->failed = false;
-    plugin->stopping = false;
+    SDL_SetAtomicInt(&plugin->failed, 0);
+    SDL_SetAtomicInt(&plugin->stopping, 0);
     (void)SDL_AddAtomicInt(&plugin->generation, 1);
 
     // a misuse while the plugin starts fails its start
@@ -747,14 +786,14 @@ static SHUResult ECSIPlugin_Load(const char *name, const char *minimum)
     ECSIPlugin *plugin = ECSIPlugin_Find(name);
 
     // a disabled plugin stays disabled, unless the user enables it or a plugin that depends on it
-    if (plugin != nullptr && !(plugin->disabled && PLUGINS.enabling))
+    if (plugin != nullptr && !(SDL_GetAtomicInt(&plugin->disabled) && PLUGINS.enabling))
     {
-        if (plugin->disabled)
+        if (SDL_GetAtomicInt(&plugin->disabled))
         {
             return OPENECS_PLUGIN_DISABLED;
         }
 
-        return ECSIPlugin_CheckVersion(name, plugin->version, minimum) && !plugin->failed ? SHUResult_Ok : SHUResult_ErrBadData;
+        return ECSIPlugin_CheckVersion(name, plugin->version, minimum) && !SDL_GetAtomicInt(&plugin->failed) ? SHUResult_Ok : SHUResult_ErrBadData;
     }
 
     for (usz i = 0; i < arrlenu(PLUGINS.loading); i++)
@@ -826,6 +865,12 @@ static SHUResult ECSIPlugins_LoadAll(const ECSValue *plugins, const char *depend
     return loader.result;
 }
 
+/// @brief Tells whether the callback that runs on this thread misused a function, so its error is not reported twice.
+static bool ECSIPlugin_IsMisusing(void)
+{
+    return PLUGINS_THREAD.callback != nullptr && PLUGINS_THREAD.callback->misuse != nullptr;
+}
+
 #pragma endregion Source Only
 
 SHUResult ECSIPlugins_Load(const char *const *folders, usz folderCount, const ECSValue *plugins, const char *neededBy)
@@ -893,6 +938,8 @@ void ECSIPlugins_Unload(void)
         SDL_free(plugin);
     }
 
+    ECSIPlugins_UnloadDisabled();
+    arrfree(PLUGINS.unloading);
     shfree(PLUGINS.plugins);
     shfree(PLUGINS.errors);
     arrfree(PLUGINS.loading);
@@ -918,6 +965,30 @@ const char *ECSIPlugin_GetName(ECSPlugin plugin)
     SDL_assert(plugin != nullptr);
 
     return plugin->name;
+}
+
+const char *ECSIPlugin_FindByPath(const char *path, usz *retFolderLength)
+{
+    SDL_assert(path != nullptr);
+    SDL_assert(retFolderLength != nullptr);
+
+    // a plugin's folder may be inside another's, so the longest folder that holds the file is its plugin's
+    const char *found = nullptr;
+    *retFolderLength = 0;
+
+    for (usz i = 0; i < shlenu(PLUGINS.plugins); i++)
+    {
+        const ECSIPlugin *plugin = PLUGINS.plugins[i].value;
+        usz length = SDL_strlen(plugin->folder);
+
+        if (length > *retFolderLength && SDL_strncmp(path, plugin->folder, length) == 0)
+        {
+            found = plugin->name;
+            *retFolderLength = length;
+        }
+    }
+
+    return found;
 }
 
 const char *ECSIPlugin_GetDescription(ECSPlugin plugin)
@@ -965,11 +1036,11 @@ void ECSIPlugins_RestoreStates(const ECSValue *states)
         i64 version = ECSValue_GetInteger(ECSValue_GetTableField(entry, "stateVersion"), 0);
 
         // a disabled plugin keeps its state until it is enabled
-        if (plugin->disabled && entry != nullptr)
+        if (SDL_GetAtomicInt(&plugin->disabled) && entry != nullptr)
         {
             ECSValue_Destroy(&plugin->keptState);
 
-            if (ECSValue_Create(&plugin->keptState) || ECSIValue_Copy(plugin->keptState, ECSValue_GetTableField(entry, "state")))
+            if (ECSValue_Create(&plugin->keptState) || ECSValue_Copy(plugin->keptState, ECSValue_GetTableField(entry, "state")))
             {
                 ECSValue_Destroy(&plugin->keptState);
             }
@@ -1014,7 +1085,7 @@ SHUResult ECSIPlugins_SaveStates(ECSValue *states)
 
         SHU_ReturnResult(ECSValue_Create(&saved));
 
-        if (plugin->keptState != nullptr ? ECSIValue_Copy(saved, plugin->keptState) : ECSIPlugin_CallSave(plugin, saved))
+        if (plugin->keptState != nullptr ? ECSValue_Copy(saved, plugin->keptState) : ECSIPlugin_CallSave(plugin, saved))
         {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Plugin '%s' could not save its state.", plugin->name);
             ECSValue_Destroy(&saved);
@@ -1029,7 +1100,7 @@ SHUResult ECSIPlugins_SaveStates(ECSValue *states)
             result = ECSValue_SetTableField(entry, "state", &field);
         }
 
-        result = result ? result : ECSIValue_Copy(field, saved);
+        result = result ? result : ECSValue_Copy(field, saved);
         result = result ? result : ECSValue_SetTableField(entry, "stateVersion", &field);
 
         if (!result)
@@ -1075,6 +1146,11 @@ void ECSIPlugin_ReportError(ECSPlugin plugin, const char *message)
     {
         ECS_Log(plugin, ECSLogLevel_Error, "%s", message);
     }
+}
+
+const char *ECSIPlugins_GetError(usz index)
+{
+    return index < shlenu(PLUGINS.errors) ? PLUGINS.errors[index].key : nullptr;
 }
 
 bool ECSIPlugin_DependsOn(ECSPlugin plugin, ECSPlugin other)
@@ -1215,22 +1291,16 @@ SHUResult ECSIPlugins_ForEach(ECSIPluginsVisitFunction Visit, void *data)
     return result;
 }
 
-bool ECSIPlugin_IsEnabled(ECSPlugin plugin)
-{
-    SDL_assert(plugin != nullptr);
-    return ECSIPlugin_Runs(plugin);
-}
-
 void ECSIPlugin_StopWork(ECSPlugin plugin)
 {
     SDL_assert(plugin != nullptr);
-    plugin->stopping = true;
+    SDL_SetAtomicInt(&plugin->stopping, 1);
 }
 
 bool ECSIPlugin_TakesWork(ECSPlugin plugin)
 {
     SDL_assert(plugin != nullptr);
-    return ECSIPlugin_Runs(plugin) && !plugin->stopping;
+    return ECSIPlugin_Runs(plugin) && !SDL_GetAtomicInt(&plugin->stopping);
 }
 
 u32 ECSIPlugin_GetGeneration(ECSPlugin plugin)
@@ -1262,14 +1332,6 @@ void ECSIPlugins_SetWaiting(const char *name, bool waits)
     {
         plugin->waits = waits;
     }
-}
-
-bool ECSIPlugins_Waits(const char *name)
-{
-    SDL_assert(name != nullptr);
-
-    ECSIPlugin *plugin = ECSIPlugin_Find(name);
-    return plugin != nullptr && plugin->waits;
 }
 
 char **ECSIPlugins_FindChanged(void)
@@ -1374,18 +1436,11 @@ void ECSIPlugins_Disable(ECSPlugin plugin, const char *misuse)
     PLUGINS.hooks.RemoveRegistrations(plugin);
     ECSIPlugin_Forget(plugin);
 
-    // the functions that the plugin's threads sent to the main thread before Destroy stopped them run now, while their code is loaded
-    SDL_PumpEvents();
-
-    if (plugin->library != nullptr)
-    {
-        ECSIPlugin_UnloadLibrary(plugin->library, plugin->libraryCopy);
-        plugin->library = nullptr;
-        plugin->libraryCopy = nullptr;
-    }
+    // the functions that the plugin's threads sent to the main thread before Destroy stopped them run at the loop's step, while its code is loaded
+    ECSIPlugin_UnloadLater(plugin);
 
     // work that Destroy itself started is dropped too
-    plugin->disabled = true;
+    SDL_SetAtomicInt(&plugin->disabled, 1);
     (void)SDL_AddAtomicInt(&plugin->generation, 1);
     SDL_Log("Plugin '%s' is disabled.", plugin->name);
 }
@@ -1471,7 +1526,7 @@ static SHUResult ECSIPlugins_ListOne(ECSValue *list, const char *name)
     result = result ? result : ECSIPlugins_SetText(entry, "version", source->version);
     result = result ? result : ECSIPlugins_SetText(entry, "description", source->description);
     result = result ? result : ECSIPlugins_SetBool(entry, "enabled", plugin != nullptr && ECSIPlugin_Runs(plugin));
-    result = result ? result : ECSIPlugins_SetBool(entry, "failed", plugin != nullptr && plugin->failed);
+    result = result ? result : ECSIPlugins_SetBool(entry, "failed", plugin != nullptr && SDL_GetAtomicInt(&plugin->failed));
     result = result ? result : ECSIPlugins_SetNames(entry, "depends", source->dependencies);
     ECSIPlugin_FreeManifestFields(&unloaded);
     return result;
@@ -1534,7 +1589,7 @@ SHUResult ECSIPlugins_GetDisabled(ECSValue *retList)
 
     for (usz i = 0; i < shlenu(PLUGINS.plugins); i++)
     {
-        if (PLUGINS.plugins[i].value->disabled)
+        if (SDL_GetAtomicInt(&PLUGINS.plugins[i].value->disabled))
         {
             ECSValue *item = nullptr;
             SHU_ReturnResult(ECSValue_AddListItem(retList, &item));
@@ -1560,7 +1615,7 @@ bool ECSIPlugins_IsDisabled(const char *name)
     SDL_assert(name != nullptr);
 
     ECSIPlugin *plugin = ECSIPlugin_FindOwner(name);
-    return plugin != nullptr && plugin->disabled;
+    return plugin != nullptr && SDL_GetAtomicInt(&plugin->disabled);
 }
 
 const char *ECSIPlugins_GetMisuse(const char *name)
@@ -1568,7 +1623,7 @@ const char *ECSIPlugins_GetMisuse(const char *name)
     SDL_assert(name != nullptr);
 
     ECSIPlugin *plugin = ECSIPlugin_FindOwner(name);
-    return plugin != nullptr && plugin->disabled ? plugin->misuse : nullptr;
+    return plugin != nullptr && SDL_GetAtomicInt(&plugin->disabled) ? plugin->misuse : nullptr;
 }
 
 ECSPlugin ECSIPlugin_GetCalling(void)
@@ -1608,19 +1663,9 @@ bool ECSIPlugin_Leave(ECSICallback *callback)
     return true;
 }
 
-void ECSIPlugin_NoteMisuse(ECSPlugin checker, const char *message)
+/// @brief Logs a misuse in the name of the plugin whose callback runs on this thread, with the Lua stack trace when Lua made the call, and charges it to that callback.
+static void ECSIPlugin_ReportMisuse(ECSPlugin checker, const char *message, lua_State *caller)
 {
-    SDL_assert(message != nullptr);
-
-    PLUGINS_THREAD.misuses++;
-    SDL_free(PLUGINS_THREAD.misuse);
-    PLUGINS_THREAD.misuse = SDL_strdup(message);
-
-    if (PLUGINS.hooks.Misuse != nullptr)
-    {
-        PLUGINS.hooks.Misuse(message);
-    }
-
     // the first misuse of a callback is the one to fix, and the others often follow from it, so only it is logged
     ECSICallback *callback = PLUGINS_THREAD.callback;
     bool charged = callback != nullptr && callback->plugin != nullptr;
@@ -1631,7 +1676,6 @@ void ECSIPlugin_NoteMisuse(ECSPlugin checker, const char *message)
     }
 
     // when Lua made the call, the stack trace names its line; the core's own Lua functions run in the main state
-    lua_State *caller = ECSILua_GetCaller();
     lua_Debug running;
 
     if (caller == nullptr && SDL_IsMainThread() && ECSILua_GetState() != nullptr && lua_getstack(ECSILua_GetState(), 0, &running))
@@ -1669,6 +1713,47 @@ void ECSIPlugin_NoteMisuse(ECSPlugin checker, const char *message)
     callback->misuse = text != nullptr ? text : SDL_strdup(message);
 }
 
+void ECSIPlugin_NoteMisuse(ECSPlugin checker, const char *message)
+{
+    SDL_assert(message != nullptr);
+
+    PLUGINS_THREAD.misuses++;
+    SDL_free(PLUGINS_THREAD.misuse);
+    PLUGINS_THREAD.misuse = SDL_strdup(message);
+
+    if (PLUGINS.hooks.Misuse != nullptr)
+    {
+        PLUGINS.hooks.Misuse(message);
+    }
+
+    // a C function that Lua called through the FFI may run as compiled code, where Lua cannot be used; its wrapper reports the misuse once the call returns
+    if (ECSILua_InFfiCall())
+    {
+        PLUGINS_THREAD.deferred = true;
+        PLUGINS_THREAD.checker = checker;
+        return;
+    }
+
+    ECSIPlugin_ReportMisuse(checker, message, ECSILua_GetCaller());
+}
+
+void ECSIPlugins_EndThread(void)
+{
+    SDL_free(PLUGINS_THREAD.misuse);
+    PLUGINS_THREAD.misuse = nullptr;
+}
+
+void ECSIPlugin_ReportDeferredMisuse(lua_State *state)
+{
+    SDL_assert(state != nullptr);
+
+    if (PLUGINS_THREAD.deferred)
+    {
+        PLUGINS_THREAD.deferred = false;
+        ECSIPlugin_ReportMisuse(PLUGINS_THREAD.checker, ECSIPlugin_GetLastMisuse(), state);
+    }
+}
+
 u64 ECSIPlugin_GetMisuseCount(void)
 {
     return PLUGINS_THREAD.misuses;
@@ -1677,9 +1762,4 @@ u64 ECSIPlugin_GetMisuseCount(void)
 const char *ECSIPlugin_GetLastMisuse(void)
 {
     return PLUGINS_THREAD.misuse != nullptr ? PLUGINS_THREAD.misuse : "a check failed";
-}
-
-bool ECSIPlugin_IsMisusing(void)
-{
-    return PLUGINS_THREAD.callback != nullptr && PLUGINS_THREAD.callback->misuse != nullptr;
 }

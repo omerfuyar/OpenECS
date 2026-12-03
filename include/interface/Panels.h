@@ -16,6 +16,8 @@ typedef struct ECSIPanelType
     ECSPlugin plugin;
     void *typeData;     // what the Bindings module keeps for a Lua panel type, or nullptr
     char **menuEntries; // stb_ds array of the functions the type adds to its panels' menu
+    char **redrawOn;    // stb_ds array of the type's own copies of desc.redrawOn, which desc no longer points to
+    u32 heard;          // grows with each emission of an event of redrawOn, so every panel of the type draws again
 } ECSIPanelType;
 
 /// @brief A panel: one instance of a panel type, placed in the layout.
@@ -25,6 +27,8 @@ struct ECSIPanel
     ECSIPanelType *type; // nullptr for a placeholder whose type is missing
     char *typeName;
     char *title;
+    char *badge;         // a short mark after the title, such as a count, or nullptr
+    ECSColor badgeColor; // its colour; 0 for the theme's text colour
     void *state;
     ECSValue *savedState; // the saved state the panel was created with; a placeholder keeps it to save it again
     u32 stateVersion;     // version of savedState
@@ -32,6 +36,7 @@ struct ECSIPanel
     bool drawn;     // pixels type: its pixels hold the picture of its last Draw
     f32 drawnScale; // the scale of its last Draw; 0 before the first
     u32 drawnLook;  // the look of its last Draw, which changes with the settings
+    u32 drawnHeard; // its type's heard at its last Draw
     bool unsaved;   // the panel has unsaved work
     f32 x;          // rectangle in layout units, set by the layout
     f32 y;
@@ -68,6 +73,18 @@ void ECSIPanels_SetScale(f32 scale);
 
 /// @brief Draws every panel again, whole, when it is next shown, as a setting that changed may change how it looks.
 void ECSIPanels_RedrawAll(void);
+
+/// @brief Draws every panel again, when it is next shown, whose type names the event in its redrawOn and may hear it: the event is the core's, its
+/// own plugin's, or of a plugin its own depends on. Events calls it after the event's subscribers.
+/// @param name Name of the event.
+/// @param owner The plugin that declared it, or nullptr for the core's.
+void ECSIPanels_Hear(const char *name, ECSPlugin owner);
+
+/// @brief Whether a tab's title or unsaved mark changed since ECSIPanels_ClearTabsChanged, so the interface needs a frame.
+bool ECSIPanels_TabsChanged(void);
+
+/// @brief Notes that a frame shows the tabs as they are.
+void ECSIPanels_ClearTabsChanged(void);
 
 /// @brief Registers a panel type like ECSPanelType_Register, with data kept in the type.
 /// @param plugin The plugin that provides the panel type.
@@ -197,6 +214,11 @@ void ECSIPanel_Emit(const char *name, ECSPanel panel);
 /// @param event The event.
 void ECSIPanel_PostEvent(ECSPanel panel, const ECSPanelEvent *event);
 
+/// @brief Says which panel the pointer is over now, as the panel gets its events, or nullptr when it is over none of them: over the core's interface,
+/// a popup, another application or nothing, or while a menu takes the pointer. The panel it left, if shown, gets PointerLeave.
+/// @param panel The panel, or nullptr.
+void ECSIPanels_SetPointer(ECSPanel panel);
+
 /// @brief Checks whether a panel accepts dropped data of a type. A faulted or closed panel accepts nothing.
 /// @param panel The panel.
 /// @param type The data's type.
@@ -209,13 +231,14 @@ bool ECSIPanel_Accepts(ECSPanel panel, const char *type);
 /// @param modifiers ECSModifier bits held when it was typed.
 void ECSIPanel_PostText(ECSPanel panel, const char *text, u32 modifiers);
 
-/// @brief Queues a Drop event for a panel's type, with copies of the data, which stay valid until the event is delivered.
+/// @brief Queues a DragOver or Drop event for a panel's type, with copies of the data, which stay valid until the event is delivered.
 /// @param panel Panel that receives the event.
+/// @param eventType ECSPanelEventType_DragOver or ECSPanelEventType_Drop.
 /// @param x Horizontal position in the panel's surface pixels.
 /// @param y Vertical position in the panel's surface pixels.
 /// @param type The data's type.
 /// @param value The data, or nullptr.
-/// @param modifiers ECSModifier bits held when the data was dropped.
-void ECSIPanel_PostDrop(ECSPanel panel, f32 x, f32 y, const char *type, const ECSValue *value, u32 modifiers);
+/// @param modifiers ECSModifier bits held when the data was dragged or dropped.
+void ECSIPanel_PostDrop(ECSPanel panel, ECSPanelEventType eventType, f32 x, f32 y, const char *type, const ECSValue *value, u32 modifiers);
 
 #pragma endregion Declarations

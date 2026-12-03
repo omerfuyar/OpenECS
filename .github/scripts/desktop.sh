@@ -7,7 +7,7 @@ executable="$1"
 folder="$PWD/build/desktop"
 rm -rf "$folder"
 mkdir -p "$folder"
-cp resources/sample.png "$folder/icon.png"
+cp examples/s17_notify/alerts/icon.png "$folder/icon.png"
 cat > "$folder/preset.lua" << 'PRESET'
 return {
   format = 3,
@@ -41,6 +41,12 @@ MINGW* | MSYS* | CYGWIN*)
     entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/openecs.check.desktop.desktop"
     [ -f "$entry" ] || fail "--install wrote no desktop entry."
     grep -q "^MimeType=image/png;$" "$entry" || fail "The desktop entry has no MimeType."
+    [ "$(head -n 1 "$entry")" = "[Desktop Entry]" ] || fail "The desktop entry does not start with its group, [Desktop Entry]."
+    grep -qx "Type=Application" "$entry" || fail "The desktop entry has no Type."
+    # desktop-file-utils' check, which launchers' readers follow, where it is installed
+    if command -v desktop-file-validate > /dev/null; then
+        desktop-file-validate "$entry" >> build/desktop.log 2>&1 || fail "desktop-file-validate refuses the desktop entry."
+    fi
     ;;
 esac
 

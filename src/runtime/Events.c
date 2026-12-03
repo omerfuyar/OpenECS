@@ -8,21 +8,7 @@
 
 #pragma region Source Only
 
-/// @brief A timer that a plugin started: base/Timers runs it, and this record says whose it is, so a plugin's timers stop with it.
-typedef struct ECSIPluginTimer
-{
-    ECSPlugin plugin;
-    ECSTimer timer;
-    ECSTimerFunction Function;
-    ECSTimerFunction Release; // nullptr if the data needs no release
-    void *data;
-} ECSIPluginTimer;
-
-/// @brief The timers that plugins started, apart from EVENTS because their records go when base/Timers frees the timers, after Events stops.
-static struct
-{
-    ECSIPluginTimer **timers; // stb_ds array
-} PLUGIN_TIMERS = {0};
+static void ECSIEvents_RunPluginTimer(void *owner, ECSTimerFunction function, void *data);
 
 /// @brief An event waiting in the queue.
 typedef struct ECSIQueuedEvent
@@ -30,6 +16,7 @@ typedef struct ECSIQueuedEvent
     ECSIEventDeliverFunction Deliver;
     ECSTimerFunction Release; // frees the target of an event that is never delivered, or nullptr
     void *target;
+    ECSValue *value; // a value in the target whose objects ECSIEvents_ForgetObject forgets, or nullptr
     ECSPanelEvent event;
 } ECSIQueuedEvent;
 
@@ -64,9 +51,11 @@ static const char *const OPENECS_CORE_EVENTS[][2] = {
     {"ecs.panelClosed", "A panel was closed: { panel = id, type = name }"},
     {"ecs.focusChanged", "Another panel got the focus: { panel = id }, or {} when no panel has it"},
     {"ecs.workspaceSwitched", "Another workspace is shown: { workspace = number }"},
-    {"ecs.layoutChanged", "Panels were moved, grouped, closed, maximized or locked: {}"},
+    {"ecs.layoutChanged", "Panels were moved, grouped, closed, maximized or locked: nil"},
     {"ecs.settingChanged", "A setting's value in effect changed: { name = full name }"},
-    {"ecs.pluginsChanged", "Plugins were enabled or disabled: {}"},
+    {"ecs.pluginsChanged", "Plugins were enabled or disabled: nil"},
+    {"ecs.logged", "A line was logged, by the core, a plugin or SDL, on any thread: { time = \"12:30:05.123\", level = \"debug\"|\"info\"|\"warn\"|\"error\", plugin = name or \"ecs\", message = text }; a line logged while a handler of it runs is not emitted"},
+    {"ecs.prefix", "The core waits for the key after the prefix: { waiting = true, panel = id of the focused panel, keys = { { key = \"M\", function = name, text = what it does now }, ... } }; then { waiting = false }"},
 };
 
 static struct
@@ -80,6 +69,9 @@ static struct
         ECSINamedEvent value;
     } *named;                                // stb_ds hash map of the declared named events, with copied keys
     struct ECSISubscription **subscriptions; // stb_ds array; handles point to them, so each is allocated on its own
+    ECSValue *const *watched[2];             // where modules keep values outside the queue (ECSIEvents_WatchValue)
+    usz watchedCount;
+    ECSIEventHeardFunction Heard; // hears each named event after its subscribers, or nullptr
 } EVENTS = {0};
 
 /// @brief The declared event of a name, or nullptr; its record moves when events are declared or removed, so it is found again after any of those.
@@ -161,11 +153,23 @@ static void ECSIEvents_DeliverEmission(void *target, const ECSPanelEvent *event)
 
         if (!subscription->cancelled)
         {
+            // what a handler of ecs.logged logs is written, but not emitted again, so it cannot loop
+            bool logged = SDL_strcmp(emission->name, "ecs.logged") == 0;
+            ECSILog_SetQuiet(logged);
             ECSICallback callback;
             ECSIPlugin_Enter(&callback, subscription->plugin, nullptr, ECSICallbackType_Plugin);
             subscription->Function(subscription->data, emission->name, emission->value);
             (void)ECSIPlugin_Leave(&callback);
+            ECSILog_SetQuiet(false);
         }
+    }
+
+    // an event that a subscriber's plugin removed while it was delivered is heard no more
+    named = ECSIEvents_FindNamed(emission->name);
+
+    if (EVENTS.Heard != nullptr && named != nullptr)
+    {
+        EVENTS.Heard(emission->name, named->plugin);
     }
 
     ECSIEvents_FreeEmission(emission);
@@ -202,7 +206,7 @@ static SHUResult ECSIEvents_Emit(const char *name, const ECSValue *value)
     usz length = SDL_strlen(name);
     ECSIEmission *emission = SDL_calloc(1, sizeof(ECSIEmission) + length + 1);
 
-    if (emission == nullptr || ECSValue_Create(&emission->value) || (value != nullptr && ECSIValue_Copy(emission->value, value)))
+    if (emission == nullptr || ECSValue_Create(&emission->value) || (value != nullptr && ECSValue_Copy(emission->value, value)))
     {
         if (emission != nullptr)
         {
@@ -216,7 +220,7 @@ static SHUResult ECSIEvents_Emit(const char *name, const ECSValue *value)
     SDL_memcpy(emission->name, name, length + 1);
 
     // an event emitted while events are delivered waits for the next delivery, so a subscriber that emits each time it hears one cannot hold the main loop
-    ECSIQueuedEvent queued = {.Deliver = ECSIEvents_DeliverEmission, .Release = ECSIEvents_FreeEmission, .target = emission};
+    ECSIQueuedEvent queued = {.Deliver = ECSIEvents_DeliverEmission, .Release = ECSIEvents_FreeEmission, .target = emission, .value = emission->value};
 
     if (EVENTS.delivering)
     {
@@ -234,6 +238,7 @@ static SHUResult ECSIEvents_Emit(const char *name, const ECSValue *value)
 
 SHUResult ECSIEvents_Initialize(void)
 {
+    ECSITimers_SetRunner(ECSIEvents_RunPluginTimer);
     for (usz i = 0; i < SDL_arraysize(OPENECS_CORE_EVENTS); i++)
     {
         SHU_ReturnResult(ECSIEvents_Declare(nullptr, OPENECS_CORE_EVENTS[i][0], OPENECS_CORE_EVENTS[i][1]));
@@ -294,6 +299,20 @@ SHUResult ECSIEvents_Subscribe(ECSPlugin plugin, ECSSubscription *retSubscriptio
     return SHUResult_Ok;
 }
 
+void ECSIEvents_SetHeard(ECSIEventHeardFunction Heard)
+{
+    EVENTS.Heard = Heard;
+}
+
+bool ECSIEvents_FindOwner(const char *name, ECSPlugin *retOwner)
+{
+    SDL_assert(name != nullptr && retOwner != nullptr);
+
+    ECSINamedEvent *named = ECSIEvents_FindNamed(name);
+    *retOwner = named == nullptr ? nullptr : named->plugin;
+    return named != nullptr;
+}
+
 void ECSIEvents_RemovePlugin(ECSPlugin plugin)
 {
     SDL_assert(plugin != nullptr);
@@ -323,14 +342,14 @@ void ECSIEvents_RemovePlugin(ECSPlugin plugin)
     ECSIEvents_FreeCancelled();
 }
 
-/// @brief Makes the named events of a queue that wait to be delivered give no object where they name one.
+/// @brief Makes the events of a queue that wait to be delivered give no object where their values name one.
 static void ECSIEvents_ForgetObjectIn(ECSIQueuedEvent *queue, const void *object)
 {
     for (usz i = 0; i < arrlenu(queue); i++)
     {
-        if (queue[i].Deliver == ECSIEvents_DeliverEmission)
+        if (queue[i].value != nullptr)
         {
-            ECSIValue_ForgetObject(((ECSIEmission *)queue[i].target)->value, object);
+            ECSIValue_ForgetObject(queue[i].value, object);
         }
     }
 }
@@ -341,6 +360,22 @@ void ECSIEvents_ForgetObject(const void *object)
 
     ECSIEvents_ForgetObjectIn(EVENTS.queue, object);
     ECSIEvents_ForgetObjectIn(EVENTS.later, object);
+
+    for (usz i = 0; i < EVENTS.watchedCount; i++)
+    {
+        if (*EVENTS.watched[i] != nullptr)
+        {
+            ECSIValue_ForgetObject(*EVENTS.watched[i], object);
+        }
+    }
+}
+
+void ECSIEvents_WatchValue(ECSValue *const *value)
+{
+    SDL_assert(value != nullptr);
+    SDL_assert(EVENTS.watchedCount < SDL_arraysize(EVENTS.watched));
+
+    EVENTS.watched[EVENTS.watchedCount++] = value;
 }
 
 SHUResult ECSEvent_Declare(ECSPlugin plugin, const char *name, const char *description)
@@ -392,19 +427,78 @@ void ECSEvent_Unsubscribe(ECSSubscription *subscription)
     }
 }
 
-void ECSIEvents_Post(ECSIEventDeliverFunction deliver, ECSTimerFunction release, void *target, const ECSPanelEvent *event)
+void ECSIEvents_Post(ECSIEventDeliverFunction deliver, ECSTimerFunction release, void *target, ECSValue *value, const ECSPanelEvent *event)
 {
     SDL_assert(deliver != nullptr);
     SDL_assert(event != nullptr);
 
-    ECSIQueuedEvent queued = {.Deliver = deliver, .Release = release, .target = target, .event = *event};
+    ECSIQueuedEvent queued = {.Deliver = deliver, .Release = release, .target = target, .value = value, .event = *event};
     arrput(EVENTS.queue, queued);
+}
+
+/// @brief Emits the lines of the log that wait as ecs.logged, each in its own emission, and one line for those that were left out.
+static void ECSIEvents_EmitLog(void)
+{
+    if (!ECSILog_IsWaiting())
+    {
+        return;
+    }
+
+    usz dropped = 0;
+    ECSILogLine *lines = ECSILog_Take(&dropped);
+    char left[96];
+
+    if (dropped > 0)
+    {
+        SDL_Time now = 0;
+        SDL_DateTime time = {0};
+
+        if (SDL_GetCurrentTime(&now))
+        {
+            SDL_TimeToDateTime(now, &time, true);
+        }
+
+        ECSILogLine line = {.level = "warn", .plugin = "ecs", .message = left};
+        SDL_snprintf(line.time, sizeof(line.time), "%02d:%02d:%02d.%03d", time.hour, time.minute, time.second, time.nanosecond / 1000000);
+        SDL_snprintf(left, sizeof(left), "%zu lines of the log are left out here; the log file holds them.", (size_t)dropped);
+        arrput(lines, line);
+    }
+
+    for (usz i = 0; i < arrlenu(lines); i++)
+    {
+        ECSValue *value = nullptr;
+        ECSValue *field = nullptr;
+        bool made = ECSValue_Create(&value) == SHUResult_Ok;
+        const char *names[] = {"time", "level", "plugin", "message"};
+        const char *texts[] = {lines[i].time, lines[i].level, lines[i].plugin, lines[i].message};
+
+        for (usz j = 0; made && j < SDL_arraysize(names); j++)
+        {
+            made = ECSValue_SetTableField(value, names[j], &field) == SHUResult_Ok && ECSValue_SetString(field, texts[j]) == SHUResult_Ok;
+        }
+
+        if (made)
+        {
+            ECSIEvents_EmitCore("ecs.logged", value);
+        }
+
+        ECSValue_Destroy(&value);
+    }
+
+    // the line of those left out is not the queue's to free
+    if (dropped > 0)
+    {
+        arrpop(lines);
+    }
+
+    ECSILog_FreeLines(lines);
 }
 
 void ECSIEvents_Deliver(void)
 {
     SDL_assert(!EVENTS.delivering); // events are never delivered inside another event handler
 
+    ECSIEvents_EmitLog();
     EVENTS.delivering = true;
 
     for (usz i = 0; i < arrlenu(EVENTS.queue); i++)
@@ -412,6 +506,9 @@ void ECSIEvents_Deliver(void)
         // a copy, because delivering may queue more events and move the queue
         ECSIQueuedEvent queued = EVENTS.queue[i];
         queued.Deliver(queued.target, &queued.event);
+
+        // the delivery freed the value, so a handle freed by a later event's handler does not look into it
+        EVENTS.queue[i].value = nullptr;
     }
 
     arrfree(EVENTS.queue);
@@ -423,7 +520,7 @@ void ECSIEvents_Deliver(void)
 
 i32 ECSIEvents_GetWait(void)
 {
-    return arrlenu(EVENTS.queue) > 0 ? 0 : ECSITimers_GetWait();
+    return arrlenu(EVENTS.queue) > 0 || ECSILog_IsWaiting() ? 0 : ECSITimers_GetWait();
 }
 
 void ECSIEvents_Terminate(void)
@@ -458,41 +555,13 @@ void ECSIEvents_Terminate(void)
     SDL_zero(EVENTS);
 }
 
-static void ECSIEvents_RunPluginTimer(void *data)
+/// @brief Runs a plugin's timer inside its callback.
+static void ECSIEvents_RunPluginTimer(void *owner, ECSTimerFunction function, void *data)
 {
-    ECSIPluginTimer *record = data;
     ECSICallback callback;
-    ECSIPlugin_Enter(&callback, record->plugin, nullptr, ECSICallbackType_Plugin);
-    record->Function(record->data);
+    ECSIPlugin_Enter(&callback, owner, nullptr, ECSICallbackType_Plugin);
+    function(data);
     (void)ECSIPlugin_Leave(&callback);
-}
-
-/// @brief Forgets a plugin's timer when base/Timers frees it, and releases its data.
-static void ECSIEvents_ReleasePluginTimer(void *data)
-{
-    ECSIPluginTimer *record = data;
-
-    for (usz i = 0; i < arrlenu(PLUGIN_TIMERS.timers); i++)
-    {
-        if (PLUGIN_TIMERS.timers[i] == record)
-        {
-            arrdel(PLUGIN_TIMERS.timers, i);
-            break;
-        }
-    }
-
-    if (record->Release != nullptr)
-    {
-        record->Release(record->data);
-    }
-
-    SDL_free(record);
-
-    // the last timer gone, the list goes too, also after Events stops
-    if (arrlenu(PLUGIN_TIMERS.timers) == 0)
-    {
-        arrfree(PLUGIN_TIMERS.timers);
-    }
 }
 
 SHUResult ECSIEvents_StartTimer(ECSPlugin plugin, ECSTimer *retTimer, f64 seconds, bool repeat, ECSTimerFunction function, ECSTimerFunction release, void *data)
@@ -501,47 +570,15 @@ SHUResult ECSIEvents_StartTimer(ECSPlugin plugin, ECSTimer *retTimer, f64 second
     SDL_assert(retTimer != nullptr);
     SDL_assert(function != nullptr);
 
-    ECSIPluginTimer *record = SDL_malloc(sizeof(ECSIPluginTimer));
-
-    if (record == nullptr)
-    {
-        return SHUResult_ErrAllocation;
-    }
-
-    *record = (ECSIPluginTimer){.plugin = plugin, .Function = function, .Release = release, .data = data};
-
-    if (ECSITimers_Start(&record->timer, seconds, repeat, ECSIEvents_RunPluginTimer, ECSIEvents_ReleasePluginTimer, record))
-    {
-        SDL_free(record);
-        return SHUResult_ErrAllocation;
-    }
-
-    arrput(PLUGIN_TIMERS.timers, record);
-    *retTimer = record->timer;
-    return SHUResult_Ok;
+    // a plugin's timers stop with it, and run inside its callback
+    return ECSITimers_Start(retTimer, seconds, repeat, function, release, data, plugin);
 }
 
 void ECSIEvents_StopTimersOfPlugin(ECSPlugin plugin)
 {
     SDL_assert(plugin != nullptr);
 
-    // stopping may free a timer, which takes its record off the list, so the plugin's timers are found first
-    ECSTimer *stopped = nullptr;
-
-    for (usz i = 0; i < arrlenu(PLUGIN_TIMERS.timers); i++)
-    {
-        if (PLUGIN_TIMERS.timers[i]->plugin == plugin)
-        {
-            arrput(stopped, PLUGIN_TIMERS.timers[i]->timer);
-        }
-    }
-
-    for (usz i = 0; i < arrlenu(stopped); i++)
-    {
-        ECSITimers_Stop(stopped[i]);
-    }
-
-    arrfree(stopped);
+    ECSITimers_StopOwnedBy(plugin);
 }
 
 SHUResult ECSTimer_Start(ECSPlugin plugin, ECSTimer *retTimer, f64 seconds, bool repeat, ECSTimerFunction function, void *data)
@@ -553,12 +590,8 @@ void ECSTimer_Stop(ECSTimer *timer)
 {
     ECSILog_Check(timer != nullptr);
 
-    // the handle is cleared first, as stopping may free the memory that holds it, such as a Lua timer's
+    // the handle is cleared first, as stopping may free the memory that holds it, such as a Lua timer's; a timer that ended stops nothing
     ECSTimer stopped = *timer;
     *timer = nullptr;
-
-    if (stopped != nullptr)
-    {
-        ECSITimers_Stop(stopped);
-    }
+    ECSITimers_Stop(stopped);
 }

@@ -4,18 +4,19 @@
 #include "interface/Dialogs.h"
 #include "interface/Input.h"
 #include "interface/Layout.h"
+#include "interface/Menus.h"
 #include "interface/Panels.h"
+#include "interface/Popups.h"
+#include "interface/Tooltips.h"
 #include "interface/Window.h"
+#include "runtime/Plugins.h"
 #include "runtime/Services.h"
 #include "runtime/Settings.h"
 
-#include "lua/lauxlib.h"
-#include "lua/lua.h"
+#include "lua/compat-5.3.h"
 
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
-
-#ifdef DEBUG
 
 #pragma region Source Only
 
@@ -29,6 +30,7 @@ static struct
     lua_State *thread;          // the coroutine of the test's run function, or nullptr when no test runs
     int threadReference;        // registry reference that keeps the coroutine alive
     bool started;               // false until the run function is first resumed
+    int yielded;                // the values the test's step yielded, which its function gives back when the test goes on
     bool failed;                // true when the test failed
     bool resuming;              // the test's own code runs, so a dialog it opens cannot wait for it
     bool ended;                 // the test has ended, so the program stops, even when it ended while a dialog waited
@@ -40,21 +42,32 @@ static struct
     usz window;                 // the OS window that input events go to, as ECSIWindow_Get counts them; 0 before test.window chooses one, which is the main window
     f32 pointerX;               // the pointer's last position
     f32 pointerY;
+    f64 clock;      // the test's own seconds, which only test.wait moves on, so its clicks count alike on every computer
+    f64 pressClock; // the clock at the last press
+    f32 pressX;     // where the last press was
+    f32 pressY;
+    u8 pressButton;                 // the last press's button, 0 before the first
+    u8 pressClicks;                 // how many presses in a row the last one made, as the system counts them
     SDL_MouseButtonFlags buttons;   // the buttons held
     SDL_MouseButtonFlags delivered; // the buttons held in the events delivered so far
     SDL_WindowID grabID;            // the window that got the press while buttons are held, as the system keeps the pointer there; 0 for the event's own
     f32 grabX;                      // where that window shows in the event's own, so positions move into it
     f32 grabY;
-    SDL_Point *sizes;      // stb_ds array of each OS window's size when the test last went on
-    char **files;          // stb_ds array of the paths that the test's files field names
-    char **keptTexts;      // stb_ds array of the files and texts the test drops or types, kept until it ends because their events point to them
-    char *presets;         // the folder that the test's presets field names, ending with a separator, or nullptr
-    char *sessions;        // the folder that the test's sessions field names, ending with a separator, or nullptr
-    SDL_AtomicInt misused; // a function was misused while the test ran, on any thread, so the test fails
+    SDL_Point *sizes;        // stb_ds array of each OS window's size when the test last went on
+    char **files;            // stb_ds array of the paths that the test's files field names
+    char **keptTexts;        // stb_ds array of the files and texts the test drops or types, kept until it ends because their events point to them
+    char *presets;           // the folder that the test's presets field names, ending with a separator, or nullptr
+    char *sessions;          // the folder that the test's sessions field names, ending with a separator, or nullptr
+    char *session;           // the session that the test's session field names, which the test starts from in place of its preset, or nullptr
+    char **misuses;          // stb_ds array of the misuses that test.misuses did not take; the test fails on them
+    bool collecting;         // a test runs, so misuses are kept
+    SDL_SpinLock misuseLock; // guards misuses and collecting, as a misuse comes from any thread
 } TEST = {0};
 
-/// @brief test.match: compares by contents and names the path of the first difference.
-static const char OPENECS_TEST_MATCH[] =
+/// @brief The functions of the test table that are written in Lua, which the chunk adds to the table it is given:
+/// test.match compares by contents and names the path of the first difference; test.choose runs a menu's entry with the keys, as the user does.
+static const char OPENECS_TEST_LUA[] =
+    "local test = ...\n"
     "local format = string.format\n"
     "local function show(value)\n"
     "  if type(value) == 'string' then return format('%q', value) end\n"
@@ -78,9 +91,36 @@ static const char OPENECS_TEST_MATCH[] =
     "    end\n"
     "  end\n"
     "end\n"
-    "return function(actual, expected, message)\n"
+    "function test.match(actual, expected, message)\n"
     "  local difference = compare(actual, expected, '')\n"
     "  if difference then error((message and message .. ': ' or '') .. difference, 2) end\n"
+    "end\n"
+    "local function find(label)\n"
+    "  for index, entry in ipairs(test.menu() or {}) do\n"
+    "    if entry.label == label then return index, entry end\n"
+    "  end\n"
+    "end\n"
+    "function test.choose(label)\n"
+    "  if type(label) ~= 'string' then error('test.choose takes the label of an entry', 2) end\n"
+    "  local entries = test.menu()\n"
+    "  if entries == nil then error(format('no menu is open to choose %q', label), 2) end\n"
+    "  local index, entry = find(label)\n"
+    "  if index == nil then\n"
+    "    local labels = {}\n"
+    "    for i, other in ipairs(entries) do labels[i] = format('%q', other.label) end\n"
+    "    error(format('the menu has no entry %q; it has %s', label, table.concat(labels, ', ')), 2)\n"
+    "  end\n"
+    "  if not entry.enabled then error(format('the entry %q is not enabled', label), 2) end\n"
+    "  for _ = 0, #entries do\n"
+    "    if entry.chosen then\n"
+    "      test.key('Return')\n"
+    "      return\n"
+    "    end\n"
+    "    test.key('Down')\n"
+    "    index, entry = find(label)\n"
+    "    if index == nil then error(format('the entry %q went away', label), 2) end\n"
+    "  end\n"
+    "  error(format('Down does not reach the entry %q', label), 2)\n"
     "end\n";
 
 /// @brief Makes an event of the type with every other field zero: a union's initializer sets only the member it names, so a field such as a key's repeat would be what the stack held.
@@ -279,10 +319,27 @@ static void ECSITest_SendButton(f32 x, f32 y, u8 button, bool down)
         TEST.buttons &= ~SDL_BUTTON_MASK(button);
     }
 
+    // a press counts as the next of a row of clicks as SDL counts them, with its double click time and radius, but on the test's clock, so a
+    // slow computer makes no double click a single one
+    if (down)
+    {
+        const char *time = SDL_GetHint(SDL_HINT_MOUSE_DOUBLE_CLICK_TIME);
+        const char *radius = SDL_GetHint(SDL_HINT_MOUSE_DOUBLE_CLICK_RADIUS);
+        f64 seconds = (time != nullptr ? SDL_atoi(time) : 500) / 1000.0;
+        f32 reach = (f32)(radius != nullptr ? SDL_atoi(radius) : 32);
+        bool next = TEST.pressButton == button && TEST.clock - TEST.pressClock < seconds && SDL_fabsf(x - TEST.pressX) <= reach &&
+                    SDL_fabsf(y - TEST.pressY) <= reach;
+        TEST.pressClicks = next && TEST.pressClicks < 255 ? (u8)(TEST.pressClicks + 1) : 1;
+        TEST.pressClock = TEST.clock;
+        TEST.pressX = x;
+        TEST.pressY = y;
+        TEST.pressButton = button;
+    }
+
     SDL_Event event = ECSITest_Event(down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP);
     event.button.button = button;
     event.button.down = down;
-    event.button.clicks = 1;
+    event.button.clicks = TEST.pressButton == button ? TEST.pressClicks : 1;
     event.button.x = x;
     event.button.y = y;
     ECSITest_Send(event);
@@ -519,7 +576,7 @@ static int ECSITest_DropFiles(lua_State *state)
     // the table keeps its strings alive while they are copied
     const char **paths = nullptr;
 
-    for (lua_Integer i = 1; lua_rawgeti(state, 3, i) == LUA_TSTRING; i++)
+    for (int i = 1; lua_rawgeti(state, 3, i) == LUA_TSTRING; i++)
     {
         arrput(paths, lua_tostring(state, -1));
         lua_pop(state, 1);
@@ -542,17 +599,39 @@ static int ECSITest_DropText(lua_State *state)
     return lua_yield(state, 0);
 }
 
-/// @brief test.call(name): runs a bound function with the focused panel.
+/// @brief test.call(name, ...): runs a bound function with the focused panel; with values, runs a function with them and gives its results.
 static int ECSITest_Call(lua_State *state)
 {
     const char *name = luaL_checkstring(state, 1);
+    int count = lua_gettop(state) - 1;
 
-    if (ECSIServices_CallBound(name, ECSILayout_GetFocus()))
+    // a function that a key can run runs as a key would; any other, such as one that gives a value, runs as a Lua plugin calls it
+    if (count == 0 && ECSIServices_IsBindable(name))
     {
-        return luaL_error(state, "'%s' cannot be called; see the log", name);
+        if (ECSIServices_CallBound(name, ECSILayout_GetFocus()))
+        {
+            return luaL_error(state, "'%s' cannot be called; see the log", name);
+        }
+
+        return lua_yield(state, 0);
     }
 
-    return lua_yield(state, 0);
+    int results = 0;
+    SHUResult result = ECSIServices_CallWithValues(state, name, count, &results);
+
+    if (result == SHUResult_ErrNotFound)
+    {
+        return luaL_error(state, "no function is named '%s'", name);
+    }
+
+    // the call's error is on top of the stack
+    if (result)
+    {
+        return lua_error(state);
+    }
+
+    // the results come back when the test goes on, after the call's events are delivered
+    return lua_yield(state, results);
 }
 
 /// @brief test.wait(seconds): lets the program run.
@@ -562,6 +641,7 @@ static int ECSITest_Wait(lua_State *state)
     luaL_argcheck(state, seconds >= 0.0, 1, "seconds must not be negative");
 
     TEST.resumeTicks = SDL_GetTicksNS() + (u64)(seconds * (lua_Number)SDL_NS_PER_SECOND);
+    TEST.clock += (f64)seconds;
     return lua_yield(state, 0);
 }
 
@@ -627,7 +707,7 @@ static int ECSITest_Rect(lua_State *state)
     return 1;
 }
 
-/// @brief test.panel(id): a panel's title and type, whether it has unsaved work, its saved state as the session would save it, and its fault: the error that stopped it, or why its type is missing.
+/// @brief test.panel(id): a panel's title and type, whether it has unsaved work, its badge and the badge's colour, its saved state as the session would save it, and its fault: the error that stopped it, or why its type is missing.
 static int ECSITest_Panel(lua_State *state)
 {
     ECSPanel panel = ECSITest_FindPanel(state, 1);
@@ -651,6 +731,17 @@ static int ECSITest_Panel(lua_State *state)
     lua_setfield(state, -2, "type");
     lua_pushboolean(state, panel->unsaved);
     lua_setfield(state, -2, "unsaved");
+
+    // the badge after its title, and the badge's colour unless it is the text colour
+    if (panel->badge != nullptr)
+    {
+        char color[OPENECS_COLOR_TEXT_SIZE];
+        ECSIColor_Format(panel->badgeColor, color);
+        lua_pushstring(state, panel->badge);
+        lua_setfield(state, -2, "badge");
+        lua_pushstring(state, panel->badgeColor == 0 ? "text" : color);
+        lua_setfield(state, -2, "badgeColor");
+    }
 
     if (panel->fault != nullptr || panel->type == nullptr)
     {
@@ -688,7 +779,7 @@ static void ECSITest_AddPanels(lua_State *state, const ECSValue *node, usz works
         lua_setfield(state, -2, "workspace");
         lua_pushinteger(state, (lua_Integer)window);
         lua_setfield(state, -2, "window");
-        lua_rawseti(state, -2, (lua_Integer)lua_rawlen(state, -2) + 1);
+        lua_rawseti(state, -2, (int)lua_rawlen(state, -2) + 1);
     }
 
     for (usz i = 0; i < ECSValue_GetListCount(node); i++)
@@ -742,6 +833,26 @@ static int ECSITest_Setting(lua_State *state)
     return 1;
 }
 
+/// @brief test.setSetting(name, value): changes a setting as the user's settings file does; nil takes the user's value away.
+static int ECSITest_SetSetting(lua_State *state)
+{
+    const char *name = luaL_checkstring(state, 1);
+    luaL_checkany(state, 2);
+    ECSValue *value = nullptr;
+    SHUResult result = ECSValue_Create(&value);
+    result = result ? result : ECSILua_GetValue(state, 2, value);
+    result = result ? result : ECSSetting_Set(name, value);
+    ECSValue_Destroy(&value);
+
+    if (result)
+    {
+        return luaL_error(state, "the setting '%s' is not set (%s); see the log", name, SHUResult_String(result));
+    }
+
+    // the setting's owner hears of the change before the test goes on
+    return lua_yield(state, 0);
+}
+
 /// @brief test.popup(number): the rectangle of an open popup, the oldest first, in its OS window, and the number of that window.
 static int ECSITest_Popup(lua_State *state)
 {
@@ -759,6 +870,26 @@ static int ECSITest_Popup(lua_State *state)
     ECSITest_PushRect(state, rect);
     lua_pushinteger(state, (lua_Integer)window);
     lua_setfield(state, -2, "window");
+    return 1;
+}
+
+/// @brief test.tooltip(): what the tool's tooltip says, its text and its keys, or nil when none shows.
+static int ECSITest_Tooltip(lua_State *state)
+{
+    const char *text = nullptr;
+    const char *keys = nullptr;
+
+    if (!ECSITooltips_Get(&text, &keys))
+    {
+        lua_pushnil(state);
+        return 1;
+    }
+
+    lua_createtable(state, 0, 2);
+    lua_pushstring(state, text);
+    lua_setfield(state, -2, "text");
+    lua_pushstring(state, keys);
+    lua_setfield(state, -2, "keys");
     return 1;
 }
 
@@ -788,14 +919,163 @@ static int ECSITest_Dialog(lua_State *state)
         SDL_FRect rect = {0};
         ECSIWindow_DialogButtonRect(i, &rect);
         lua_pushstring(state, dialog->buttons[i]);
-        lua_rawseti(state, -3, (lua_Integer)i + 1);
+        lua_rawseti(state, -3, (int)i + 1);
         ECSITest_PushRect(state, rect);
-        lua_rawseti(state, -2, (lua_Integer)i + 1);
+        lua_rawseti(state, -2, (int)i + 1);
     }
 
     lua_setfield(state, -3, "rects");
     lua_setfield(state, -2, "buttons");
     return 1;
+}
+
+/// @brief test.menu(): the entries of the open menu that takes the keys, or nil: each one's label, keys, and whether it is enabled and chosen,
+/// and the menu's rectangle in its OS window and the number of that window.
+/// The core's menus come first; a menu that a plugin draws gives the entries it set with ECSPopup_SetItems.
+static int ECSITest_Menu(lua_State *state)
+{
+    ECSPopupItem *items = nullptr;
+    const ECSPopupItem *shown = items;
+    usz count = 0;
+    SDL_FRect rect = {0};
+    usz window = 0;
+
+    if (ECSIMenus_GetItems(&items, &rect, &window))
+    {
+        shown = items;
+        count = arrlenu(items);
+    }
+    else
+    {
+        ECSPopup popup = ECSIPopups_GetMenu();
+
+        if (popup == nullptr)
+        {
+            lua_pushnil(state);
+            return 1;
+        }
+
+        shown = popup->items;
+        count = arrlenu(popup->items);
+
+        // a popup that is not shown yet has no rectangle
+        if (!ECSIWindow_PopupRect(popup, &rect, &window))
+        {
+            window = 0;
+        }
+    }
+
+    lua_createtable(state, (int)count, 2);
+
+    if (window > 0)
+    {
+        ECSITest_PushRect(state, rect);
+        lua_setfield(state, -2, "rect");
+        lua_pushinteger(state, (lua_Integer)window);
+        lua_setfield(state, -2, "window");
+    }
+
+    for (usz i = 0; i < count; i++)
+    {
+        lua_createtable(state, 0, 4);
+        lua_pushstring(state, shown[i].label);
+        lua_setfield(state, -2, "label");
+
+        if (shown[i].keys != nullptr)
+        {
+            lua_pushstring(state, shown[i].keys);
+            lua_setfield(state, -2, "keys");
+        }
+
+        lua_pushboolean(state, shown[i].enabled);
+        lua_setfield(state, -2, "enabled");
+        lua_pushboolean(state, shown[i].chosen);
+        lua_setfield(state, -2, "chosen");
+        lua_rawseti(state, -2, (int)i + 1);
+    }
+
+    arrfree(items);
+    return 1;
+}
+
+/// @brief Names of the file dialogs' types in Lua, in the order of ECSDialogType, as ecs.dialog.show takes them.
+static const char *const OPENECS_TEST_DIALOG_TYPES[] = {"openFile", "saveFile", "openFolder"};
+
+/// @brief test.fileDialog(paths): the oldest file dialog that waits for an answer, or nil: its type, filters, location and many, as ecs.dialog.show took them.
+/// With a list of paths, it answers the dialog with them, as the user does, and gives the dialog after its Done function has run; an empty list cancels it.
+static int ECSITest_FileDialog(lua_State *state)
+{
+    const ECSIFileDialogView *dialog = ECSIDialogs_GetFile();
+    bool answer = !lua_isnoneornil(state, 1);
+
+    if (answer)
+    {
+        luaL_checktype(state, 1, LUA_TTABLE);
+    }
+
+    if (dialog == nullptr && answer)
+    {
+        return luaL_error(state, "no file dialog waits for an answer");
+    }
+
+    if (dialog == nullptr)
+    {
+        lua_pushnil(state);
+        return 1;
+    }
+
+    lua_createtable(state, 0, 4);
+    lua_pushstring(state, OPENECS_TEST_DIALOG_TYPES[dialog->type]);
+    lua_setfield(state, -2, "type");
+    lua_pushstring(state, dialog->location);
+    lua_setfield(state, -2, "location");
+    lua_pushboolean(state, dialog->many);
+    lua_setfield(state, -2, "many");
+    lua_createtable(state, (int)dialog->filterCount, 0);
+
+    for (usz i = 0; i < dialog->filterCount; i++)
+    {
+        lua_createtable(state, 0, 2);
+        lua_pushstring(state, dialog->filters[i].name);
+        lua_setfield(state, -2, "name");
+        lua_pushstring(state, dialog->filters[i].pattern);
+        lua_setfield(state, -2, "pattern");
+        lua_rawseti(state, -2, (int)i + 1);
+    }
+
+    lua_setfield(state, -2, "filters");
+
+    if (!answer)
+    {
+        return 1;
+    }
+
+    // the paths stay alive in the test's table while the dialog copies them
+    const char **paths = nullptr;
+
+    for (int i = 1; lua_rawgeti(state, 1, i) != LUA_TNIL; i++)
+    {
+        if (lua_type(state, -1) != LUA_TSTRING)
+        {
+            arrfree(paths);
+            return luaL_argerror(state, 1, "the paths must be texts");
+        }
+
+        arrput(paths, lua_tostring(state, -1));
+        lua_pop(state, 1);
+    }
+
+    lua_pop(state, 1);
+    SHUResult result = ECSIDialogs_AnswerFile(paths, arrlenu(paths));
+    arrfree(paths);
+
+    if (result)
+    {
+        return luaL_error(state, "the file dialog is not answered (%s)", SHUResult_String(result));
+    }
+
+    // the plugin gets the paths in the next pass, and the dialog's description comes back after it
+    return lua_yield(state, 1);
 }
 
 /// @brief test.window(number): chooses the OS window that later input events go to, and that test.screenshot saves: 1 for the main window, then the pop-out windows. Gives the window's position on the screen.
@@ -816,6 +1096,50 @@ static int ECSITest_Window(lua_State *state)
     lua_pushinteger(state, x);
     lua_pushinteger(state, y);
     return 2;
+}
+
+/// @brief test.titleBar(): what the chosen OS window's title bar shows, in order: each part's kind, label and rectangle, whether it is on and
+/// enabled, and a button's side and look, with a field's keys.
+static int ECSITest_TitleBar(lua_State *state)
+{
+    static const char *const kinds[] = {"name", "menu", "button", "workspace", "window"};
+    usz count = 0;
+    const ECSIDrawnTitleItem *items = ECSIWindow_GetTitleBar(TEST.window > 0 ? TEST.window : 1, &count);
+    lua_createtable(state, (int)count, 0);
+
+    for (usz i = 0; i < count; i++)
+    {
+        lua_createtable(state, 0, 5);
+        lua_pushstring(state, kinds[items[i].kind]);
+        lua_setfield(state, -2, "kind");
+        lua_pushstring(state, items[i].label);
+        lua_setfield(state, -2, "label");
+        lua_pushboolean(state, items[i].on);
+        lua_setfield(state, -2, "on");
+        lua_pushboolean(state, items[i].enabled);
+        lua_setfield(state, -2, "enabled");
+        ECSITest_PushRect(state, items[i].rect);
+        lua_setfield(state, -2, "rect");
+
+        // a button at the right, or drawn as a field with its keys, says so as its setting does
+        if (items[i].right)
+        {
+            lua_pushstring(state, "right");
+            lua_setfield(state, -2, "side");
+        }
+
+        if (items[i].field)
+        {
+            lua_pushstring(state, "field");
+            lua_setfield(state, -2, "look");
+            lua_pushstring(state, items[i].keys);
+            lua_setfield(state, -2, "keys");
+        }
+
+        lua_rawseti(state, -2, (int)i + 1);
+    }
+
+    return 1;
 }
 
 /// @brief test.screenshot(path): draws a frame and saves the picture of the OS window that test.window chose as a PNG file.
@@ -849,6 +1173,41 @@ static int ECSITest_Pixel(lua_State *state)
     return 1;
 }
 
+/// @brief test.misuses(): takes the misuses (1.4) since the last call, so the test does not fail on them, as their messages.
+static int ECSITest_Misuses(lua_State *state)
+{
+    SDL_LockSpinlock(&TEST.misuseLock);
+    char **misuses = TEST.misuses;
+    TEST.misuses = nullptr;
+    SDL_UnlockSpinlock(&TEST.misuseLock);
+
+    lua_createtable(state, (int)arrlen(misuses), 0);
+
+    for (usz i = 0; i < arrlenu(misuses); i++)
+    {
+        lua_pushstring(state, misuses[i]);
+        lua_rawseti(state, -2, (int)i + 1);
+        SDL_free(misuses[i]);
+    }
+
+    arrfree(misuses);
+    return 1;
+}
+
+/// @brief test.errors(): the errors that plugins reported (14.2) since the program started, each once, as "plugin: message".
+static int ECSITest_Errors(lua_State *state)
+{
+    lua_newtable(state);
+
+    for (usz i = 0; ECSIPlugins_GetError(i) != nullptr; i++)
+    {
+        lua_pushstring(state, ECSIPlugins_GetError(i));
+        lua_rawseti(state, -2, (int)i + 1);
+    }
+
+    return 1;
+}
+
 static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
     {"key", ECSITest_Key},
     {"keyEvent", ECSITest_KeyEvent},
@@ -868,28 +1227,43 @@ static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
     {"panel", ECSITest_Panel},
     {"panels", ECSITest_Panels},
     {"setting", ECSITest_Setting},
+    {"setSetting", ECSITest_SetSetting},
+    {"menu", ECSITest_Menu},
+    {"fileDialog", ECSITest_FileDialog},
     {"popup", ECSITest_Popup},
+    {"tooltip", ECSITest_Tooltip},
     {"dialog", ECSITest_Dialog},
     {"window", ECSITest_Window},
+    {"titleBar", ECSITest_TitleBar},
     {"close", ECSITest_Close},
     {"screenshot", ECSITest_Screenshot},
     {"pixel", ECSITest_Pixel},
+    {"errors", ECSITest_Errors},
+    {"misuses", ECSITest_Misuses},
     {nullptr, nullptr},
 };
 
-/// @brief Pushes the test table. It also holds match, which is written in Lua.
+/// @brief Pushes the test table. It also holds match and choose, which are written in Lua.
 static SHUResult ECSITest_PushTable(lua_State *state)
 {
     luaL_newlib(state, OPENECS_TEST_FUNCTIONS);
 
-    if (luaL_loadbufferx(state, OPENECS_TEST_MATCH, sizeof(OPENECS_TEST_MATCH) - 1, "=match", "t") != LUA_OK || ECSILua_Call(state, 0, 1))
+    if (luaL_loadbufferx(state, OPENECS_TEST_LUA, sizeof(OPENECS_TEST_LUA) - 1, "=test", "t") != LUA_OK)
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "test.match does not load: %s", lua_tostring(state, -1));
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The test's Lua functions do not load: %s", lua_tostring(state, -1));
         lua_pop(state, 2);
         return SHUResult_ErrInternal;
     }
 
-    lua_setfield(state, -2, "match");
+    lua_pushvalue(state, -2);
+
+    if (ECSILua_Call(state, 1, 0))
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The test's Lua functions do not load: %s", lua_tostring(state, -1));
+        lua_pop(state, 2);
+        return SHUResult_ErrInternal;
+    }
+
     return SHUResult_Ok;
 }
 
@@ -909,16 +1283,31 @@ static void ECSITest_Finish(void)
     TEST.nextEvent = 0;
 }
 
-/// @brief Reads a field of the test table, at -2, that names a folder relative to the test file.
-static void ECSITest_ReadFolder(lua_State *state, const char *field, const char *path, char **retFolder)
+/// @brief Frees the misuses that the test did not take.
+static void ECSITest_FreeMisuses(void)
+{
+    SDL_LockSpinlock(&TEST.misuseLock);
+
+    for (usz i = 0; i < arrlenu(TEST.misuses); i++)
+    {
+        SDL_free(TEST.misuses[i]);
+    }
+
+    arrfree(TEST.misuses);
+    TEST.collecting = false;
+    SDL_UnlockSpinlock(&TEST.misuseLock);
+}
+
+/// @brief Reads a field of the test table, at -2, that names a folder or a file relative to the test file, and adds an ending, such as a separator after a folder.
+static void ECSITest_ReadPath(lua_State *state, const char *field, const char *path, const char *ending, char **retPath)
 {
     if (lua_getfield(state, -2, field) == LUA_TSTRING)
     {
-        const char *folder = lua_tostring(state, -1);
+        const char *named = lua_tostring(state, -1);
 
-        if (SDL_asprintf(retFolder, "%.*s%s/", ECSIPath_GetFolderLength(path, folder), path, folder) < 0)
+        if (SDL_asprintf(retPath, "%.*s%s%s", ECSIPath_GetFolderLength(path, named), path, named, ending) < 0)
         {
-            *retFolder = nullptr;
+            *retPath = nullptr;
         }
     }
 
@@ -957,7 +1346,7 @@ SHUResult ECSITest_Load(const char *path, char **retPreset)
     lua_pushglobaltable(state);
     lua_setfield(state, -2, "__index");
     lua_setmetatable(state, -2);
-    lua_setupvalue(state, -2, 1);
+    lua_setfenv(state, -2);
 
     if (ECSILua_Call(state, 0, 1))
     {
@@ -989,7 +1378,7 @@ SHUResult ECSITest_Load(const char *path, char **retPreset)
     // files are paths relative to the test file too, opened as if the command line named them
     lua_getfield(state, -2, "files");
 
-    for (lua_Integer i = 1; lua_istable(state, -1) && lua_rawgeti(state, -1, i) == LUA_TSTRING; i++)
+    for (int i = 1; lua_istable(state, -1) && lua_rawgeti(state, -1, i) == LUA_TSTRING; i++)
     {
         const char *name = lua_tostring(state, -1);
         char *copy = nullptr;
@@ -1005,9 +1394,10 @@ SHUResult ECSITest_Load(const char *path, char **retPreset)
     // the loop leaves the first value that is not a file on the stack, above the table
     lua_pop(state, lua_istable(state, -2) ? 2 : 1);
 
-    // the folders that stand for the user's presets and the saved sessions are relative to the test file too
-    ECSITest_ReadFolder(state, "presets", path, &TEST.presets);
-    ECSITest_ReadFolder(state, "sessions", path, &TEST.sessions);
+    // the folders that stand for the user's presets and the saved sessions, and the session to start from, are relative to the test file too
+    ECSITest_ReadPath(state, "presets", path, "/", &TEST.presets);
+    ECSITest_ReadPath(state, "sessions", path, "/", &TEST.sessions);
+    ECSITest_ReadPath(state, "session", path, "", &TEST.session);
 
     // the run function and the test table wait on the coroutine's stack until its first resume
     TEST.thread = lua_newthread(state);
@@ -1027,8 +1417,12 @@ SHUResult ECSITest_Load(const char *path, char **retPreset)
     lua_settop(state, top);
 
     TEST.started = false;
+    TEST.yielded = 0;
     TEST.failed = false;
     TEST.ended = false;
+    SDL_LockSpinlock(&TEST.misuseLock);
+    TEST.collecting = true;
+    SDL_UnlockSpinlock(&TEST.misuseLock);
     ECSIDialogs_SetTest(ECSITest_StepDialog, ECSITest_GetWait);
     return SHUResult_Ok;
 }
@@ -1051,9 +1445,15 @@ const char *ECSITest_GetSessionsFolder(void)
     return TEST.sessions;
 }
 
+const char *ECSITest_GetSession(void)
+{
+    return TEST.session;
+}
+
 void ECSITest_Terminate(void)
 {
     ECSITest_Finish();
+    ECSITest_FreeMisuses();
     ECSIDialogs_SetTest(nullptr, nullptr);
 
     for (usz i = 0; i < arrlenu(TEST.files); i++)
@@ -1071,6 +1471,7 @@ void ECSITest_Terminate(void)
     arrfree(TEST.keptTexts);
     SDL_free(TEST.presets);
     SDL_free(TEST.sessions);
+    SDL_free(TEST.session);
     SDL_zero(TEST);
 }
 
@@ -1122,19 +1523,19 @@ bool ECSITest_Step(void)
     }
 
     lua_State *state = ECSILua_GetState();
-    int results = 0;
     TEST.resuming = true;
-    int status = lua_resume(TEST.thread, state, TEST.started ? 0 : 1, &results);
+    int status = lua_resume(TEST.thread, state, TEST.started ? TEST.yielded : 1);
     TEST.resuming = false;
     TEST.started = true;
 
     if (status == LUA_YIELD)
     {
-        lua_pop(TEST.thread, results);
+        // the thread's stack holds only what it yielded, which goes back to the test when it goes on
+        TEST.yielded = lua_gettop(TEST.thread);
         return true;
     }
 
-    if (status == LUA_OK && SDL_GetAtomicInt(&TEST.misused) != 0)
+    if (status == LUA_OK && arrlen(TEST.misuses) != 0)
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The test failed: a function was misused; the log has where.");
         TEST.failed = true;
@@ -1160,63 +1561,14 @@ int ECSITest_GetStatus(void)
     return TEST.failed || TEST.thread != nullptr ? 1 : 0;
 }
 
-void ECSITest_NoteMisuse(void)
+void ECSITest_NoteMisuse(const char *message)
 {
-    SDL_SetAtomicInt(&TEST.misused, 1);
+    SDL_LockSpinlock(&TEST.misuseLock);
+
+    if (TEST.collecting)
+    {
+        arrput(TEST.misuses, SDL_strdup(message != nullptr ? message : ""));
+    }
+
+    SDL_UnlockSpinlock(&TEST.misuseLock);
 }
-
-#else
-
-SHUResult ECSITest_Load(const char *path, char **retPreset)
-{
-    (void)path;
-    *retPreset = nullptr;
-    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Only Debug builds run tests.");
-    return SHUResult_ErrPrivileges;
-}
-
-char **ECSITest_GetFiles(usz *retCount)
-{
-    *retCount = 0;
-    return nullptr;
-}
-
-const char *ECSITest_GetPresetsFolder(void)
-{
-    return nullptr;
-}
-
-const char *ECSITest_GetSessionsFolder(void)
-{
-    return nullptr;
-}
-
-void ECSITest_Terminate(void)
-{
-}
-
-void ECSITest_NoteMisuse(void)
-{
-}
-
-bool ECSITest_IsRunning(void)
-{
-    return false;
-}
-
-i32 ECSITest_GetWait(void)
-{
-    return -1;
-}
-
-bool ECSITest_Step(void)
-{
-    return true;
-}
-
-int ECSITest_GetStatus(void)
-{
-    return 0;
-}
-
-#endif

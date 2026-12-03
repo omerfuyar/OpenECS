@@ -37,12 +37,13 @@ typedef struct ECSISetting
     char **choices;        // stb_ds array; choice settings only
     const ECSValue *value; // the value in effect: the default, or a value of a layer
     ECSISettingsLayer layer;
+    u32 reported; // bits, by layer, of the layers whose value of the wrong type was reported, so each is said once
     ECSSettingChangedFunction Changed;
     void *data;
 } ECSISetting;
 
 /// @brief Names of the layers, for explanations; the core and plugin layers hold defaults.
-static const char *const OPENECS_SETTINGS_LAYER_NAMES[ECSISettingsLayer_Count] = {"default", "default", "theme", "preset", "user"};
+static const char *const OPENECS_SETTINGS_LAYER_NAMES[ECSISettingsLayer_Count] = {"default", "default", "theme", "preset", "user", "run"};
 
 /// @brief The theme whose values core settings take as defaults when the core's settings file gives none, and that "system" means when the system prefers no theme.
 #define OPENECS_SETTINGS_DEFAULT_THEME "dark"
@@ -75,6 +76,12 @@ static struct
     bool userFileUnread;                       // the user's settings file is there but cannot be read, so it is never written over
     char *appID;                               // chooses the tool's own part of the user's files
     ECSISetting **changed;                     // stb_ds array of settings whose owners are not told yet
+    struct
+    {
+        char *key; // the theme colour's name, such as "textDim"
+        ECSColor value;
+    } *colors;        // stb_ds hash map with copied keys: the colour settings, parsed, made again when one changes
+    bool colorsStale; // a colour setting changed since colors was made
 } SETTINGS = {0};
 
 /// @brief Checks that a value has the type of a setting.
@@ -147,7 +154,9 @@ static void ECSISetting_ReportType(const ECSISetting *setting, const char *file)
 /// @brief Finds the value in effect of a setting: the highest layer that sets it with the right type, or the default.
 static void ECSISetting_Resolve(ECSISetting *setting)
 {
-    for (i32 layer = ECSISettingsLayer_User; layer >= ECSISettingsLayer_Theme; layer--)
+    SETTINGS.colorsStale = SETTINGS.colorsStale || setting->type == ECSSettingType_Color;
+
+    for (i32 layer = ECSISettingsLayer_Run; layer >= ECSISettingsLayer_Theme; layer--)
     {
         const ECSValue *value = ECSValue_GetTableField(SETTINGS.layers[layer], setting->name);
 
@@ -163,7 +172,12 @@ static void ECSISetting_Resolve(ECSISetting *setting)
             return;
         }
 
-        ECSISetting_ReportType(setting, SETTINGS.paths[layer]);
+        // said once, as every value in effect is found again whenever a setting is set
+        if ((setting->reported & (1U << layer)) == 0)
+        {
+            setting->reported |= 1U << layer;
+            ECSISetting_ReportType(setting, SETTINGS.paths[layer]);
+        }
     }
 
     setting->value = setting->defaultValue;
@@ -296,7 +310,7 @@ static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *des
             return SHUResult_ErrBadData;
         }
 
-        SHU_ReturnResult(ECSIValue_Copy(setting->defaultValue, defaultValue), ECSISetting_Free(setting););
+        SHU_ReturnResult(ECSValue_Copy(setting->defaultValue, defaultValue), ECSISetting_Free(setting););
     }
 
     shput(SETTINGS.settings, setting->name, setting);
@@ -312,7 +326,7 @@ static void ECSISettings_CopyField(const char *name, const ECSValue *field, void
     if (!copier->result)
     {
         copier->result = ECSValue_SetTableField(copier->target, name, &copy);
-        copier->result = copier->result ? copier->result : ECSIValue_Copy(copy, field);
+        copier->result = copier->result ? copier->result : ECSValue_Copy(copy, field);
     }
 }
 
@@ -485,7 +499,7 @@ static SHUResult ECSISettings_ExplainField(ECSValue *explanation, const char *na
 {
     ECSValue *field = nullptr;
     SHU_ReturnResult(ECSValue_SetTableField(explanation, name, &field));
-    return ECSIValue_Copy(field, value);
+    return ECSValue_Copy(field, value);
 }
 
 /// @brief Adds a text field of an explanation.
@@ -558,8 +572,9 @@ SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const char *pre
     ECSValue_Destroy(&SETTINGS.layers[ECSISettingsLayer_Preset]);
     SDL_free(SETTINGS.paths[ECSISettingsLayer_Preset]);
     SETTINGS.paths[ECSISettingsLayer_Preset] = SDL_strdup(presetPath);
+
     SHU_ReturnResult(ECSValue_Create(&SETTINGS.layers[ECSISettingsLayer_Preset]));
-    SHU_ReturnResult(ECSIValue_Copy(SETTINGS.layers[ECSISettingsLayer_Preset], presetSettings));
+    SHU_ReturnResult(ECSValue_Copy(SETTINGS.layers[ECSISettingsLayer_Preset], presetSettings));
     return SETTINGS.paths[ECSISettingsLayer_Preset] == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
 }
 
@@ -634,10 +649,23 @@ bool ECSIColor_ParseHex(const char *text, u32 *retColor)
     return true;
 }
 
+/// @brief Adds a theme's name to the array that userData points to.
+static void ECSISettings_AddThemeName(const char *name, const ECSValue *value, void *userData)
+{
+    (void)value;
+    const char ***names = userData;
+    arrput(*names, name);
+}
+
+void ECSISettings_ThemeNames(const char ***names)
+{
+    ECSIValue_TableForEachField(SETTINGS.themes, ECSISettings_AddThemeName, names);
+}
+
 void ECSISettings_ApplyTheme(void)
 {
     // ecs.theme comes from the layers above the defaults, as its value in effect does, or else from the core's settings file
-    const ECSISettingsLayer layers[] = {ECSISettingsLayer_User, ECSISettingsLayer_Preset, ECSISettingsLayer_Core};
+    const ECSISettingsLayer layers[] = {ECSISettingsLayer_Run, ECSISettingsLayer_User, ECSISettingsLayer_Preset, ECSISettingsLayer_Core};
     const char *chosen = nullptr;
 
     for (usz i = 0; i < SDL_arraysize(layers) && chosen == nullptr; i++)
@@ -645,10 +673,10 @@ void ECSISettings_ApplyTheme(void)
         chosen = ECSValue_GetString(ECSValue_GetTableField(SETTINGS.layers[layers[i]], "ecs.theme"), nullptr);
     }
 
-    // "system", or anything else, follows the system's theme
+    // "system", or a name that no theme has, follows the system's theme
     const char *name = SDL_GetSystemTheme() == SDL_SYSTEM_THEME_LIGHT ? "light" : OPENECS_SETTINGS_DEFAULT_THEME;
 
-    if (chosen != nullptr && (SDL_strcmp(chosen, "dark") == 0 || SDL_strcmp(chosen, "light") == 0))
+    if (chosen != nullptr && SDL_strcmp(chosen, "system") != 0 && ECSValue_GetTableField(SETTINGS.themes, chosen) != nullptr)
     {
         name = chosen;
     }
@@ -661,7 +689,7 @@ void ECSISettings_ApplyTheme(void)
     char *copy = SDL_strdup(name);
     ECSValue *layer = nullptr;
 
-    if (copy == nullptr || ECSValue_Create(&layer) || ECSIValue_Copy(layer, ECSValue_GetTableField(SETTINGS.themes, name)))
+    if (copy == nullptr || ECSValue_Create(&layer) || ECSValue_Copy(layer, ECSValue_GetTableField(SETTINGS.themes, name)))
     {
         SDL_free(copy);
         ECSValue_Destroy(&layer);
@@ -690,6 +718,38 @@ void ECSISettings_ApplyTheme(void)
     SDL_Log("The theme is '%s'.", name);
 }
 
+/// @brief Parses every core colour setting, ecs.colorTextDim as "textDim", into the map of the theme's colours.
+static void ECSISettings_ParseColors(void)
+{
+    shfree(SETTINGS.colors);
+    sh_new_strdup(SETTINGS.colors);
+    usz prefix = SDL_strlen("ecs.color");
+
+    for (usz i = 0; i < shlenu(SETTINGS.settings); i++)
+    {
+        const ECSISetting *setting = SETTINGS.settings[i].value;
+        const char *name = SETTINGS.settings[i].key;
+        ECSColor color = 0;
+
+        if (setting->type != ECSSettingType_Color || SDL_strncmp(name, "ecs.color", prefix) != 0 || name[prefix] == '\0' ||
+            !ECSIColor_ParseHex(ECSValue_GetString(setting->value, ""), &color))
+        {
+            continue;
+        }
+
+        char *key = SDL_strdup(name + prefix);
+
+        if (key != nullptr)
+        {
+            key[0] = (char)SDL_tolower((unsigned char)key[0]);
+            shput(SETTINGS.colors, key, color);
+            SDL_free(key);
+        }
+    }
+
+    SETTINGS.colorsStale = false;
+}
+
 bool ECSColor_Parse(const char *text, ECSColor *retColor)
 {
     ECSILog_Check(text != nullptr, false);
@@ -701,15 +761,21 @@ bool ECSColor_Parse(const char *text, ECSColor *retColor)
     }
 
     // a colour of the theme is the core's colour setting of that name: "textDim" is ecs.colorTextDim
-    char name[64];
+    // the theme's colours are kept parsed by name, as panels name them at each draw call
+    if (SETTINGS.colorsStale || SETTINGS.colors == nullptr)
+    {
+        ECSISettings_ParseColors();
+    }
 
-    if (text[0] == '\0' || SDL_snprintf(name, sizeof(name), "ecs.color%c%s", SDL_toupper((unsigned char)text[0]), text + 1) >= (int)sizeof(name))
+    ptrdiff_t index = shgeti(SETTINGS.colors, text);
+
+    if (index < 0)
     {
         return false;
     }
 
-    ECSISetting *setting = ECSISettings_Find(name);
-    return setting != nullptr && setting->type == ECSSettingType_Color && ECSIColor_ParseHex(ECSValue_GetString(setting->value, ""), retColor);
+    *retColor = SETTINGS.colors[index].value;
+    return true;
 }
 
 void ECSIColor_Format(ECSColor color, char retText[OPENECS_COLOR_TEXT_SIZE])
@@ -771,6 +837,7 @@ void ECSISettings_Terminate(void)
     }
 
     shfree(SETTINGS.settings);
+    shfree(SETTINGS.colors);
     arrfree(SETTINGS.changed);
     ECSValue_Destroy(&SETTINGS.plugins);
     ECSValue_Destroy(&SETTINGS.themes);
@@ -935,9 +1002,27 @@ static SHUResult ECSISettings_RemoveField(ECSValue *table, const char *name)
     ECSValue_SetTable(kept);
     ECSISettingsCopier copier = {.target = kept, .result = SHUResult_Ok, .leftOut = name};
     ECSIValue_TableForEachField(table, ECSISettings_CopyOtherField, &copier);
-    SHUResult result = copier.result ? copier.result : ECSIValue_Copy(table, kept);
+    SHUResult result = copier.result ? copier.result : ECSValue_Copy(table, kept);
     ECSValue_Destroy(&kept);
     return result;
+}
+
+SHUResult ECSISettings_DropInvalid(ECSValue *settings)
+{
+    SDL_assert(settings != nullptr);
+
+    for (usz i = 0; i < shlenu(SETTINGS.settings); i++)
+    {
+        const ECSISetting *setting = SETTINGS.settings[i].value;
+        const ECSValue *value = ECSValue_GetTableField(settings, setting->name);
+
+        if (value != nullptr && !ECSISetting_Check(setting, value))
+        {
+            SHU_ReturnResult(ECSISettings_RemoveField(settings, setting->name));
+        }
+    }
+
+    return SHUResult_Ok;
 }
 
 /// @brief Writes the user's settings file after a change. Without a configuration folder, the change lasts until the program exits; so it does when
@@ -999,7 +1084,7 @@ SHUResult ECSSetting_Set(const char *name, const ECSValue *value)
     // the value in effect is kept, to tell the owner only about a real change
     ECSValue *old = nullptr;
     SHU_ReturnResult(ECSValue_Create(&old));
-    SHUResult result = ECSIValue_Copy(old, setting->value);
+    SHUResult result = ECSValue_Copy(old, setting->value);
 
     // the tool's own part wins over the part for every tool, so a setting it already has is changed there; a reset takes it from both
     ECSValue *tool = (ECSValue *)ECSValue_GetTableField(ECSValue_GetTableField(SETTINGS.userFile, "tools"), SETTINGS.appID);
@@ -1014,7 +1099,7 @@ SHUResult ECSSetting_Set(const char *name, const ECSValue *value)
     else
     {
         result = result ? result : ECSValue_SetTableField(part, name, &field);
-        result = result ? result : ECSIValue_Copy(field, value);
+        result = result ? result : ECSValue_Copy(field, value);
     }
 
     result = result ? result : ECSISettings_BuildLayer(ECSISettingsLayer_User, SETTINGS.userFile);
@@ -1032,6 +1117,63 @@ SHUResult ECSSetting_Set(const char *name, const ECSValue *value)
 
     ECSValue_Destroy(&old);
     return result ? result : ECSISettings_WriteUserFile(name);
+}
+
+SHUResult ECSSetting_SetForRun(const char *name, const ECSValue *value)
+{
+    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+
+    ECSISetting *setting = ECSISettings_Find(name);
+
+    if (setting == nullptr)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s' is not declared.", name);
+        return SHUResult_ErrNotFound;
+    }
+
+    // nil takes the run's value away, so the value of the layers below applies
+    bool reset = ECSValue_GetType(value) == ECSValueType_Nil;
+
+    if (!reset && !ECSISetting_Check(setting, value))
+    {
+        ECSISetting_ReportType(setting, nullptr);
+        return SHUResult_ErrBadData;
+    }
+
+    if (SETTINGS.layers[ECSISettingsLayer_Run] == nullptr)
+    {
+        SHU_ReturnResult(ECSISettings_ClearLayer(ECSISettingsLayer_Run));
+    }
+
+    // the value in effect is kept, to tell the owner only about a real change
+    ECSValue *old = nullptr;
+    SHU_ReturnResult(ECSValue_Create(&old));
+    SHUResult result = ECSValue_Copy(old, setting->value);
+    ECSValue *field = nullptr;
+
+    if (reset)
+    {
+        result = result ? result : ECSISettings_RemoveField(SETTINGS.layers[ECSISettingsLayer_Run], name);
+    }
+    else
+    {
+        result = result ? result : ECSValue_SetTableField(SETTINGS.layers[ECSISettingsLayer_Run], name, &field);
+        result = result ? result : ECSValue_Copy(field, value);
+    }
+
+    // adding or removing a field may move the layer's other fields, which other settings point at, so all resolve again
+    for (usz i = 0; i < shlenu(SETTINGS.settings); i++)
+    {
+        ECSISetting_Resolve(SETTINGS.settings[i].value);
+    }
+
+    if (!result && !ECSIValue_Equal(old, setting->value))
+    {
+        arrput(SETTINGS.changed, setting);
+    }
+
+    ECSValue_Destroy(&old);
+    return result;
 }
 
 SHUResult ECSISettings_SetKey(const char *scope, const char *key, const ECSValue *value)
@@ -1075,7 +1217,7 @@ SHUResult ECSISettings_SetKey(const char *scope, const char *key, const ECSValue
         }
 
         result = result ? result : ECSValue_SetTableField(table, key, &field);
-        result = result ? result : ECSIValue_Copy(field, value);
+        result = result ? result : ECSValue_Copy(field, value);
     }
 
     // the user's keys are merged again: those for every tool, then the tool's own, which win

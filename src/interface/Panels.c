@@ -34,6 +34,8 @@ static struct
     ECSIDrawing drawing; // the pixels surface that a panel draws into now
     f32 scale;           // ecs.scale: the pixels of a layout unit of panels and popups
     u32 look;            // grows each time the settings change, so every panel draws again whole
+    bool tabsChanged;    // a tab's title or unsaved mark changed, which a frame of the interface shows
+    ECSPanel pointer;    // the panel the pointer is over, which gets PointerLeave when it leaves, or nullptr
 } PANELS = {.scale = 1.0f};
 
 static void ECSIPanelType_Free(ECSIPanelType *type)
@@ -44,6 +46,13 @@ static void ECSIPanelType_Free(ECSIPanelType *type)
     }
 
     arrfree(type->menuEntries);
+
+    for (usz i = 0; i < arrlenu(type->redrawOn); i++)
+    {
+        SDL_free(type->redrawOn[i]);
+    }
+
+    arrfree(type->redrawOn);
     SDL_free((char *)type->desc.name);
     SDL_free((char *)type->desc.title);
     SDL_free(type);
@@ -275,7 +284,7 @@ static void ECSIPanel_DeliverEvent(void *target, const ECSPanelEvent *event)
     }
 }
 
-/// @brief Dropped data on its way to a panel; a Drop event's data points to it.
+/// @brief Dragged or dropped data on its way to a panel; a DragOver or Drop event's data points to it.
 struct ECSIDropData
 {
     ECSPanel panel;
@@ -324,7 +333,7 @@ static void ECSIPanel_FreeDrop(void *target)
     SDL_free(data);
 }
 
-/// @brief Delivers a Drop event, then frees its data.
+/// @brief Delivers a DragOver or Drop event, then frees its data.
 static void ECSIPanel_DeliverDrop(void *target, const ECSPanelEvent *event)
 {
     ECSDropData data = target;
@@ -382,7 +391,7 @@ SHUResult ECSIPanel_Create(ECSPanel *retPanel, const char *typeName, const ECSVa
 
     if (savedState != nullptr)
     {
-        SHU_ReturnResult(ECSIValue_Copy(panel->savedState, savedState), ECSIPanel_Destroy(&panel););
+        SHU_ReturnResult(ECSValue_Copy(panel->savedState, savedState), ECSIPanel_Destroy(&panel););
     }
 
     panel->id = ++PANELS.nextPanelID;
@@ -437,6 +446,7 @@ void ECSIPanel_Destroy(ECSPanel *panel)
     SDL_free(target->fault);
     SDL_free(target->typeName);
     SDL_free(target->title);
+    SDL_free(target->badge);
     SDL_free(target);
 
     *panel = nullptr;
@@ -462,6 +472,7 @@ void ECSIPanel_Close(ECSPanel *panel)
 
     // a closed panel is never shown again, and its OS window may close before it is destroyed, with the renderer its texture belongs to
     ECSIPanel_ReleaseGpuTexture(*panel);
+    PANELS.pointer = PANELS.pointer == *panel ? nullptr : PANELS.pointer;
     (*panel)->closed = true;
     arrput(PANELS.closed, *panel);
     *panel = nullptr;
@@ -541,7 +552,7 @@ SHUResult ECSIPanel_Save(ECSPanel panel, ECSValue *retSaved)
             result = ECSValue_SetTableField(retSaved, "state", &field);
         }
 
-        result = result ? result : ECSIValue_Copy(field, state);
+        result = result ? result : ECSValue_Copy(field, state);
     }
 
     ECSValue_Destroy(&saved);
@@ -585,11 +596,42 @@ void ECSIPanels_RedrawAll(void)
     PANELS.look++;
 }
 
+/// @brief Gets whether a plugin hears an event of another: the core's, its own, or of a plugin it depends on, as a subscription does.
+static bool ECSIPanels_CanHear(ECSPlugin plugin, ECSPlugin owner)
+{
+    return owner == nullptr || owner == plugin || ECSIPlugin_DependsOn(plugin, owner);
+}
+
+void ECSIPanels_Hear(const char *name, ECSPlugin owner)
+{
+    SDL_assert(name != nullptr);
+
+    for (usz i = 0; i < shlenu(PANELS.types); i++)
+    {
+        ECSIPanelType *type = PANELS.types[i].value;
+
+        for (usz j = 0; j < arrlenu(type->redrawOn); j++)
+        {
+            if (SDL_strcmp(type->redrawOn[j], name) == 0 && ECSIPanels_CanHear(type->plugin, owner))
+            {
+                type->heard++;
+                break;
+            }
+        }
+    }
+}
+
+/// @brief Gets its type's heard, which a panel draws again when it changes; 0 for a placeholder.
+static u32 ECSIPanel_TypeHeard(ECSPanel panel)
+{
+    return panel->type == nullptr ? 0 : panel->type->heard;
+}
+
 bool ECSIPanel_WantsFrame(ECSPanel panel)
 {
     SDL_assert(panel != nullptr);
 
-    return panel->needsDraw || panel->drawnScale != PANELS.scale || panel->drawnLook != PANELS.look || (panel->fault == nullptr && panel->type != nullptr && panel->type->desc.continuous);
+    return panel->needsDraw || panel->drawnScale != PANELS.scale || panel->drawnLook != PANELS.look || panel->drawnHeard != ECSIPanel_TypeHeard(panel) || (panel->fault == nullptr && panel->type != nullptr && panel->type->desc.continuous);
 }
 
 /// @brief Calls a pixels panel's Draw, and sends to its texture what it changed.
@@ -620,6 +662,7 @@ static void ECSIPanel_DrawPixels(ECSPanel panel, bool upload, u64 nowTicks, f64 
     panel->drawn = true;
     panel->drawnScale = PANELS.scale;
     panel->drawnLook = PANELS.look;
+    panel->drawnHeard = ECSIPanel_TypeHeard(panel);
 
     // the services that drew into the surface finish, and its Lua handle goes
     ECSIServices_EndSurface(&surface);
@@ -650,6 +693,7 @@ void ECSIPanel_Draw(ECSPanel panel, SDL_Renderer *renderer, u64 nowTicks)
         panel->needsDraw = false;
         panel->drawnScale = PANELS.scale;
         panel->drawnLook = PANELS.look;
+        panel->drawnHeard = ECSIPanel_TypeHeard(panel);
         return;
     }
 
@@ -682,6 +726,7 @@ void ECSIPanel_Draw(ECSPanel panel, SDL_Renderer *renderer, u64 nowTicks)
         panel->needsDraw = false;
         panel->drawnScale = PANELS.scale;
         panel->drawnLook = PANELS.look;
+        panel->drawnHeard = ECSIPanel_TypeHeard(panel);
         ECSICallback callback;
         u64 drawStart = ECSIProfile_BeginDraw();
         ECSIPlugin_Enter(&callback, panel->type->plugin, panel, ECSICallbackType_Panel);
@@ -808,7 +853,24 @@ void ECSIPanel_PostEvent(ECSPanel panel, const ECSPanelEvent *event)
     SDL_assert(panel != nullptr);
     SDL_assert(event != nullptr);
 
-    ECSIEvents_Post(ECSIPanel_DeliverEvent, nullptr, panel, event);
+    ECSIEvents_Post(ECSIPanel_DeliverEvent, nullptr, panel, nullptr, event);
+}
+
+void ECSIPanels_SetPointer(ECSPanel panel)
+{
+    if (PANELS.pointer == panel)
+    {
+        return;
+    }
+
+    // a hidden panel hears no more pointer events, so it is not told that the pointer left
+    if (PANELS.pointer != nullptr && PANELS.pointer->visible)
+    {
+        ECSPanelEvent event = {.type = ECSPanelEventType_PointerLeave};
+        ECSIPanel_PostEvent(PANELS.pointer, &event);
+    }
+
+    PANELS.pointer = panel;
 }
 
 bool ECSIPanel_Accepts(ECSPanel panel, const char *type)
@@ -827,7 +889,7 @@ bool ECSIPanel_Accepts(ECSPanel panel, const char *type)
     return false;
 }
 
-void ECSIPanel_PostDrop(ECSPanel panel, f32 x, f32 y, const char *type, const ECSValue *value, u32 modifiers)
+void ECSIPanel_PostDrop(ECSPanel panel, ECSPanelEventType eventType, f32 x, f32 y, const char *type, const ECSValue *value, u32 modifiers)
 {
     SDL_assert(panel != nullptr);
     SDL_assert(type != nullptr);
@@ -835,7 +897,7 @@ void ECSIPanel_PostDrop(ECSPanel panel, f32 x, f32 y, const char *type, const EC
     ECSDropData data = SDL_calloc(1, sizeof(*data));
     SHUResult result = data == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
     result = result ? result : ECSValue_Create(&data->value);
-    result = result || value == nullptr ? result : ECSIValue_Copy(data->value, value);
+    result = result || value == nullptr ? result : ECSValue_Copy(data->value, value);
 
     if (!result)
     {
@@ -846,7 +908,7 @@ void ECSIPanel_PostDrop(ECSPanel panel, f32 x, f32 y, const char *type, const EC
 
     if (result)
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Data of type '%s' is not dropped on '%s': out of memory.", type, panel->title);
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Data of type '%s' does not reach '%s': out of memory.", type, panel->title);
 
         if (data != nullptr)
         {
@@ -858,8 +920,8 @@ void ECSIPanel_PostDrop(ECSPanel panel, f32 x, f32 y, const char *type, const EC
         return;
     }
 
-    ECSPanelEvent event = {.type = ECSPanelEventType_Drop, .modifiers = modifiers, .drop = {.x = x, .y = y, .data = data}};
-    ECSIEvents_Post(ECSIPanel_DeliverDrop, ECSIPanel_FreeDrop, data, &event);
+    ECSPanelEvent event = {.type = eventType, .modifiers = modifiers, .drop = {.x = x, .y = y, .data = data}};
+    ECSIEvents_Post(ECSIPanel_DeliverDrop, ECSIPanel_FreeDrop, data, data->value, &event);
 }
 
 void ECSIPanel_PostText(ECSPanel panel, const char *text, u32 modifiers)
@@ -880,7 +942,7 @@ void ECSIPanel_PostText(ECSPanel panel, const char *text, u32 modifiers)
     SDL_memcpy(typed->text, text, size);
 
     ECSPanelEvent event = {.type = ECSPanelEventType_Text, .modifiers = modifiers, .text = {.text = typed->text}};
-    ECSIEvents_Post(ECSIPanel_DeliverText, ECSIPanel_FreeText, typed, &event);
+    ECSIEvents_Post(ECSIPanel_DeliverText, ECSIPanel_FreeText, typed, nullptr, &event);
 }
 
 void ECSPanel_SetTextInput(ECSPanel panel, bool accept, f32 x, f32 y, f32 width, f32 height)
@@ -1262,20 +1324,69 @@ SHUResult ECSIPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc,
         return SHUResult_ErrAssertion;
     }
 
-    ECSIPanelType *type = SDL_malloc(sizeof(ECSIPanelType));
+    if (desc->redrawOnCount > 0 && desc->redrawOn == nullptr)
+    {
+        (void)ECS_Check(nullptr, false, "Panel type '%s' gives %zu events to redraw on, but no list of them.", desc->name, (size_t)desc->redrawOnCount);
+        SDL_free(fullName);
+        return SHUResult_ErrAssertion;
+    }
+
+    // an event is matched by its name when it is emitted, so it may be declared later; one declared now must be one the plugin hears
+    for (usz i = 0; i < desc->redrawOnCount; i++)
+    {
+        ECSPlugin owner = nullptr;
+        const char *event = desc->redrawOn[i];
+
+        if (event == nullptr)
+        {
+            (void)ECS_Check(nullptr, false, "Panel type '%s' redraws on an event without a name.", desc->name);
+            SDL_free(fullName);
+            return SHUResult_ErrAssertion;
+        }
+
+        if (ECSIEvents_FindOwner(event, &owner) && !ECSIPanels_CanHear(plugin, owner))
+        {
+            (void)ECS_Check(nullptr, false, "Panel type '%s' redraws on '%s', but its plugin's manifest does not depend on '%s'.", desc->name, event, ECSIPlugin_GetName(owner));
+            SDL_free(fullName);
+            return SHUResult_ErrAssertion;
+        }
+    }
+
+    ECSIPanelType *type = SDL_calloc(1, sizeof(ECSIPanelType));
     char *title = SDL_strdup(desc->title == nullptr ? fullName : desc->title);
 
-    if (type == nullptr || title == nullptr)
+    for (usz i = 0; type != nullptr && i < desc->redrawOnCount; i++)
     {
-        SDL_free(type);
-        SDL_free(fullName);
-        SDL_free(title);
+        char *copy = SDL_strdup(desc->redrawOn[i]);
+
+        if (copy != nullptr)
+        {
+            arrput(type->redrawOn, copy);
+        }
+    }
+
+    if (type == nullptr || title == nullptr || arrlenu(type->redrawOn) != desc->redrawOnCount)
+    {
+        if (type != nullptr)
+        {
+            type->desc.name = fullName;
+            type->desc.title = title;
+            ECSIPanelType_Free(type);
+        }
+        else
+        {
+            SDL_free(fullName);
+            SDL_free(title);
+        }
+
         return SHUResult_ErrAllocation;
     }
 
-    *type = (ECSIPanelType){.desc = *desc, .plugin = plugin, .typeData = typeData};
+    char **redrawOn = type->redrawOn;
+    *type = (ECSIPanelType){.desc = *desc, .plugin = plugin, .typeData = typeData, .redrawOn = redrawOn};
     type->desc.name = fullName;
     type->desc.title = title;
+    type->desc.redrawOn = (const char *const *)redrawOn;
     shput(PANELS.types, fullName, type);
 
     return SHUResult_Ok;
@@ -1292,8 +1403,8 @@ void ECSPanel_SetUnsaved(ECSPanel panel, bool unsaved)
 {
     ECSILog_Check(panel != nullptr);
 
-    // the tab shows the mark
-    panel->needsDraw = panel->needsDraw || panel->unsaved != unsaved;
+    // the tab shows the mark, which a frame of the interface draws without the panel's own draw
+    PANELS.tabsChanged = PANELS.tabsChanged || panel->unsaved != unsaved;
     panel->unsaved = unsaved;
 }
 
@@ -1403,5 +1514,45 @@ void ECSPanel_SetTitle(ECSPanel panel, const char *title)
     {
         SDL_free(panel->title);
         panel->title = copy;
+        PANELS.tabsChanged = true;
     }
+}
+
+void ECSPanel_SetBadge(ECSPanel panel, const char *text, ECSColor color)
+{
+    ECSILog_Check(panel != nullptr);
+
+    char *copy = text == nullptr || text[0] == '\0' ? nullptr : SDL_strdup(text);
+
+    if (copy == nullptr && text != nullptr && text[0] != '\0')
+    {
+        return;
+    }
+
+    SDL_free(panel->badge);
+    panel->badge = copy;
+    panel->badgeColor = color;
+    PANELS.tabsChanged = true;
+}
+
+const char *ECSPanel_GetBadge(ECSPanel panel, ECSColor *retColor)
+{
+    ECSILog_Check(panel != nullptr, nullptr);
+
+    if (retColor != nullptr)
+    {
+        *retColor = panel->badgeColor;
+    }
+
+    return panel->badge;
+}
+
+bool ECSIPanels_TabsChanged(void)
+{
+    return PANELS.tabsChanged;
+}
+
+void ECSIPanels_ClearTabsChanged(void)
+{
+    PANELS.tabsChanged = false;
 }
