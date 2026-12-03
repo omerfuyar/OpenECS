@@ -66,6 +66,7 @@ What follows comes from an audit of the documents against what the code does, ea
 
 The plugins of [OpenECS-std](https://github.com/omerfuyar/OpenECS-std); [its DESIGN.md](https://github.com/omerfuyar/OpenECS-std/blob/dev/DESIGN.md) describes them.
 
+- **ui: a level wire shows a gap.** A board's wire between two pins at the same height, such as a flow wire from Every to Set in ONLR's graph panel, shows a gap of about 30 pixels near its start, at any zoom; curved wires are whole. Seen offscreen on 2026-12-03; `board.paintWire` gives its strip of triangles a normal of (0, 1) along it, so look at how draw's triangles fill or clip a strip of no height change.
 - **fs.** Watching folders on macOS reads each folder again every half second. FSEvents would tell changes as they happen.
 - **fs: a file's permissions,** such as whether it runs as a program, for a files panel.
 - **fs: the macOS trash has not been run.** `fs.trash` reaches `NSFileManager` through the Objective-C runtime (std DESIGN 10); run it on a Mac, and add macOS to the checks.
@@ -85,7 +86,9 @@ From the audit of the documents against the code; paths are OpenECS-std's.
 
 ## Examples
 
-The examples of [OpenECS-examples](https://github.com/omerfuyar/OpenECS-examples); DESIGN 17.6 says what an example is. From the audit; every test passes, and no preset names an undeclared setting. Nothing is open.
+The examples of [OpenECS-examples](https://github.com/omerfuyar/OpenECS-examples); DESIGN 17.6 says what an example is. From the audit; every test passes, and no preset names an undeclared setting.
+
+- **s6_web serves on a fixed port, 47210,** which another program of the checks' machine held once, on 2026-12-03, so its test failed with "Cannot serve on port 47210". It should serve on a free port, as `s3_network` listens with port 0 and reads `net.port`, which needs web's server to take port 0 and tell the port it got, from C and from Lua.
 
 ## Template
 
