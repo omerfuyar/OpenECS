@@ -266,8 +266,9 @@ function Panel:openPopup(desc) end
 ---@field heading? boolean true: its label names the entries below it, which a line sets apart; it cannot be chosen.
 
 ---Opens a menu of entries at the pointer, over the shown panel, as its right click would, or near the panel's top left corner when the pointer is
----not over it. The core draws it as it draws its own menus, and closes any other menu of the core. Long menus scroll. Choosing an entry closes the
----menu, then runs its function on the panel, or its onClick. The menu closes when the panel closes, fails or is hidden.
+---not over it. The core draws it as it draws its own menus, and closes any other menu of the core. Long menus scroll, and typing searches the menu
+---and its submenus (DESIGN 6.8). Choosing an entry closes the menu, then runs its function on the panel, or its onClick. The menu closes when the
+---panel closes, fails or is hidden.
 ---An entry with no label and no run is a misuse (ecs.check).
 ---@param entries ecs.MenuEntry[] The entries, in order.
 ---@return true|nil ok true if the menu opened.

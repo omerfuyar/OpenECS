@@ -166,19 +166,21 @@ void ECSIWindow_ShowDataDrag(const char *type, f32 x, f32 y);
 /// @brief Keeps the preset's hint at its start, even when it does not fit, as a test needs; it does not slide from now on.
 void ECSIWindow_HoldHint(void);
 
-/// @brief What a row of a menu is: an entry, a heading that names the entries below it, or a line between entries.
+/// @brief What a row of a menu is: an entry, a heading that names the entries below it, a line between entries, or the search typed into the menu.
 typedef enum ECSIMenuRowKind
 {
     ECSIMenuRowKind_Entry = 0,
     ECSIMenuRowKind_Heading,
     ECSIMenuRowKind_Line,
+    ECSIMenuRowKind_Search,
 } ECSIMenuRowKind;
 
 /// @brief What a menu shows of an entry.
 typedef struct ECSIMenuRow
 {
     const char *label;
-    const char *keys; // what an entry shows at its end: its keys, the mark of one that is on, or a submenu's arrow; nullptr for none
+    const char *place; // what an entry that a search found shows dimmed after its label: the submenus it is in; nullptr for none
+    const char *keys;  // what an entry shows at its end: its keys, the mark of one that is on, or a submenu's arrow; nullptr for none
     ECSIMenuRowKind kind;
     bool disabled; // an entry shown dimmed, which is not highlighted
 } ECSIMenuRow;
@@ -194,6 +196,10 @@ void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const ECSI
 
 /// @brief Scrolls a shown menu by rows, up for a negative count, as far as its rows go.
 void ECSIWindow_ScrollMenu(usz level, i32 rows);
+
+/// @brief Gives the OS window that shows the menus, which takes the text typed into them.
+/// @return The window, or nullptr when no menu shows.
+SDL_Window *ECSIWindow_GetMenuWindow(void);
 
 /// @brief Gives a shown panel of the OS window that shows the menus, which a tooltip of a menu's entry goes with.
 /// @return The panel, or nullptr.

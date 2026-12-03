@@ -930,17 +930,20 @@ static int ECSITest_Dialog(lua_State *state)
 }
 
 /// @brief test.menu(): the entries of the open menu that takes the keys, or nil: each one's label, keys, and whether it is enabled and chosen,
-/// and the menu's rectangle in its OS window and the number of that window.
+/// and the menu's rectangle in its OS window and the number of that window. While a search is typed into the core's menus, the list has the
+/// search, and each entry found its place.
 /// The core's menus come first; a menu that a plugin draws gives the entries it set with ECSPopup_SetItems.
 static int ECSITest_Menu(lua_State *state)
 {
     ECSPopupItem *items = nullptr;
+    const char **places = nullptr;
+    const char *search = nullptr;
     const ECSPopupItem *shown = items;
     usz count = 0;
     SDL_FRect rect = {0};
     usz window = 0;
 
-    if (ECSIMenus_GetItems(&items, &rect, &window))
+    if (ECSIMenus_GetItems(&items, &places, &search, &rect, &window))
     {
         shown = items;
         count = arrlenu(items);
@@ -965,7 +968,13 @@ static int ECSITest_Menu(lua_State *state)
         }
     }
 
-    lua_createtable(state, (int)count, 2);
+    lua_createtable(state, (int)count, 3);
+
+    if (search != nullptr)
+    {
+        lua_pushstring(state, search);
+        lua_setfield(state, -2, "search");
+    }
 
     if (window > 0)
     {
@@ -987,6 +996,12 @@ static int ECSITest_Menu(lua_State *state)
             lua_setfield(state, -2, "keys");
         }
 
+        if (i < arrlenu(places) && places[i] != nullptr)
+        {
+            lua_pushstring(state, places[i]);
+            lua_setfield(state, -2, "place");
+        }
+
         lua_pushboolean(state, shown[i].enabled);
         lua_setfield(state, -2, "enabled");
         lua_pushboolean(state, shown[i].chosen);
@@ -995,6 +1010,7 @@ static int ECSITest_Menu(lua_State *state)
     }
 
     arrfree(items);
+    arrfree(places);
     return 1;
 }
 

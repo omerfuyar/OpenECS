@@ -1131,8 +1131,32 @@ bool ECSIInput_Handle(const SDL_Event *event)
         ECSIWindow_SetEventWindow(SDL_GetWindowID(window));
     }
 
+    // text typed while the core's menus are open is their search (DESIGN 6.8), unless the key that typed it was used, such as the key that opened them
+    if (event->type == SDL_EVENT_TEXT_INPUT && ECSIMenus_IsOpen())
+    {
+        if (!INPUT.swallowText && event->text.text != nullptr)
+        {
+            ECSIMenus_Type(event->text.text);
+        }
+
+        INPUT.swallowText = false;
+        return true;
+    }
+
+    // a key that the menus take types into their search while they stay open; one that closes them, as Return does, types nothing into a panel
+    bool menusTake = ECSIMenus_Handle(event);
+
+    if (menusTake && event->type == SDL_EVENT_KEY_DOWN)
+    {
+        INPUT.swallowText = (event->key.repeat && INPUT.swallowText) || !ECSIMenus_IsOpen();
+    }
+    else if (menusTake && event->type == SDL_EVENT_KEY_UP)
+    {
+        INPUT.swallowText = false;
+    }
+
     // a move that the menus or a popup take leaves the panels
-    if (ECSIMenus_Handle(event) || ECSIInput_HandlePopups(event))
+    if (menusTake || ECSIInput_HandlePopups(event))
     {
         ECSIInput_LeavePanels(event->type == SDL_EVENT_MOUSE_MOTION);
         return true;
@@ -1143,17 +1167,29 @@ bool ECSIInput_Handle(const SDL_Event *event)
     return result;
 }
 
+/// @brief Gives where the input method shows its window, in the OS window: below the first of the core's menus' top row, where their search shows
+/// (DESIGN 6.8), or at the text cursor of the popup or the panel that takes text, which is in its surface pixels, one for each layout unit.
+static SDL_Rect ECSIInput_TextAreaOf(bool menus, ECSPopup popup, SDL_FRect popupRect, ECSPanel panel)
+{
+    SDL_FRect rect = menus              ? ECSIWindow_MenuItemRect(0, 0)
+                     : popup != nullptr ? (SDL_FRect){popupRect.x + popup->textArea.x, popupRect.y + popup->textArea.y, popup->textArea.w, popup->textArea.h}
+                     : panel != nullptr ? (SDL_FRect){panel->x + panel->textArea.x, panel->y + panel->textArea.y, panel->textArea.w, panel->textArea.h}
+                                        : (SDL_FRect){0};
+    return (SDL_Rect){(int)SDL_roundf(rect.x), (int)SDL_roundf(rect.y), (int)SDL_roundf(rect.w), (int)SDL_roundf(rect.h)};
+}
+
 void ECSIInput_UpdateTextInput(void)
 {
-    // the newest menu that accepts text takes it, in its panel's OS window, which has the keyboard; else the focused panel
+    // the core's open menus take text for their search, in their OS window (DESIGN 6.8); else the newest menu that accepts text takes it, in its
+    // panel's OS window, which has the keyboard; else the focused panel
     ECSPanel focus = ECSILayout_GetFocus();
-    ECSPopup menu = ECSIPopups_GetMenu();
+    SDL_Window *menusWindow = ECSIWindow_GetMenuWindow();
+    ECSPopup menu = menusWindow != nullptr ? nullptr : ECSIPopups_GetMenu();
     SDL_FRect popupRect = {0};
     usz popupWindow = 0;
     bool popupText = menu != nullptr && menu->textInput && ECSIWindow_PopupRect(menu, &popupRect, &popupWindow);
-    SDL_Window *window = ECSIWindow_GetPanelWindow(popupText ? menu->panel : focus);
-    bool enable = popupText || (focus != nullptr && focus->textInput && focus->fault == nullptr);
-    SDL_Rect area = {0};
+    SDL_Window *window = menusWindow != nullptr ? menusWindow : ECSIWindow_GetPanelWindow(popupText ? menu->panel : focus);
+    bool enable = menusWindow != nullptr || popupText || (focus != nullptr && focus->textInput && focus->fault == nullptr);
 
     if (window == nullptr)
     {
@@ -1167,18 +1203,9 @@ void ECSIInput_UpdateTextInput(void)
         INPUT.textOn = false;
     }
 
-    // the cursor is in the panel's or the popup's surface pixels, and a surface has one pixel for each layout unit
-    if (popupText)
-    {
-        area = (SDL_Rect){(int)SDL_roundf(popupRect.x + menu->textArea.x), (int)SDL_roundf(popupRect.y + menu->textArea.y), (int)SDL_roundf(menu->textArea.w), (int)SDL_roundf(menu->textArea.h)};
-    }
-    else if (enable)
-    {
-        area = (SDL_Rect){(int)SDL_roundf(focus->x + focus->textArea.x), (int)SDL_roundf(focus->y + focus->textArea.y), (int)SDL_roundf(focus->textArea.w), (int)SDL_roundf(focus->textArea.h)};
-    }
-
-    ECSPanel panel = enable && !popupText ? focus : nullptr;
+    ECSPanel panel = enable && !popupText && menusWindow == nullptr ? focus : nullptr;
     ECSPopup popup = popupText ? menu : nullptr;
+    SDL_Rect area = ECSIInput_TextAreaOf(menusWindow != nullptr, popup, popupRect, panel);
 
     if (enable == INPUT.textOn && (!enable || (panel == INPUT.textPanel && (panel == nullptr || panel->id == INPUT.textPanelID) && popup == INPUT.textPopup &&
                                                (popup == nullptr || popup->id == INPUT.textPopupID) && SDL_RectsEqual(&area, &INPUT.textArea))))

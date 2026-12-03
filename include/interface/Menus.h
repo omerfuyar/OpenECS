@@ -67,13 +67,19 @@ bool ECSIMenus_PressTitle(f32 x, f32 y);
 
 /// @brief Gives the entries of the deepest open menu, which takes the keys, and where it is, for tests. A heading cannot be chosen, and an entry that opens a submenu has no keys.
 /// @param retItems Gets an stb_ds array of the entries, which the caller frees with arrfree. Their texts are valid until a menu opens or closes.
+/// @param retPlaces Gets an stb_ds array of each entry's place, the submenus that an entry a search found is in, or nullptr; the caller frees it with arrfree.
+/// @param retSearch Gets the search typed into the menus (DESIGN 6.8), or nullptr.
 /// @param retRect Gets the menu's rectangle, in the layout units of its OS window.
 /// @param retWindow Gets the number of that OS window, as ECSIWindow_Get counts them.
 /// @return true if a menu is open.
-bool ECSIMenus_GetItems(ECSPopupItem **retItems, SDL_FRect *retRect, usz *retWindow);
+bool ECSIMenus_GetItems(ECSPopupItem **retItems, const char ***retPlaces, const char **retSearch, SDL_FRect *retRect, usz *retWindow);
 
 /// @brief Checks whether the core's menus are open, which take every pointer event.
 bool ECSIMenus_IsOpen(void);
+
+/// @brief Types text into the search of the open menus, which shows the entries of every level that match it in one list (DESIGN 6.8). A search
+/// starts with no space.
+void ECSIMenus_Type(const char *text);
 
 /// @brief Gives an event to the open menus. Pointer and key events go to the menus only; keys go to the deepest one.
 /// @param event The event.

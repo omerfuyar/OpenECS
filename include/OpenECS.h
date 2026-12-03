@@ -1343,9 +1343,9 @@ OPENECS_EXPORT void ECSPopup_SetTextInput(ECSPopup popup, bool accept, f32 x, f3
 OPENECS_EXPORT SHUWUR SHUResult ECSPopup_SetItems(ECSPopup popup, const ECSPopupItem *items, usz count);
 
 /// @brief Opens a menu of entries at the pointer, over a shown panel, as its right click would, or near the panel's top left corner when the pointer
-/// is not over it. The core draws it as it draws its own menus, and closes any other menu of the core. Long menus scroll. Choosing an entry closes
-/// the menu, then runs its function on the panel, or its Click as the panel's plugin. The menu closes when its panel closes, fails or is hidden.
-/// Main thread only.
+/// is not over it. The core draws it as it draws its own menus, and closes any other menu of the core. Long menus scroll, and typing searches the
+/// menu and its submenus (DESIGN 6.8). Choosing an entry closes the menu, then runs its function on the panel, or its Click as the panel's plugin.
+/// The menu closes when its panel closes, fails or is hidden. Main thread only.
 /// @param panel The panel the menu is for.
 /// @param entries The entries, in order. The core copies them, apart from each one's data.
 /// @param count Number of entries.

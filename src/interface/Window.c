@@ -1731,7 +1731,8 @@ static f32 ECSIWindow_RowHeight(const ECSIMenuView *menu, usz index)
     return menu->rows[index].kind == ECSIMenuRowKind_Line ? ECSIWindow_Px(OPENECS_MENU_PADDING) * 2.0f + 1.0f : menu->itemHeight;
 }
 
-/// @brief Declares a menu's row: an entry, dimmed or not, with its label and its keys; a heading with a line above it and dim text; or a line.
+/// @brief Declares a menu's row: an entry, dimmed or not, with its label, its place and its keys; a heading with a line above it and dim text; a
+/// line; or the search.
 static void ECSIWindow_DeclareMenuRow(const ECSIMenuView *menu, usz i)
 {
     const ECSIMenuRow *row = &menu->rows[i];
@@ -1754,10 +1755,27 @@ static void ECSIWindow_DeclareMenuRow(const ECSIMenuView *menu, usz i)
     {
         CLAY_AUTO_ID({
             .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(height)}, .padding = {itemPadding, itemPadding, 0, 0}, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
-            .border = {.color = WINDOW.colors[ECSIColor_Frame], .width = {.top = i > 0 ? 1 : 0}},
+            .border = {.color = WINDOW.colors[ECSIColor_Frame], .width = {.top = i > 0 && menu->rows[i - 1].kind != ECSIMenuRowKind_Search ? 1 : 0}},
         })
         {
             CLAY_TEXT(ECSIWindow_ClayText(row->label), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+        }
+
+        return;
+    }
+
+    // the search typed into the menu, with a text cursor in the accent after it, over a line
+    if (row->kind == ECSIMenuRowKind_Search)
+    {
+        CLAY_AUTO_ID({
+            .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(height)}, .padding = {itemPadding, itemPadding, 0, 0}, .childGap = 1, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
+            .border = {.color = WINDOW.colors[ECSIColor_Frame], .width = {.bottom = 1}},
+        })
+        {
+            CLAY_TEXT(ECSIWindow_ClayText(row->label), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+            CLAY_AUTO_ID({.layout = {.sizing = {CLAY_SIZING_FIXED(SDL_max(1.0f, ECSIWindow_Px(1.5f))), CLAY_SIZING_FIXED(height - ECSIWindow_Px(8.0f))}}, .backgroundColor = WINDOW.colors[ECSIColor_Accent]})
+            {
+            }
         }
 
         return;
@@ -1775,6 +1793,13 @@ static void ECSIWindow_DeclareMenuRow(const ECSIMenuView *menu, usz i)
     })
     {
         CLAY_TEXT(ECSIWindow_ClayText(row->label), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[row->disabled ? ECSIColor_TextDim : ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+
+        // an entry that a search found names the submenus it is in, dimmed
+        if (row->place != nullptr)
+        {
+            CLAY_TEXT(ECSIWindow_ClayText(row->place), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+        }
+
         CLAY_AUTO_ID({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}}})
         {
         }
@@ -4071,11 +4096,20 @@ void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const ECSI
     for (usz i = 0; i < count; i++)
     {
         int labelWidth = 0;
+        int placeWidth = 0;
         int keyWidth = 0;
         TTF_GetStringSize(font, rows[i].label, 0, &labelWidth, nullptr);
         TTF_GetStringSize(font, rows[i].keys != nullptr ? rows[i].keys : "", 0, &keyWidth, nullptr);
-        // an entry has the padding at both ends, and a gap on each side of the room between its label and its keys
-        width = SDL_max(width, (f32)(labelWidth + keyWidth) + 4.0f * ECSIWindow_Px(OPENECS_MENU_ITEM_PADDING));
+        // an entry has the padding at both ends, and a gap on each side of the room between its label and its keys; its place has a gap before it
+        f32 place = 0.0f;
+
+        if (rows[i].place != nullptr)
+        {
+            TTF_GetStringSize(font, rows[i].place, 0, &placeWidth, nullptr);
+            place = (f32)placeWidth + ECSIWindow_Px(OPENECS_MENU_ITEM_PADDING);
+        }
+
+        width = SDL_max(width, (f32)(labelWidth + keyWidth) + place + 4.0f * ECSIWindow_Px(OPENECS_MENU_ITEM_PADDING));
         arrput(menu->tops, menu->contentHeight);
         menu->contentHeight += ECSIWindow_RowHeight(menu, i);
     }
@@ -4173,6 +4207,11 @@ void ECSIWindow_MenuRect(usz level, SDL_FRect *retRect, usz *retWindow)
     {
         *retWindow = ECSIWindow_FindByRoot(roots[i]) == WINDOW.menuWindow ? i + 1 : 0;
     }
+}
+
+SDL_Window *ECSIWindow_GetMenuWindow(void)
+{
+    return WINDOW.menus[0].rows != nullptr && WINDOW.menuWindow != nullptr ? WINDOW.menuWindow->window : nullptr;
 }
 
 ECSPanel ECSIWindow_MenuPanel(void)
