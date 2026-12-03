@@ -583,11 +583,12 @@ After every operation:
 - A press on a divider's gap, or within 2 layout units beside it, over the edge of a group, drags it; the divider moves with the pointer from where it was pressed, so it does not jump. Moves over a divider go to no panel.
 - Where splits meet, as a divider ends on a divider of the other direction, a press within `ecs.dividerSize` layout units of that end, and the 2 beside it, drags both dividers at once.
 - The dividers under the pointer, and those dragged, show a line of the accent colour, 2 layout units thick, along their middle. Where splits meet, a square of the accent colour marks where they cross.
-- A dragged divider lines up with the nearest of these places within 6 layout units of where the pointer would put it:
+- A dragged divider lines up with the nearest of these places within 12 layout units of where the pointer would put it:
   - the middle of a divider of the same direction anywhere in its OS window, so the edges of groups in different splits meet;
   - where its split's children would all be equal: with n children, the k-th divider of n equal sizes, such as a half with two children, or a third and two thirds with three;
   - the middle of the two children beside it, where they are equal.
 - Lining up moves only the dragged divider, so the other children of its split keep their sizes. Nothing turns it off: a divider that should stay a few units away from such a place is dragged further first.
+- While a dragged divider is lined up, the core marks it: its line is 4 layout units thick, and so is the line of the divider it lines up with. At an equal share, a label at the middle of its line names the share in lowest terms, `1/2` for a half, `1/3` and `2/3` for thirds, and `1/2` for the middle of the two children beside it. Where a divider and a share meet, both are marked. A label is written with digits, as the core's font may have no glyph for a fraction, such as JetBrains Mono for a third.
 
 ### 6.4 Grips and locked groups
 
@@ -724,6 +725,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 ### 7.2 Pointer routing
 
 - While a button is held, pointer events keep going to the panel where the press started, even outside its OS window (`SDL_HINT_MOUSE_AUTO_CAPTURE`). The press and the release of another button go to that panel too, and it keeps the pointer until the last of them is released.
+- A press's release ends it even when the core's menus take the release, such as a menu that the press opened with `ECSPanel_OpenMenu`: the panel, or the popup, still gets its `PointerUp`, so the next press goes to the panel under the pointer.
 - A panel that got pointer events gets `PointerLeave`, in Lua `pointerLeave`, when the pointer leaves it: for another panel, for the core's interface, such as a divider, a tab row, a grip or the title bar, for a popup, or out of its OS window, and when the core's menus open, which take the pointer. So a panel forgets what was under the pointer, such as the element it highlights or the tooltip it waits to show. The event holds nothing. A panel that holds the pointer while a button is held gets it after the release, at the next move outside it. A hidden panel gets none.
 
 ### 7.3 Key combinations
@@ -824,10 +826,11 @@ On release, the matching operation is called. In small panels, the edge bands sh
 
 - `ECSPanel_AcceptDrops(panel, types, count)`, and in Lua `panel:acceptDrops(types)`, set the types of data a panel accepts, such as `color`. A new call replaces the list. A faulted panel accepts nothing, and a restarted panel sets its list again.
 - `ECSPanel_StartDrag(panel, type, value)`, and in Lua `panel:startDrag(type, value)`, start dragging data while a pointer button that was pressed on the panel is held, usually from its `PointerDown` or `PointerMove` event. The core copies the value. `ECSPopup_StartDrag(popup, type, value)`, in Lua `popup:startDrag(type, value)`, starts one from a popup (4.6) while a button pressed on it is held, so a row of a palette is dragged onto a panel: the popup gets no pointer moves while it drags, gets its release after the drop, and stays open. Data is dropped only on panels, not on popups.
-- While data is dragged, the panel that started the drag gets no pointer moves, as its press is still held. Another panel under the pointer gets them, as when no button is held, so it can show what the pointer is over; the focus does not move to it. The core outlines every shown panel that accepts the type, and fills the one under the pointer. Escape cancels the drag.
+- While data is dragged, the panel that started the drag gets no pointer moves, as its press is still held. Another panel under the pointer gets them, as when no button is held, so it can show what the pointer is over; the focus does not move to it. Escape cancels the drag.
+- The core draws nothing over the panels while data is dragged: each panel that accepts the type shows where the data lands itself, from `DragOver` until `DragLeave`, as OpenECS-std's ui does. A plugin that draws without ui draws its own mark from those events.
 - The panel under the pointer that accepts the type gets a `DragOver` event when the drag starts over it and at each move, even the panel that started the drag, so a list can show where its own row will land. The event holds the position and the data, as `Drop` does. When the data leaves the panel, or the drag is cancelled or dropped, the panel gets `DragLeave`, which holds nothing. So a panel shows where the data will land from `DragOver` until `DragLeave`.
 - On release, the panel under the pointer gets `DragLeave`, then a `Drop` event if it accepts the type, even the panel that started the drag. The event holds the position and the data, which `ECSDropData_GetType` and `ECSDropData_GetValue` read during the event. A Lua panel's `dragOver` and `drop` events have the fields `dataType` and `value`. The panel that started the drag still gets its `PointerUp`.
-- Files and text dropped from other applications arrive the same way: files as `file-list`, a list of paths, and text as `text`, a string. The core learns their type only when they are dropped, so it marks no panel before.
+- Files and text dropped from other applications arrive the same way: files as `file-list`, a list of paths, and text as `text`, a string. The core learns their type only when they are dropped, so no panel gets `DragOver` before.
 - Data dropped on a panel that does not accept its type is dropped nowhere.
 
 ## 8. Events

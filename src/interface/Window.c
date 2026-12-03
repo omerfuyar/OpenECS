@@ -55,6 +55,9 @@
 /// @brief Thickness of the line that highlights a divider under the pointer, in layout units.
 #define OPENECS_DIVIDER_LINE 2.0f
 
+/// @brief Thickness of the line that marks a dragged divider lined up with a place, and the divider it lines up with, in layout units (6.3).
+#define OPENECS_DIVIDER_SNAP_LINE 4.0f
+
 /// @brief How many straight steps draw the arc of a group's rounded corner.
 #define OPENECS_CORNER_STEPS 8
 
@@ -227,7 +230,6 @@ static struct
     bool noPopupWindows;       // the video driver has no popup windows, so popups are drawn inside the OS windows
     ECSIOSWindow *gripWindow;
     ECSIOSWindow *dropWindow; // the OS window where the dragged panel lands, or nullptr for a pop-out
-    ECSIOSWindow *dataWindow; // the OS window under the pointer while data is dragged
     ECSIOSWindow *menuWindow; // the OS window that shows the menus
     u32 focusRoot;            // the root of the focused panel in the last frame, so its OS window comes forward when the focus moves to it
     char *title;              // of every OS window
@@ -243,6 +245,8 @@ static struct
     ECSINode *gripGroup;          // lone group whose grip is shown, or nullptr
     ECSIDivider dragDividers[2];  // the dragged dividers: two where splits meet
     usz dragDividerCount;         // 0 while no divider is dragged
+    ECSIDividerSnap dragSnaps[2]; // what each dragged divider lines up with, which is marked
+    char dragShares[2][24];       // the text of each dragged divider's share, such as "1/2", which its mark shows
     f32 dragDividerX;             // how far right of the middle of the dragged divider across a horizontal split the press was, so it does not jump
     f32 dragDividerY;             // how far below the middle of the dragged divider across a vertical split the press was
     ECSIDivider hoverDividers[2]; // the dividers under the pointer, which are highlighted: two where splits meet
@@ -270,10 +274,6 @@ static struct
         ECSIDrop drop;      // where it lands if no other OS window takes it: a pop-out, or nowhere when it is alone in its OS window already
         u64 until;          // when it lands there
     } pending;
-
-    const char *dataType; // type of the data being dragged, or nullptr
-    f32 dataX;            // the pointer's position while data is dragged, in dataWindow
-    f32 dataY;
 
     SDL_Cursor *cursors[SDL_SYSTEM_CURSOR_COUNT]; // made when first used
     SDL_SystemCursor cursor;                      // the pointer's shape now
@@ -1530,36 +1530,6 @@ static void ECSIWindow_FitTabs(ECSIOSWindow *osWindow)
     }
 }
 
-/// @brief Marks a visible group's shown panel if it accepts the dragged data, and fills it if the pointer is over it. userData is the OS window.
-static void ECSIWindow_DeclareDataTarget(ECSINode *group, void *userData)
-{
-    const ECSIOSWindow *osWindow = userData;
-
-    if (arrlenu(group->panels) == 0)
-    {
-        return;
-    }
-
-    ECSPanel panel = group->panels[group->shown];
-
-    if (!ECSIPanel_Accepts(panel, WINDOW.dataType))
-    {
-        return;
-    }
-
-    SDL_FRect rect = {panel->x, panel->y, panel->width, panel->height};
-    bool under = osWindow == WINDOW.dataWindow && ECSILayout_Contains(rect, WINDOW.dataX, WINDOW.dataY);
-
-    CLAY_AUTO_ID({
-        .layout = {.sizing = {CLAY_SIZING_FIXED(panel->width), CLAY_SIZING_FIXED(panel->height)}},
-        .backgroundColor = under ? WINDOW.colors[ECSIColor_Drop] : (Clay_Color){0},
-        .border = {.color = WINDOW.colors[ECSIColor_Accent], .width = {2, 2, 2, 2, 0}},
-        .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {panel->x, panel->y}, .zIndex = 4, .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH},
-    })
-    {
-    }
-}
-
 /// @brief Declares the message dialog: a shade over the whole OS window, and in its middle a box with the title, the message and a row of buttons.
 static void ECSIWindow_DeclareDialog(const ECSIOSWindow *osWindow)
 {
@@ -1666,6 +1636,65 @@ static void ECSIWindow_DeclareBadgeGrip(ECSINode *group, void *userData)
     }
 }
 
+/// @brief Declares a thick line along the middle of a divider's gap, which marks a dragged divider that lines up, and what it lines up with.
+static void ECSIWindow_DeclareSnapLine(ECSIDivider divider)
+{
+    f32 line = SDL_max(1.0f, ECSIWindow_Px(OPENECS_DIVIDER_SNAP_LINE));
+    SDL_FRect gap = ECSILayout_DividerRect(divider);
+    SDL_FRect mark = divider.split->vertical ? (SDL_FRect){gap.x, SDL_roundf(gap.y + (gap.h - line) / 2.0f), gap.w, line}
+                                             : (SDL_FRect){SDL_roundf(gap.x + (gap.w - line) / 2.0f), gap.y, line, gap.h};
+
+    CLAY_AUTO_ID({
+        .layout = {.sizing = {CLAY_SIZING_FIXED(mark.w), CLAY_SIZING_FIXED(mark.h)}},
+        .backgroundColor = WINDOW.colors[ECSIColor_Accent],
+        .cornerRadius = CLAY_CORNER_RADIUS(line / 2.0f),
+        .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {mark.x, mark.y}, .zIndex = 2, .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH},
+    })
+    {
+    }
+}
+
+/// @brief Declares the marks of the dragged dividers that line up (6.3): a thick line along each, and along the divider it lines up with, and at
+/// its middle a label with the share it lines up with, such as 1/2.
+static void ECSIWindow_DeclareSnapMarks(void)
+{
+    for (usz i = 0; i < WINDOW.dragDividerCount; i++)
+    {
+        const ECSIDividerSnap *snap = &WINDOW.dragSnaps[i];
+
+        if (!snap->snapped)
+        {
+            continue;
+        }
+
+        ECSIWindow_DeclareSnapLine(WINDOW.dragDividers[i]);
+
+        if (snap->divider.split != nullptr)
+        {
+            ECSIWindow_DeclareSnapLine(snap->divider);
+        }
+
+        if (snap->numerator == 0)
+        {
+            continue;
+        }
+
+        SDL_FRect gap = ECSILayout_DividerRect(WINDOW.dragDividers[i]);
+        (void)SDL_snprintf(WINDOW.dragShares[i], sizeof(WINDOW.dragShares[i]), "%u/%u", snap->numerator, snap->denominator);
+
+        CLAY_AUTO_ID({
+            .layout = {.padding = {ECSIWindow_Spacing(4), ECSIWindow_Spacing(4), ECSIWindow_Spacing(1), ECSIWindow_Spacing(1)}},
+            .backgroundColor = WINDOW.colors[ECSIColor_Overlay],
+            .cornerRadius = CLAY_CORNER_RADIUS(ECSIWindow_Spacing(4)),
+            .border = {.color = WINDOW.colors[ECSIColor_Accent], .width = {1, 1, 1, 1, 0}},
+            .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .attachPoints = {.element = CLAY_ATTACH_POINT_CENTER_CENTER}, .offset = {gap.x + gap.w / 2.0f, gap.y + gap.h / 2.0f}, .zIndex = 2, .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH},
+        })
+        {
+            CLAY_TEXT(ECSIWindow_ClayText(WINDOW.dragShares[i]), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+        }
+    }
+}
+
 /// @brief Declares the highlight of the dividers under the pointer, or dragged: a thin line along each one, and where splits meet, a square where
 /// they cross.
 static void ECSIWindow_DeclareDividerMarks(void)
@@ -1689,6 +1718,8 @@ static void ECSIWindow_DeclareDividerMarks(void)
         {
         }
     }
+
+    ECSIWindow_DeclareSnapMarks();
 
     if (WINDOW.hoverDividerCount < 2)
     {
@@ -1885,11 +1916,6 @@ static Clay_RenderCommandArray ECSIWindow_DeclareInterface(ECSIOSWindow *osWindo
             ECSIWindow_DeclareDropMark();
         }
 
-        if (WINDOW.dataType != nullptr)
-        {
-            ECSILayout_ForEachGroup(root, ECSIWindow_DeclareDataTarget, osWindow);
-        }
-
         if (WINDOW.menuWindow == osWindow)
         {
             ECSIWindow_DeclareMenus();
@@ -1951,7 +1977,7 @@ static void ECSIWindow_ForgetHover(const ECSIOSWindow *osWindow)
 static void ECSIWindow_CloseOS(ECSIOSWindow *osWindow)
 {
     ECSIOSWindow *main = arrlenu(WINDOW.windows) > 0 && WINDOW.windows[0] != osWindow ? WINDOW.windows[0] : nullptr;
-    ECSIOSWindow **pointers[] = {&WINDOW.eventWindow, &WINDOW.gripWindow, &WINDOW.dropWindow, &WINDOW.dataWindow, &WINDOW.menuWindow, &WINDOW.pending.from, &WINDOW.dialogWindow};
+    ECSIOSWindow **pointers[] = {&WINDOW.eventWindow, &WINDOW.gripWindow, &WINDOW.dropWindow, &WINDOW.menuWindow, &WINDOW.pending.from, &WINDOW.dialogWindow};
     ECSIWindow_ForgetHover(osWindow);
 
     for (usz i = 0; i < SDL_arraysize(pointers); i++)
@@ -3717,6 +3743,7 @@ bool ECSIWindow_PointerDown(f32 x, f32 y)
     }
 
     WINDOW.dragDividerCount = ECSILayout_DividersAt(ECSIWindow_RootOf(osWindow), x, y, WINDOW.dragDividers);
+    SDL_zeroa(WINDOW.dragSnaps);
     WINDOW.dragDividerX = 0.0f;
     WINDOW.dragDividerY = 0.0f;
 
@@ -3845,7 +3872,8 @@ void ECSIWindow_PointerLeave(void)
     ECSIWindow_HoverTitle(-1.0f, -1.0f);
 }
 
-/// @brief Drags the dragged dividers to the pointer, lining each up with a divider near it, so edges meet, or with equal sizes of its split.
+/// @brief Drags the dragged dividers to the pointer, lining each up with a divider near it, so edges meet, or with equal sizes of its split, and
+/// keeps what each lines up with, which is marked.
 static void ECSIWindow_DragDividers(f32 x, f32 y)
 {
     const ECSIRoot *root = ECSIWindow_RootOf(WINDOW.eventWindow);
@@ -3855,8 +3883,8 @@ static void ECSIWindow_DragDividers(f32 x, f32 y)
         bool across = WINDOW.dragDividers[i].split->vertical;
         f32 middleX = x - WINDOW.dragDividerX;
         f32 middleY = y - WINDOW.dragDividerY;
-        f32 snappedX = across ? middleX : ECSILayout_SnapDivider(root, WINDOW.dragDividers, WINDOW.dragDividerCount, false, middleX);
-        f32 snappedY = across ? ECSILayout_SnapDivider(root, WINDOW.dragDividers, WINDOW.dragDividerCount, true, middleY) : middleY;
+        f32 snappedX = across ? middleX : ECSILayout_SnapDivider(root, WINDOW.dragDividers, WINDOW.dragDividerCount, false, middleX, &WINDOW.dragSnaps[i]);
+        f32 snappedY = across ? ECSILayout_SnapDivider(root, WINDOW.dragDividers, WINDOW.dragDividerCount, true, middleY, &WINDOW.dragSnaps[i]) : middleY;
         ECSILayout_MoveDivider(WINDOW.dragDividers[i].split, WINDOW.dragDividers[i].index, snappedX, snappedY);
     }
 
@@ -4268,13 +4296,6 @@ bool ECSIWindow_MenuContains(f32 x, f32 y)
     }
 
     return false;
-}
-
-void ECSIWindow_ShowDataDrag(const char *type, f32 x, f32 y)
-{
-    WINDOW.dataType = type;
-    WINDOW.dataWindow = type == nullptr ? nullptr : ECSIWindow_FindAt(x, y, &WINDOW.dataX, &WINDOW.dataY);
-    ECSILayout_RequestFrame();
 }
 
 SDL_WindowID ECSIWindow_ShowDialog(const ECSIDialogView *dialog)
