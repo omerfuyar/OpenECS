@@ -10,10 +10,11 @@ A submodule names one commit of its repository's `dev`, or of `main` for a relea
 1. On an OpenECS branch from `dev`, move each submodule that changed:
 
    ```sh
-   git -C std fetch origin dev && git -C std checkout --detach origin/dev
-   git -C examples fetch origin dev && git -C examples checkout --detach origin/dev
-   git submodule update --init --recursive std examples
+   git -C std fetch origin dev && git -C std checkout --detach origin/dev && git -C std submodule update --init --recursive
+   git -C examples fetch origin dev && git -C examples checkout --detach origin/dev && git -C examples submodule update --init --recursive
    ```
+
+   Do not run `git submodule update` on `std` or `examples` from OpenECS afterwards: it checks out the commits that OpenECS records, which undoes the move until it is committed.
 
    For a change that spans the repositories, check out the head of the branch of the same name instead (the pull-requests skill). Merged with a merge commit, that head stays in `dev`, so the submodule needs no second move.
 
