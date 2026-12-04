@@ -1469,8 +1469,36 @@ static void ECSIMenus_EraseSearch(void)
     ECSIMenus_ShowSearch();
 }
 
+/// @brief Takes the last word off the search, and the spaces after it, as Ctrl+Backspace does in a text field; the search goes when nothing is left.
+static void ECSIMenus_EraseSearchWord(void)
+{
+    usz length = SDL_strlen(MENUS.search);
+
+    while (length > 0 && MENUS.search[length - 1] == ' ')
+    {
+        length--;
+    }
+
+    while (length > 0 && MENUS.search[length - 1] != ' ')
+    {
+        length--;
+    }
+
+    if (length == 0)
+    {
+        SDL_free(MENUS.search);
+        MENUS.search = nullptr;
+    }
+    else
+    {
+        MENUS.search[length] = '\0';
+    }
+
+    ECSIMenus_ShowSearch();
+}
+
 /// @brief Handles a key pressed while a menu is open: Up and Down choose, Right opens a submenu or the next title menu, Return runs, Left and
-/// Escape close. While a search is typed, Backspace takes its last character, Escape clears it, and Space types, as text.
+/// Escape close. While a search is typed, Backspace takes its last character, Ctrl+Backspace its last word, Escape clears it, and Space types, as text.
 static void ECSIMenus_PressKey(SDL_Keycode key, usz deepest, usz selected, usz count)
 {
     if (MENUS.search != nullptr && (key == SDLK_BACKSPACE || key == SDLK_ESCAPE || key == SDLK_SPACE))
@@ -1480,6 +1508,10 @@ static void ECSIMenus_PressKey(SDL_Keycode key, usz deepest, usz selected, usz c
             SDL_free(MENUS.search);
             MENUS.search = nullptr;
             ECSIMenus_ShowSearch();
+        }
+        else if (key == SDLK_BACKSPACE && (SDL_GetModState() & SDL_KMOD_CTRL) != 0)
+        {
+            ECSIMenus_EraseSearchWord();
         }
         else if (key == SDLK_BACKSPACE)
         {

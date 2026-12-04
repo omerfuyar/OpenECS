@@ -618,6 +618,15 @@ SHUResult ECSISettings_ParseKey(const char *text, u32 *retKey, u32 *retModifiers
     return *retKey == SDLK_UNKNOWN ? SHUResult_ErrBadData : SHUResult_Ok;
 }
 
+void ECSISettings_FormatKey(u32 key, u32 modifiers, SHUSlice retText)
+{
+    SDL_assert(retText.data != nullptr);
+
+    // the modifiers in the order that the keys' texts use, as in "Ctrl+Shift+P"
+    SDL_snprintf(retText.data, retText.size, "%s%s%s%s%s", (modifiers & ECSModifier_Ctrl) != 0 ? "Ctrl+" : "", (modifiers & ECSModifier_Shift) != 0 ? "Shift+" : "",
+                 (modifiers & ECSModifier_Alt) != 0 ? "Alt+" : "", (modifiers & ECSModifier_Super) != 0 ? "Super+" : "", SDL_GetKeyName(key));
+}
+
 bool ECSIColor_ParseHex(const char *text, u32 *retColor)
 {
     SDL_assert(text != nullptr);

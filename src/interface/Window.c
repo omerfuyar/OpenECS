@@ -70,7 +70,6 @@
 /// @brief How long a panel dropped outside its OS window waits for the pointer to enter another one, where the system does not tell where windows are, in nanoseconds.
 #define OPENECS_PENDING_DROP_NANOSECONDS SDL_MS_TO_NS(400)
 /// @brief Most menus open at once: the panel menu and its submenus.
-#define OPENECS_MENU_DEPTH 4
 
 /// @brief Widest a message dialog is, and the room it keeps from the OS window's edges, in layout units.
 #define OPENECS_DIALOG_WIDTH 440.0f
@@ -278,7 +277,7 @@ static struct
     SDL_Cursor *cursors[SDL_SYSTEM_CURSOR_COUNT]; // made when first used
     SDL_SystemCursor cursor;                      // the pointer's shape now
 
-    ECSIMenuView menus[OPENECS_MENU_DEPTH]; // the panel menu, then its open submenus
+    ECSIMenuView *menus; // stb_ds array of the open menus: the first menu, then its submenus, as deep as they go
 
     const ECSIDialogView *dialog; // the message dialog that Input waits on, or nullptr
     ECSIOSWindow *dialogWindow;   // the OS window that shows it
@@ -1841,7 +1840,7 @@ static void ECSIWindow_DeclareMenuRow(const ECSIMenuView *menu, usz i)
 /// @brief Declares the open menus: the first menu, then its submenus over it. A menu longer than its OS window shows its rows scrolled.
 static void ECSIWindow_DeclareMenus(void)
 {
-    for (usz level = 0; level < OPENECS_MENU_DEPTH && WINDOW.menus[level].rows != nullptr; level++)
+    for (usz level = 0; level < arrlenu(WINDOW.menus) && WINDOW.menus[level].rows != nullptr; level++)
     {
         const ECSIMenuView *menu = &WINDOW.menus[level];
         SDL_FRect rect = menu->rect;
@@ -2967,10 +2966,12 @@ void ECSIWindow_Terminate(void)
 
     arrfree(WINDOW.windows);
 
-    for (usz i = 0; i < OPENECS_MENU_DEPTH; i++)
+    for (usz i = 0; i < arrlenu(WINDOW.menus); i++)
     {
         arrfree(WINDOW.menus[i].tops);
     }
+
+    arrfree(WINDOW.menus);
 
     for (usz i = 0; i < SDL_arraysize(WINDOW.cursors); i++)
     {
@@ -4085,22 +4086,27 @@ bool ECSIWindow_WheelTabs(f32 x, f32 y, f32 steps)
 
 void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const ECSIMenuRow *rows, usz count)
 {
-    SDL_assert(level < OPENECS_MENU_DEPTH);
-
     // a menu that closes or changes closes its submenus too
-    for (usz i = level; i < OPENECS_MENU_DEPTH; i++)
+    for (usz i = level; i < arrlenu(WINDOW.menus); i++)
     {
         arrfree(WINDOW.menus[i].tops);
-        WINDOW.menus[i] = (ECSIMenuView){0};
     }
 
-    ECSIMenuView *menu = &WINDOW.menus[level];
+    arrsetlen(WINDOW.menus, SDL_min(level, arrlenu(WINDOW.menus)));
     ECSILayout_RequestFrame();
 
     if (count == 0)
     {
         return;
     }
+
+    // a level whose menu had no entries is kept empty, so the levels stay in step with the menus' own
+    while (arrlenu(WINDOW.menus) <= level)
+    {
+        arrput(WINDOW.menus, (ECSIMenuView){0});
+    }
+
+    ECSIMenuView *menu = &WINDOW.menus[level];
 
     // the first menu opens in the OS window of its panel, or of the event that opens it, which a popup's window is not; its submenus open beside it
     if (level == 0)
@@ -4171,7 +4177,7 @@ static void ECSIWindow_ClampMenuScroll(ECSIMenuView *menu)
 
 void ECSIWindow_SelectMenuItem(usz level, usz index)
 {
-    SDL_assert(level < OPENECS_MENU_DEPTH);
+    SDL_assert(level < arrlenu(WINDOW.menus));
 
     ECSIMenuView *menu = &WINDOW.menus[level];
     menu->selected = index;
@@ -4191,7 +4197,7 @@ void ECSIWindow_SelectMenuItem(usz level, usz index)
 
 void ECSIWindow_ScrollMenu(usz level, i32 rows)
 {
-    SDL_assert(level < OPENECS_MENU_DEPTH);
+    SDL_assert(level < arrlenu(WINDOW.menus));
 
     ECSIMenuView *menu = &WINDOW.menus[level];
     menu->scroll += (f32)rows * menu->itemHeight;
@@ -4201,14 +4207,14 @@ void ECSIWindow_ScrollMenu(usz level, i32 rows)
 
 usz ECSIWindow_GetSelectedMenuItem(usz level)
 {
-    SDL_assert(level < OPENECS_MENU_DEPTH);
+    SDL_assert(level < arrlenu(WINDOW.menus));
 
     return WINDOW.menus[level].selected;
 }
 
 SDL_FRect ECSIWindow_MenuItemRect(usz level, usz index)
 {
-    SDL_assert(level < OPENECS_MENU_DEPTH);
+    SDL_assert(level < arrlenu(WINDOW.menus));
 
     const ECSIMenuView *menu = &WINDOW.menus[level];
     f32 top = index < arrlenu(menu->tops) ? menu->tops[index] : 0.0f;
@@ -4222,7 +4228,7 @@ SDL_FRect ECSIWindow_MenuItemRect(usz level, usz index)
 
 void ECSIWindow_MenuRect(usz level, SDL_FRect *retRect, usz *retWindow)
 {
-    SDL_assert(level < OPENECS_MENU_DEPTH);
+    SDL_assert(level < arrlenu(WINDOW.menus));
     SDL_assert(retRect != nullptr);
     SDL_assert(retWindow != nullptr);
 
@@ -4239,7 +4245,7 @@ void ECSIWindow_MenuRect(usz level, SDL_FRect *retRect, usz *retWindow)
 
 SDL_Window *ECSIWindow_GetMenuWindow(void)
 {
-    return WINDOW.menus[0].rows != nullptr && WINDOW.menuWindow != nullptr ? WINDOW.menuWindow->window : nullptr;
+    return arrlenu(WINDOW.menus) > 0 && WINDOW.menuWindow != nullptr ? WINDOW.menuWindow->window : nullptr;
 }
 
 ECSPanel ECSIWindow_MenuPanel(void)
@@ -4259,7 +4265,7 @@ bool ECSIWindow_MenuItemAt(f32 x, f32 y, usz *retLevel, usz *retIndex)
     }
 
     // submenus are drawn over their parents, so the deepest is checked first; a row scrolled out of its menu is on none
-    for (usz level = OPENECS_MENU_DEPTH; level > 0; level--)
+    for (usz level = arrlenu(WINDOW.menus); level > 0; level--)
     {
         const ECSIMenuView *menu = &WINDOW.menus[level - 1];
         SDL_FRect room = {menu->rect.x, menu->rect.y + ECSIWindow_Px(OPENECS_MENU_PADDING), menu->rect.w, ECSIWindow_MenuRoom(menu)};
@@ -4287,9 +4293,9 @@ bool ECSIWindow_MenuContains(f32 x, f32 y)
         return false;
     }
 
-    for (usz level = 0; level < OPENECS_MENU_DEPTH; level++)
+    for (usz level = 0; level < arrlenu(WINDOW.menus); level++)
     {
-        if (WINDOW.menus[level].rows != nullptr && ECSILayout_Contains(WINDOW.menus[level].rect, x, y))
+        if (ECSILayout_Contains(WINDOW.menus[level].rect, x, y))
         {
             return true;
         }
