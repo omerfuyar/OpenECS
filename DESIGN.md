@@ -580,7 +580,7 @@ After every operation:
 - The layout tree fills its OS window below the title bar, less a margin of `ecs.dividerSize` layout units at each edge, as wide as the gap between groups, so no group meets the window's edge.
 - If an OS window is too small for the fixed sizes of its children, the last children are clipped.
 - Dragging a divider next to a fixed-size child changes that child's fixed size.
-- A press on a divider's gap, or within 2 layout units beside it, over the edge of a group, drags it; the divider moves with the pointer from where it was pressed, so it does not jump. Moves over a divider go to no panel.
+- A press on a divider's gap, or within 2 layout units beside it, over the edge of a group, drags it; the divider moves with the pointer from where it was pressed, so it does not jump. Moves over a divider go to no panel, except to the panel that holds the pointer while a button pressed on it is held, such as while a slider is dragged: the dividers it passes then neither take the moves nor show their pointer's shape, nor are they highlighted.
 - Where splits meet, as a divider ends on a divider of the other direction, a press within `ecs.dividerSize` layout units of that end, and the 2 beside it, drags both dividers at once.
 - The dividers under the pointer, and those dragged, show a line of the accent colour, 2 layout units thick, along their middle. Where splits meet, a square of the accent colour marks where they cross.
 - A dragged divider lines up with the nearest of these places within 12 layout units of where the pointer would put it:
@@ -634,7 +634,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 
 - A press on a tab or a grip starts a drag once the pointer moves `ecs.dragThreshold` layout units. A press on the empty part of a tab row drags the whole group the same way. Escape cancels the drag.
 - A drop that would change nothing is not highlighted and does nothing: a panel on its own group or next to its own tab, a whole group on itself, or a group that fills the OS window on an edge of it.
-- The pointer shows a resize arrow over a divider and while it is dragged, a four-way arrow where splits meet (6.3), and a move arrow while a panel or group is dragged.
+- The pointer shows a resize arrow over a divider and while it is dragged, a four-way arrow where splits meet (6.3), and a move arrow while a panel or group is dragged. It keeps its shape while a panel holds it, as while a button pressed on a panel is held.
 - The drop place is highlighted while the panel is dragged.
 - A panel that splits another takes half of the other's place. A panel docked along an edge of the OS window takes a quarter of it.
 

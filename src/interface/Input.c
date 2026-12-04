@@ -785,8 +785,9 @@ static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
         return;
     }
 
-    // a move that the window takes, a drag or one over a grip, leaves the panels; so does one over no panel, such as over a divider or a tab row
-    if (ECSIWindow_PointerMove(motion->x, motion->y))
+    // a move that the window takes, a drag or one over a grip, leaves the panels; so does one over no panel, such as over a divider or a tab row.
+    // A panel that got the press keeps the pointer: the dividers and grips it passes neither take the move nor change the pointer's shape (DESIGN 6.3)
+    if (ECSIInput_PointerPanel() == nullptr && ECSIWindow_PointerMove(motion->x, motion->y))
     {
         ECSIPanels_SetPointer(ECSIInput_PointerPanel());
         return;
