@@ -194,6 +194,10 @@ function ecs.worker.send(value) end
 ---@field windowWidth number The window's width.
 ---@field windowHeight number The window's height.
 
+---A shape of the pointer, as ECSCursor names it in C: the arrow, the I-beam over typed text, the hand over a link, four arrows while something moves,
+---two arrows across or up and down, a cross, and a stroked circle where a drop cannot go.
+---@alias ecs.Cursor "default"|"text"|"pointer"|"move"|"resizeX"|"resizeY"|"crosshair"|"notAllowed"
+
 ---A panel: a handle of type ecs.panel. Its data are fields, and what it does are methods.
 ---@class ecs.Panel
 ---@field title string The title its tab shows; setting it changes the tab.
@@ -201,6 +205,7 @@ function ecs.worker.send(value) end
 ---@field type string Read only: the name of the panel's type, such as "canvas.view".
 ---@field workspace integer Read only: the number of the workspace that the panel is in, from 1, as ecs.workspace.getCurrent gives it.
 ---@field unsaved boolean Whether the panel has unsaved work, which shows a mark on its tab; before it closes, the user is asked to save it.
+---@field cursor ecs.Cursor The shape of the pointer while it is over the panel, or while the panel holds a press, such as "resizeX" over a number that a drag changes; elsewhere the core chooses. It stays until it is set again.
 ---@field place ecs.PanelPlace Read only: where the panel is in its OS window, and the window's size, in its surface pixels, so a popup's anchor can be anywhere in the window; zeros while it is not shown.
 ---@field badge string? Read only: the badge after the title, which setBadge sets, or nil.
 ---@field badgeColor string? Read only: the badge's colour, "#RRGGBBAA", or nil for the theme's text colour or no badge.

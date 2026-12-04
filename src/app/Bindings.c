@@ -2593,6 +2593,30 @@ static void ECSIBindings_PanelSetUnsaved(void *panel, bool unsaved)
     ECSPanel_SetUnsaved(panel, unsaved);
 }
 
+/// @brief The names of ECSCursor in Lua, in its order.
+static const char *const OPENECS_BINDINGS_CURSORS[ECSCursor_Count] = {"default", "text", "pointer", "move", "resizeX", "resizeY", "crosshair", "notAllowed"};
+
+static const char *ECSIBindings_PanelCursor(void *panel)
+{
+    ECSCursor cursor = ECSPanel_GetCursor(panel);
+    return cursor >= ECSCursor_Default && cursor < ECSCursor_Count ? OPENECS_BINDINGS_CURSORS[cursor] : "default";
+}
+
+static void ECSIBindings_PanelSetCursor(void *panel, const char *name)
+{
+    for (i32 i = 0; i < (i32)ECSCursor_Count; i++)
+    {
+        if (name != nullptr && SDL_strcmp(name, OPENECS_BINDINGS_CURSORS[i]) == 0)
+        {
+            ECSPanel_SetCursor(panel, (ECSCursor)i);
+            return;
+        }
+    }
+
+    ECS_Check(nullptr, false, "a panel's cursor is \"default\", \"text\", \"pointer\", \"move\", \"resizeX\", \"resizeY\", \"crosshair\" or \"notAllowed\", not '%s'",
+              name != nullptr ? name : "nil");
+}
+
 static void ECSIBindings_PanelRedrawDirect(void *panel)
 {
     ECSPanel_Redraw(panel);
@@ -2636,6 +2660,7 @@ static const ECSIBindingsMember OPENECS_BINDINGS_PANEL_FIELDS[] = {
     {"type", "ecs.panel.type", (ECSFunction)ECSIBindings_PanelType, "string(handle<ecs.panel> panel)"},
     {"workspace", "ecs.panel.workspace", (ECSFunction)ECSIBindings_PanelWorkspace, "int(handle<ecs.panel> panel)"},
     {"unsaved", "ecs.panel.unsaved", (ECSFunction)ECSIBindings_PanelUnsaved, "bool(handle<ecs.panel> panel)"},
+    {"cursor", "ecs.panel.cursor", (ECSFunction)ECSIBindings_PanelCursor, "string(handle<ecs.panel> panel)"},
     {"badge", "ecs.panel.badge", (ECSFunction)ECSIBindings_PanelBadge, "string(handle<ecs.panel> panel)"},
     {"badgeColor", "ecs.panel.badgeColor", (ECSFunction)ECSIBindings_PanelBadgeColor, "string(handle<ecs.panel> panel)"},
     {nullptr, nullptr, nullptr, nullptr},
@@ -2644,6 +2669,7 @@ static const ECSIBindingsMember OPENECS_BINDINGS_PANEL_FIELDS[] = {
 static const ECSIBindingsMember OPENECS_BINDINGS_PANEL_SETTERS[] = {
     {"title", "ecs.panel.setTitle", (ECSFunction)ECSIBindings_PanelSetTitle, "void(handle<ecs.panel> panel, string title)"},
     {"unsaved", "ecs.panel.setUnsaved", (ECSFunction)ECSIBindings_PanelSetUnsaved, "void(handle<ecs.panel> panel, bool unsaved)"},
+    {"cursor", "ecs.panel.setCursor", (ECSFunction)ECSIBindings_PanelSetCursor, "void(handle<ecs.panel> panel, string cursor)"},
     {nullptr, nullptr, nullptr, nullptr},
 };
 

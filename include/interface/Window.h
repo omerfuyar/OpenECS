@@ -97,6 +97,10 @@ SDL_Window *ECSIWindow_PopupWindowAt(SDL_Window *window, f32 x, f32 y, SDL_FRect
 /// @return The panel, or nullptr.
 ECSPanel ECSIWindow_PanelAt(f32 x, f32 y, f32 *retX, f32 *retY);
 
+/// @brief Shows a shape of the pointer, the system's own, which stays until another is shown.
+/// @param cursor The shape.
+void ECSIWindow_ShowCursor(ECSCursor cursor);
+
 /// @brief Gets how long the main loop may wait before the window is drawn again.
 /// @return -1 if no frame is needed or the window cannot be seen, 0 if a frame is due, or the milliseconds until the frame limit allows the next frame.
 i32 ECSIWindow_GetFrameWait(void);

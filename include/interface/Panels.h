@@ -33,12 +33,13 @@ struct ECSIPanel
     ECSValue *savedState; // the saved state the panel was created with; a placeholder keeps it to save it again
     u32 stateVersion;     // version of savedState
     bool needsDraw;
-    bool drawn;     // pixels type: its pixels hold the picture of its last Draw
-    f32 drawnScale; // the scale of its last Draw; 0 before the first
-    u32 drawnLook;  // the look of its last Draw, which changes with the settings
-    u32 drawnHeard; // its type's heard at its last Draw
-    bool unsaved;   // the panel has unsaved work
-    f32 x;          // rectangle in layout units, set by the layout
+    bool drawn;       // pixels type: its pixels hold the picture of its last Draw
+    f32 drawnScale;   // the scale of its last Draw; 0 before the first
+    u32 drawnLook;    // the look of its last Draw, which changes with the settings
+    u32 drawnHeard;   // its type's heard at its last Draw
+    bool unsaved;     // the panel has unsaved work
+    ECSCursor cursor; // the pointer's shape while the pointer is over it or it holds a press
+    f32 x;            // rectangle in layout units, set by the layout
     f32 y;
     f32 width;
     f32 height;
