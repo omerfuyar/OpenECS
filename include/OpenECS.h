@@ -141,6 +141,20 @@ typedef enum ECSModifier
     ECSModifier_AltGr = 1 << 4,
 } ECSModifier;
 
+/// @brief A shape of the pointer, which a panel shows while the pointer is over it or while it holds a press (ECSPanel_SetCursor).
+typedef enum ECSCursor
+{
+    ECSCursor_Default = 0, // the system's arrow
+    ECSCursor_Text,        // the I-beam, over text that is typed in
+    ECSCursor_Pointer,     // the hand, over a link
+    ECSCursor_Move,        // four arrows, while something moves anywhere
+    ECSCursor_ResizeX,     // two arrows across, as over a divider between side-by-side panels, and over a number that a drag changes
+    ECSCursor_ResizeY,     // two arrows up and down, as over a divider between stacked panels
+    ECSCursor_Crosshair,   // a cross, to point at a place exactly
+    ECSCursor_NotAllowed,  // a circle with a stroke, where what is dragged cannot go
+    ECSCursor_Count,
+} ECSCursor;
+
 /// @brief Type of an event.
 typedef enum ECSPanelEventType
 {
@@ -1131,6 +1145,19 @@ OPENECS_EXPORT void ECSTimer_Stop(ECSTimer *timer);
 /// @param unsaved true if the panel has unsaved work.
 /// @lua panel.unsaved
 OPENECS_EXPORT void ECSPanel_SetUnsaved(ECSPanel panel, bool unsaved);
+
+/// @brief Sets the shape of the pointer that a panel shows while the pointer is over it, or while it holds a press, such as ECSCursor_ResizeX over a
+/// number that a drag changes. Elsewhere, and over the core's own parts, the core chooses. It stays until the panel sets another. Main thread only.
+/// @param panel The panel.
+/// @param cursor The shape, from ECSCursor_Default to ECSCursor_NotAllowed.
+/// @lua panel.cursor
+OPENECS_EXPORT void ECSPanel_SetCursor(ECSPanel panel, ECSCursor cursor);
+
+/// @brief Gets the shape of the pointer that a panel shows (ECSPanel_SetCursor). Main thread only.
+/// @param panel The panel.
+/// @return The shape.
+/// @lua panel.cursor
+OPENECS_EXPORT ECSCursor ECSPanel_GetCursor(ECSPanel panel);
 
 /// @brief Gets whether a panel is marked as having unsaved work. Main thread only.
 /// @param panel The panel.

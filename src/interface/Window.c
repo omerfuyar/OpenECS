@@ -186,6 +186,7 @@ typedef struct ECSIOSWindow
     f32 width; // in layout units
     f32 height;
     ECSIDrawnTab *tabs;             // stb_ds array of the tabs drawn in its last frame
+    char **frameTexts;              // stb_ds array of texts made for its last frame, such as a fault broken to its panel's width, which Clay reads until the frame is drawn
     ECSIDrawnTitleItem *titleItems; // stb_ds array of the parts of the title bar drawn in its last frame
     f32 titleRight;                 // where the parts at the right start: the workspaces' menu, or the window buttons
     bool hintSlides;                // its hint slid in its last frame, so frames follow
@@ -341,6 +342,88 @@ static Clay_String ECSIWindow_ClayText(const char *text)
 static void ECSIWindow_ClayError(Clay_ErrorData error)
 {
     SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Clay: %.*s", (int)error.errorText.length, error.errorText.chars);
+}
+
+/// @brief Frees the texts an OS window made for its last frame.
+static void ECSIWindow_FreeTexts(ECSIOSWindow *osWindow)
+{
+    for (usz i = 0; i < arrlenu(osWindow->frameTexts); i++)
+    {
+        SDL_free(osWindow->frameTexts[i]);
+    }
+
+    arrfree(osWindow->frameTexts);
+}
+
+/// @brief Gives a text with a line break inside each word wider than a width, as Clay breaks lines only between words, so a long path wraps
+/// too, and two spaces for each tab; the OS window keeps it until its next frame. Gives the text itself when it cannot be copied.
+static const char *ECSIWindow_BreakWords(ECSIOSWindow *osWindow, const char *text, f32 width, u16 fontSize)
+{
+    usz length = SDL_strlen(text);
+    char *broken = nullptr;
+    TTF_SetFontSize(WINDOW.font, fontSize);
+
+    for (usz i = 0; i < length;)
+    {
+        // a word runs to a space or a line break, which Clay breaks at itself
+        usz end = i;
+
+        while (end < length && text[end] != ' ' && text[end] != '\n' && text[end] != '\t')
+        {
+            end++;
+        }
+
+        while (i < end)
+        {
+            int measured = 0;
+            size_t fits = 0;
+            TTF_MeasureString(WINDOW.font, text + i, end - i, (int)SDL_max(width, 1.0f), &measured, &fits);
+
+            if (fits >= end - i)
+            {
+                break;
+            }
+
+            // at least one character goes on each line, whole: a UTF-8 character's following bytes are 10xxxxxx
+            fits = fits > 0 ? fits : 1;
+
+            while (i + fits < end && ((u8)text[i + fits] & 0xC0) == 0x80)
+            {
+                fits++;
+            }
+
+            SDL_memcpy(arraddnptr(broken, fits), text + i, fits);
+            arrput(broken, '\n');
+            i += fits;
+        }
+
+        SDL_memcpy(arraddnptr(broken, end - i), text + i, end - i);
+
+        // the font has no tab, which a traceback indents its lines with: two spaces stand for it
+        if (end < length && text[end] == '\t')
+        {
+            arrput(broken, ' ');
+            arrput(broken, ' ');
+        }
+        else if (end < length)
+        {
+            arrput(broken, text[end]);
+        }
+
+        i = end + (end < length ? 1 : 0);
+    }
+
+    arrput(broken, '\0');
+    char *copy = SDL_strdup(broken);
+    arrfree(broken);
+
+    if (copy == nullptr)
+    {
+        return text;
+    }
+
+    arrput(osWindow->frameTexts, copy);
+    return copy;
 }
 
 /// @brief Measures text for Clay, with the core's font.
@@ -854,6 +937,23 @@ static void ECSIWindow_ArmDrag(ECSPanel panel, f32 x, f32 y)
 }
 
 /// @brief Sets the pointer's shape, if it changed.
+/// @brief Gives the system's shape of the pointer for a panel's.
+static SDL_SystemCursor ECSIWindow_SystemCursorOf(ECSCursor cursor)
+{
+    static const SDL_SystemCursor SHAPES[ECSCursor_Count] = {
+        SDL_SYSTEM_CURSOR_DEFAULT,
+        SDL_SYSTEM_CURSOR_TEXT,
+        SDL_SYSTEM_CURSOR_POINTER,
+        SDL_SYSTEM_CURSOR_MOVE,
+        SDL_SYSTEM_CURSOR_EW_RESIZE,
+        SDL_SYSTEM_CURSOR_NS_RESIZE,
+        SDL_SYSTEM_CURSOR_CROSSHAIR,
+        SDL_SYSTEM_CURSOR_NOT_ALLOWED,
+    };
+
+    return cursor >= ECSCursor_Default && cursor < ECSCursor_Count ? SHAPES[cursor] : SDL_SYSTEM_CURSOR_DEFAULT;
+}
+
 static void ECSIWindow_SetCursor(SDL_SystemCursor cursor)
 {
     if (cursor == WINDOW.cursor)
@@ -870,6 +970,11 @@ static void ECSIWindow_SetCursor(SDL_SystemCursor cursor)
     {
         WINDOW.cursor = cursor;
     }
+}
+
+void ECSIWindow_ShowCursor(ECSCursor cursor)
+{
+    ECSIWindow_SetCursor(ECSIWindow_SystemCursorOf(cursor));
 }
 
 #pragma endregion Dragging
@@ -1466,7 +1571,8 @@ static void ECSIWindow_DeclareGroup(ECSINode *group, void *userData)
                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
             },
             .backgroundColor = WINDOW.colors[ECSIColor_Placeholder],
-            .clip = {.horizontal = true, .vertical = true},
+            // only down: Clay scrolls a clipped axis and so never narrows a text along it, which then would not wrap
+            .clip = {.vertical = true},
             .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {panel->x, panel->y}},
         })
         {
@@ -1478,9 +1584,11 @@ static void ECSIWindow_DeclareGroup(ECSINode *group, void *userData)
             // a fault, or the misuse that disabled the plugin
             const char *why = panel->fault != nullptr ? panel->fault : ECSIPlugins_GetMisuse(panel->typeName);
 
+            // a traceback's paths are words wider than the panel, which Clay alone would not break
             if (why != nullptr)
             {
-                CLAY_TEXT(ECSIWindow_ClayText(why), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize}));
+                f32 room = panel->width - 2.0f * (f32)ECSIWindow_Spacing(16);
+                CLAY_TEXT(ECSIWindow_ClayText(ECSIWindow_BreakWords(osWindow, why, room, (u16)WINDOW.fontSize)), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize}));
             }
         }
     }
@@ -1884,6 +1992,7 @@ static Clay_RenderCommandArray ECSIWindow_DeclareInterface(ECSIOSWindow *osWindo
     bool focusWindow = focusRoot == root || (focusRoot == nullptr && osWindow->rootID == 0);
 
     arrfree(osWindow->tabs);
+    ECSIWindow_FreeTexts(osWindow);
     CLAY(CLAY_ID("Root"), {.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}})
     {
         if (WINDOW.titleBar)
@@ -1992,6 +2101,7 @@ static void ECSIWindow_CloseOS(ECSIOSWindow *osWindow)
     }
 
     arrfree(osWindow->tabs);
+    ECSIWindow_FreeTexts(osWindow);
     arrfree(osWindow->titleItems);
 
     // Clay keeps the context it used last; one in freed memory must never be current
@@ -3906,10 +4016,13 @@ static bool ECSIWindow_MoveOverDividers(f32 x, f32 y)
         count = ECSILayout_DividersAt(ECSIWindow_RootOf(WINDOW.eventWindow), x, y, dividers);
     }
 
-    ECSIWindow_SetCursor(count == 2        ? SDL_SYSTEM_CURSOR_MOVE
-                         : count == 1      ? (dividers[0].split->vertical ? SDL_SYSTEM_CURSOR_NS_RESIZE : SDL_SYSTEM_CURSOR_EW_RESIZE)
-                         : WINDOW.dragging ? SDL_SYSTEM_CURSOR_MOVE
-                                           : SDL_SYSTEM_CURSOR_DEFAULT);
+    // elsewhere, the panel under the pointer chooses its shape (ECSPanel_SetCursor)
+    ECSPanel under = count == 0 && !WINDOW.dragging ? ECSILayout_PanelAt(ECSIWindow_RootOf(WINDOW.eventWindow), x, y) : nullptr;
+    ECSIWindow_SetCursor(count == 2         ? SDL_SYSTEM_CURSOR_MOVE
+                         : count == 1       ? (dividers[0].split->vertical ? SDL_SYSTEM_CURSOR_NS_RESIZE : SDL_SYSTEM_CURSOR_EW_RESIZE)
+                         : WINDOW.dragging  ? SDL_SYSTEM_CURSOR_MOVE
+                         : under != nullptr ? ECSIWindow_SystemCursorOf(under->cursor)
+                                            : SDL_SYSTEM_CURSOR_DEFAULT);
 
     // the dividers under the pointer, or dragged, are highlighted
     if (count != WINDOW.hoverDividerCount || WINDOW.hoverWindow != WINDOW.eventWindow || SDL_memcmp(dividers, WINDOW.hoverDividers, count * sizeof(ECSIDivider)) != 0)

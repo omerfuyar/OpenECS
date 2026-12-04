@@ -1,4 +1,5 @@
 #include "interface/Panels.h"
+#include "interface/Window.h"
 
 #include "base/Log.h"
 #include "base/Profile.h"
@@ -871,6 +872,12 @@ void ECSIPanels_SetPointer(ECSPanel panel)
     }
 
     PANELS.pointer = panel;
+
+    // the pointer takes the shape of the panel that has it now; with none, as over a divider or a tab, the core has chosen it
+    if (panel != nullptr)
+    {
+        ECSIWindow_ShowCursor(panel->cursor);
+    }
 }
 
 bool ECSIPanel_Accepts(ECSPanel panel, const char *type)
@@ -1390,6 +1397,27 @@ SHUResult ECSIPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc,
     shput(PANELS.types, fullName, type);
 
     return SHUResult_Ok;
+}
+
+void ECSPanel_SetCursor(ECSPanel panel, ECSCursor cursor)
+{
+    ECSILog_Check(panel != nullptr);
+    ECSILog_Check(cursor >= ECSCursor_Default && cursor < ECSCursor_Count);
+
+    panel->cursor = cursor;
+
+    // the panel that has the pointer shows it at once, such as when a drag starts on a press
+    if (PANELS.pointer == panel)
+    {
+        ECSIWindow_ShowCursor(cursor);
+    }
+}
+
+ECSCursor ECSPanel_GetCursor(ECSPanel panel)
+{
+    ECSILog_Check(panel != nullptr, ECSCursor_Default);
+
+    return panel->cursor;
 }
 
 bool ECSPanel_GetUnsaved(ECSPanel panel)
