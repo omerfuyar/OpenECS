@@ -71,8 +71,10 @@ static struct
     bool test;               // true when the program runs a test: no user files, no last session, nothing saved
     bool definitions;        // true when the program only writes definition files: no display, nothing opened or saved
     char *userPlugins;       // the user's plugin folder, or nullptr
+    char *logFile;           // the log file, in OpenECS's folder, or nullptr
     char *firstPartyPlugins; // the first-party plugins shipped with OpenECS
     const char *pluginFolders[3];
+    const char *pluginOrigins[3]; // for each folder, where its plugins come from: "tool", "user" or "openecs"
     usz pluginFolderCount;
     struct
     {
@@ -332,11 +334,13 @@ static void ECSIApp_LoadPlugins(const ECSIPresetInfo *preset)
     // the folders are kept, as plugins are enabled later too
     const char *const *folders = APP.pluginFolders;
     const char *candidates[] = {preset->pluginsFolder, APP.userPlugins, APP.firstPartyPlugins};
+    const char *origins[] = {"tool", "user", "openecs"};
 
     for (usz i = 0; i < SDL_arraysize(candidates); i++)
     {
         if (candidates[i] != nullptr)
         {
+            APP.pluginOrigins[APP.pluginFolderCount] = origins[i];
             APP.pluginFolders[APP.pluginFolderCount++] = candidates[i];
         }
     }
@@ -461,7 +465,7 @@ static void ECSIApp_FindUserFolders(void)
     if (APP.folder != nullptr && SDL_CreateDirectory(APP.folder) && SDL_asprintf(&logPath, "%s%s", APP.folder, OPENECS_LOG_FILE) >= 0)
     {
         ECSILog_OpenFile(logPath);
-        SDL_free(logPath);
+        APP.logFile = logPath;
     }
 
     if (APP.folder != nullptr && (SDL_asprintf(&APP.presetsFolder, "%s%s", APP.folder, OPENECS_PRESETS_FOLDER) < 0 || SDL_asprintf(&APP.toolsFolder, "%s%s", APP.folder, OPENECS_TOOLS_FOLDER) < 0))
@@ -659,6 +663,49 @@ static SHUResult ECSIApp_WritePluginDefinitions(ECSPlugin plugin, void *data)
 }
 
 #pragma endregion Source Only
+
+const char *ECSPath_GetKnown(ECSKnownPath path)
+{
+    ECSILog_Check(path >= 0 && path < ECSKnownPath_Count, nullptr);
+
+    switch (path)
+    {
+    case ECSKnownPath_OpenECS:
+        return APP.folder;
+    case ECSKnownPath_Presets:
+        return APP.presetsFolder;
+    case ECSKnownPath_Plugins:
+        return APP.userPlugins;
+    case ECSKnownPath_Tool:
+        return APP.toolFolder;
+    case ECSKnownPath_Install:
+        return SDL_GetBasePath();
+    case ECSKnownPath_Log:
+        return APP.logFile;
+    default:
+        return nullptr;
+    }
+}
+
+SHUResult ECSApp_OpenURL(const char *url)
+{
+    ECSILog_Check(url != nullptr, SHUResult_ErrAssertion);
+
+    // a test opens no program of the system's, which would outlive it
+    if (APP.test)
+    {
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "A test opens no URL: '%s'.", url);
+        return SHUResult_Ok;
+    }
+
+    if (!SDL_OpenURL(url))
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot open '%s': %s", url, SDL_GetError());
+        return SHUResult_ErrInternal;
+    }
+
+    return SHUResult_Ok;
+}
 
 void ECSApp_Quit(void)
 {
@@ -870,6 +917,7 @@ int ECSIApp_Install(const ECSIArguments *arguments)
     SDL_free(APP.presetPath);
     SDL_free(APP.folder);
     SDL_free(APP.presetsFolder);
+    SDL_free(APP.logFile);
     SDL_free(APP.toolsFolder);
     ECSILua_Terminate();
     ECSISanitizers_CheckLeaks();
@@ -1299,7 +1347,7 @@ static void ECSIApp_ReadReloadSettings(void *data)
 SHUResult ECSPlugins_List(ECSValue *retList)
 {
     ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
-    return ECSIPlugins_List(APP.pluginFolders, APP.pluginFolderCount, retList);
+    return ECSIPlugins_List(APP.pluginFolders, APP.pluginOrigins, APP.pluginFolderCount, retList);
 }
 
 int ECSIApp_Run(void)
@@ -1445,6 +1493,7 @@ ECSIRestart ECSIApp_Stop(void)
     SDL_free(APP.toolsFolder);
     SDL_free(APP.toolFolder);
     SDL_free(APP.userPlugins);
+    SDL_free(APP.logFile);
     SDL_free(APP.firstPartyPlugins);
 
     for (usz i = 0; i < arrlenu(APP.pluginRequests); i++)

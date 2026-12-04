@@ -47,6 +47,7 @@ static const ECSIFieldRule OPENECS_PRESET_RULES[] = {
     {"enabled", ECSIFieldType_Table, false},
     {"disabled", ECSIFieldType_Table, false},
     {"preset", ECSIFieldType_String, false},
+    {"presetPanels", ECSIFieldType_Table, false},
 };
 
 /// @brief The fields that a session keeps when its preset gives the others again: what the user made, and the name of the preset (DESIGN 13.5).
@@ -827,6 +828,287 @@ static const ECSValue *ECSISession_FindWorkspace(const ECSValue *file, const cha
     return nullptr;
 }
 
+/// @brief Counts the panels of each type in a layout node and the nodes inside it, into a table of a count by type.
+static SHUResult ECSISession_CountPanels(ECSValue *counts, const ECSValue *node)
+{
+    const ECSValue *panels = ECSValue_GetTableField(node, "panels");
+
+    for (usz i = 0; i < ECSValue_GetListCount(panels); i++)
+    {
+        const char *type = ECSValue_GetString(ECSValue_GetTableField(ECSValue_GetListItem(panels, i), "type"), "");
+        i64 before = ECSValue_GetInteger(ECSValue_GetTableField(counts, type), 0);
+        ECSValue *count = nullptr;
+        SHU_ReturnResult(ECSValue_SetTableField(counts, type, &count));
+        ECSValue_SetInteger(count, before + 1);
+    }
+
+    // a group's panels are its own; a split's are its children's
+    for (usz i = 0; panels == nullptr && i < ECSValue_GetListCount(node); i++)
+    {
+        SHU_ReturnResult(ECSISession_CountPanels(counts, ECSValue_GetListItem(node, i)));
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief Counts the panels of each type in each workspace of a file, by the workspace's name: what a session saves as presetPanels, so the next start
+/// tells a panel that its preset added since from one that the user closed (DESIGN 13.5). A second workspace of a name is left out.
+static SHUResult ECSISession_CountWorkspaces(ECSValue *retCounts, const ECSValue *file)
+{
+    const ECSValue *workspaces = ECSValue_GetTableField(file, "workspaces");
+    ECSValue_SetTable(retCounts);
+
+    for (usz i = 0; i < ECSValue_GetListCount(workspaces); i++)
+    {
+        const ECSValue *workspace = ECSValue_GetListItem(workspaces, i);
+        const char *name = ECSValue_GetString(ECSValue_GetTableField(workspace, "name"), "");
+        const ECSValue *windows = ECSValue_GetTableField(workspace, "windows");
+        ECSValue *counts = nullptr;
+
+        if (ECSValue_GetTableField(retCounts, name) != nullptr)
+        {
+            continue;
+        }
+
+        SHU_ReturnResult(ECSValue_SetTableField(retCounts, name, &counts));
+        ECSValue_SetTable(counts);
+
+        for (usz j = 0; j < ECSValue_GetListCount(windows); j++)
+        {
+            SHU_ReturnResult(ECSISession_CountPanels(counts, ECSValue_GetListItem(windows, j)));
+        }
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief A panel's place in a layout: its group, its index among the group's panels, and the split that holds the group, with the group's index there.
+typedef struct ECSISessionPlace
+{
+    const ECSValue *group;
+    usz index;
+    const ECSValue *parent; // nullptr for a window's root
+    usz child;
+} ECSISessionPlace;
+
+/// @brief Lists the places of a node's panels, in the order the layout holds them: each group's from its first tab, the groups from the first split's
+/// first child. Free the list with arrfree.
+static void ECSISession_ListPlaces(ECSISessionPlace **places, const ECSValue *node, const ECSValue *parent, usz child)
+{
+    const ECSValue *panels = ECSValue_GetTableField(node, "panels");
+
+    for (usz i = 0; i < ECSValue_GetListCount(panels); i++)
+    {
+        ECSISessionPlace place = {.group = node, .index = i, .parent = parent, .child = child};
+        arrput(*places, place);
+    }
+
+    for (usz i = 0; panels == nullptr && i < ECSValue_GetListCount(node); i++)
+    {
+        ECSISession_ListPlaces(places, ECSValue_GetListItem(node, i), node, i);
+    }
+}
+
+/// @brief The type of the panel at a place.
+static const char *ECSISession_TypeAt(ECSISessionPlace place)
+{
+    return ECSValue_GetString(ECSValue_GetTableField(ECSValue_GetListItem(ECSValue_GetTableField(place.group, "panels"), place.index), "type"), "");
+}
+
+/// @brief Puts a copy of an item into a table's list, after the item at an index, and keeps the table's named fields.
+static SHUResult ECSISession_InsertItem(ECSValue *table, usz after, const ECSValue *added)
+{
+    ECSValue *copy = nullptr;
+    SHU_ReturnResult(ECSValue_Create(&copy));
+    ECSValue_SetTable(copy);
+    SHUResult result = SHUResult_Ok;
+
+    for (usz i = 0; !result && i < ECSValue_GetTableFieldCount(table); i++)
+    {
+        const char *name = nullptr;
+        const ECSValue *field = ECSValue_GetTableFieldAt(table, i, &name);
+        ECSValue *target = nullptr;
+        result = ECSValue_SetTableField(copy, name, &target);
+        result = result ? result : ECSValue_Copy(target, field);
+    }
+
+    for (usz i = 0; !result && i < ECSValue_GetListCount(table); i++)
+    {
+        ECSValue *item = nullptr;
+        result = ECSValue_AddListItem(copy, &item);
+        result = result ? result : ECSValue_Copy(item, ECSValue_GetListItem(table, i));
+
+        if (!result && i == after)
+        {
+            result = ECSValue_AddListItem(copy, &item);
+            result = result ? result : ECSValue_Copy(item, added);
+        }
+    }
+
+    result = result ? result : ECSValue_Copy(table, copy);
+    ECSValue_Destroy(&copy);
+    return result;
+}
+
+/// @brief Puts a copy of a panel into a group of a session's workspace, after the panel at an index, and keeps the tab that the group showed.
+static SHUResult ECSISession_InsertPanel(ECSValue *group, usz after, const ECSValue *panel)
+{
+    SHU_ReturnResult(ECSISession_InsertItem((ECSValue *)ECSValue_GetTableField(group, "panels"), after, panel));
+
+    // shown counts from 1; a tab after the new one moves along
+    const ECSValue *shown = ECSValue_GetTableField(group, "shown");
+
+    if (shown != nullptr && ECSValue_GetInteger(shown, 1) - 1 > (i64)after)
+    {
+        ECSValue_SetInteger((ECSValue *)shown, ECSValue_GetInteger(shown, 1) + 1);
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief Counts a panel of the preset's workspace among those of its type, and tells whether it is new: whether the preset holds more of its type than
+/// seen counts, up to it.
+static SHUResult ECSISession_CountNew(ECSValue *counts, const ECSValue *seen, const char *type, bool *retNew)
+{
+    i64 count = ECSValue_GetInteger(ECSValue_GetTableField(counts, type), 0) + 1;
+    ECSValue *field = nullptr;
+    SHU_ReturnResult(ECSValue_SetTableField(counts, type, &field));
+    ECSValue_SetInteger(field, count);
+    *retNew = count > ECSValue_GetInteger(ECSValue_GetTableField(seen, type), 0);
+    return SHUResult_Ok;
+}
+
+/// @brief Finds the first panel of a session's workspace whose type is the type of a panel of the preset's.
+static bool ECSISession_FindHeld(const ECSISessionPlace *held, ECSISessionPlace wanted, ECSISessionPlace *retPlace)
+{
+    for (usz h = 0; h < arrlenu(held); h++)
+    {
+        if (SDL_strcmp(ECSISession_TypeAt(held[h]), ECSISession_TypeAt(wanted)) == 0)
+        {
+            *retPlace = held[h];
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// @brief Finds the nearest neighbour in the preset of its panel at an index that the session's workspace holds: a tab of its group there, then a panel
+/// before it, the nearest first, then one after it.
+static bool ECSISession_FindNeighbour(const ECSISessionPlace *wanted, usz index, const ECSISessionPlace *held, ECSISessionPlace *retPlace)
+{
+    for (usz j = 0; j < arrlenu(wanted); j++)
+    {
+        if (j != index && wanted[j].group == wanted[index].group && ECSISession_FindHeld(held, wanted[j], retPlace))
+        {
+            return true;
+        }
+    }
+
+    for (usz j = index; j-- > 0;)
+    {
+        if (ECSISession_FindHeld(held, wanted[j], retPlace))
+        {
+            return true;
+        }
+    }
+
+    for (usz j = index + 1; j < arrlenu(wanted); j++)
+    {
+        if (ECSISession_FindHeld(held, wanted[j], retPlace))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// @brief Puts a new panel of the preset's into a session's workspace, beside its neighbour there: alone in its group in the preset, such as a bar, as
+/// that group beside the neighbour's in a split that goes the same way as the preset's; else as a tab after the neighbour; or, without one, as the last
+/// tab of the workspace's first group.
+static SHUResult ECSISession_AddPanel(ECSISessionPlace wanted, ECSISessionPlace beside, bool found)
+{
+    const ECSValue *panels = ECSValue_GetTableField(wanted.group, "panels");
+    const char *wantedWay = ECSValue_GetString(ECSValue_GetTableField(wanted.parent, "split"), nullptr);
+    const char *heldWay = ECSValue_GetString(ECSValue_GetTableField(beside.parent, "split"), nullptr);
+
+    if (found && ECSValue_GetListCount(panels) == 1 && wantedWay != nullptr && heldWay != nullptr && SDL_strcmp(wantedWay, heldWay) == 0)
+    {
+        return ECSISession_InsertItem((ECSValue *)beside.parent, beside.child, wanted.group);
+    }
+
+    usz after = found ? beside.index : ECSValue_GetListCount(ECSValue_GetTableField(beside.group, "panels")) - 1;
+    return ECSISession_InsertPanel((ECSValue *)beside.group, after, ECSValue_GetListItem(panels, wanted.index));
+}
+
+/// @brief Adds to a session's workspace the panels that its preset's workspace of the same name added since the session was saved (DESIGN 13.5): a
+/// panel of a type that the preset holds more of than seen counts, each beside its neighbour (ECSISession_AddPanel). A panel that the user closed was
+/// seen, so it stays closed.
+static SHUResult ECSISession_MergeWorkspace(ECSValue *workspace, const ECSValue *preset, const ECSValue *seen)
+{
+    ECSISessionPlace *wanted = nullptr;
+    ECSISessionPlace *held = nullptr;
+    ECSValue *counts = nullptr;
+    const ECSValue *presetWindows = ECSValue_GetTableField(preset, "windows");
+    const ECSValue *windows = ECSValue_GetTableField(workspace, "windows");
+    SHU_ReturnResult(ECSValue_Create(&counts));
+    ECSValue_SetTable(counts);
+    SHUResult result = SHUResult_Ok;
+
+    for (usz i = 0; i < ECSValue_GetListCount(presetWindows); i++)
+    {
+        ECSISession_ListPlaces(&wanted, ECSValue_GetListItem(presetWindows, i), nullptr, 0);
+    }
+
+    for (usz i = 0; !result && i < arrlenu(wanted); i++)
+    {
+        bool added = false;
+        result = ECSISession_CountNew(counts, seen, ECSISession_TypeAt(wanted[i]), &added);
+
+        // the session's panels now, with the ones added before this one, which the places of a change leave behind
+        arrsetlen(held, 0);
+
+        for (usz j = 0; added && j < ECSValue_GetListCount(windows); j++)
+        {
+            ECSISession_ListPlaces(&held, ECSValue_GetListItem(windows, j), nullptr, 0);
+        }
+
+        if (!result && arrlenu(held) > 0)
+        {
+            ECSISessionPlace beside = held[0];
+            bool found = ECSISession_FindNeighbour(wanted, i, held, &beside);
+            result = ECSISession_AddPanel(wanted[i], beside, found);
+        }
+    }
+
+    arrfree(wanted);
+    arrfree(held);
+    ECSValue_Destroy(&counts);
+    return result;
+}
+
+/// @brief Adds whole the workspaces of a preset that a session did not see, after the session's (DESIGN 13.5).
+static SHUResult ECSISession_AddWorkspaces(ECSValue *workspaces, const ECSValue *session, const ECSValue *preset, const ECSValue *seen)
+{
+    const ECSValue *presetWorkspaces = ECSValue_GetTableField(preset, "workspaces");
+
+    for (usz i = 0; i < ECSValue_GetListCount(presetWorkspaces); i++)
+    {
+        const ECSValue *added = ECSValue_GetListItem(presetWorkspaces, i);
+        const char *name = ECSValue_GetString(ECSValue_GetTableField(added, "name"), "");
+        ECSValue *workspace = nullptr;
+
+        if (ECSValue_GetTableField(seen, name) == nullptr && ECSISession_FindWorkspace(session, name) == nullptr)
+        {
+            SHU_ReturnResult(ECSValue_AddListItem(workspaces, &workspace));
+            SHU_ReturnResult(ECSValue_Copy(workspace, added));
+        }
+    }
+
+    return SHUResult_Ok;
+}
+
 /// @brief Copies a session's workspaces, each with the keys of the preset's workspace of the same name. A workspace that the preset does not have keeps its own keys.
 static SHUResult ECSISession_JoinWorkspaces(ECSValue *retWorkspaces, const ECSValue *session, const ECSValue *preset)
 {
@@ -834,19 +1116,49 @@ static SHUResult ECSISession_JoinWorkspaces(ECSValue *retWorkspaces, const ECSVa
     const ECSValue *workspaces = ECSValue_GetTableField(session, "workspaces");
     ECSValue_SetTable(retWorkspaces);
 
-    for (usz i = 0; i < ECSValue_GetListCount(workspaces); i++)
-    {
-        const ECSValue *saved = ECSValue_GetListItem(workspaces, i);
-        const ECSValue *named = ECSISession_FindWorkspace(preset, ECSValue_GetString(ECSValue_GetTableField(saved, "name"), ""));
-        ECSValue *workspace = nullptr;
+    // what the preset held when the session was saved; a session saved before presetPanels counts its own panels, so only what it lacks is new
+    ECSValue *ownCounts = nullptr;
+    const ECSValue *seen = ECSValue_GetTableField(session, "presetPanels");
 
-        SHU_ReturnResult(ECSValue_AddListItem(retWorkspaces, &workspace));
-        ECSValue_SetTable(workspace);
-        SHU_ReturnResult(ECSISession_CopyFields(workspace, saved, keys, SDL_arraysize(keys)));
-        SHU_ReturnResult(ECSISession_CopyNamedField(workspace, named != nullptr ? named : saved, "keys"));
+    if (seen == nullptr)
+    {
+        SHU_ReturnResult(ECSValue_Create(&ownCounts));
+        SHUResult counted = ECSISession_CountWorkspaces(ownCounts, session);
+        SHU_ReturnResult(counted, ECSValue_Destroy(&ownCounts););
+        seen = ownCounts;
     }
 
-    return SHUResult_Ok;
+    SHUResult result = SHUResult_Ok;
+
+    for (usz i = 0; !result && i < ECSValue_GetListCount(workspaces); i++)
+    {
+        const ECSValue *saved = ECSValue_GetListItem(workspaces, i);
+        const char *name = ECSValue_GetString(ECSValue_GetTableField(saved, "name"), "");
+        const ECSValue *named = ECSISession_FindWorkspace(preset, name);
+        ECSValue *workspace = nullptr;
+
+        result = ECSValue_AddListItem(retWorkspaces, &workspace);
+
+        if (!result)
+        {
+            ECSValue_SetTable(workspace);
+        }
+
+        result = result ? result : ECSISession_CopyFields(workspace, saved, keys, SDL_arraysize(keys));
+        result = result ? result : ECSISession_CopyNamedField(workspace, named != nullptr ? named : saved, "keys");
+
+        // the panels that the preset added since, beside their neighbours; a workspace of the session's own has none (DESIGN 13.5)
+        if (!result && named != nullptr)
+        {
+            const ECSValue *seenCounts = ECSValue_GetTableField(seen, name);
+            result = seenCounts == nullptr ? SHUResult_Ok : ECSISession_MergeWorkspace(workspace, named, seenCounts);
+        }
+    }
+
+    // a workspace that the preset added since, which the session did not see, comes whole after the session's
+    result = result ? result : ECSISession_AddWorkspaces(retWorkspaces, session, preset, seen);
+    ECSValue_Destroy(&ownCounts);
+    return result;
 }
 
 /// @brief Makes the file a session is applied from: the preset's fields, with what the user made from the session (DESIGN 13.5).
@@ -865,7 +1177,12 @@ static SHUResult ECSISession_JoinFiles(ECSValue *retFile, const ECSValue *sessio
     }
 
     SHU_ReturnResult(ECSValue_SetTableField(retFile, "workspaces", &workspaces));
-    return ECSISession_JoinWorkspaces(workspaces, session, preset);
+    SHU_ReturnResult(ECSISession_JoinWorkspaces(workspaces, session, preset));
+
+    // the preset's panels now, which the session saves, so the next start adds only what the preset adds after this one
+    ECSValue *counts = nullptr;
+    SHU_ReturnResult(ECSValue_SetTableField(retFile, "presetPanels", &counts));
+    return ECSISession_CountWorkspaces(counts, preset);
 }
 
 /// @brief Writes the files that a session names: its plugins folder, resolved because the session lives in another folder, and its preset, which gives
@@ -1114,6 +1431,14 @@ SHUResult ECSISession_Build(ECSValue *retSession)
     }
 
     result = result ? result : ECSISession_WriteFiles(retSession, info);
+
+    // a tool started from its preset saves the preset's panels, as a joined session does, so its next start adds only what the preset adds since
+    if (!result && ECSValue_GetTableField(info->file, "presetPanels") == nullptr)
+    {
+        result = ECSValue_SetTableField(retSession, "presetPanels", &field);
+        result = result ? result : ECSISession_CountWorkspaces(field, info->file);
+    }
+
     result = result ? result : ECSValue_SetTableField(retSession, "pluginState", &field);
     result = result ? result : ECSIPlugins_SaveStates(field);
     result = result ? result : ECSValue_SetTableField(retSession, "disabled", &field);

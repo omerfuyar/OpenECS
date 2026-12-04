@@ -1497,8 +1497,8 @@ static SHUResult ECSIPlugins_SetNames(ECSValue *table, const char *name, char *c
     return SHUResult_Ok;
 }
 
-/// @brief Adds a plugin to a list of plugins, as ECSPlugins_List gives it.
-static SHUResult ECSIPlugins_ListOne(ECSValue *list, const char *name)
+/// @brief Adds a plugin to a list of plugins, as ECSPlugins_List gives it, with the origin of the folder that holds it.
+static SHUResult ECSIPlugins_ListOne(ECSValue *list, const char *name, const char *origin)
 {
     // a plugin that never loaded is read from its manifest, into a record of its own
     ECSIPlugin *plugin = ECSIPlugin_Find(name);
@@ -1528,13 +1528,15 @@ static SHUResult ECSIPlugins_ListOne(ECSValue *list, const char *name)
     result = result ? result : ECSIPlugins_SetBool(entry, "enabled", plugin != nullptr && ECSIPlugin_Runs(plugin));
     result = result ? result : ECSIPlugins_SetBool(entry, "failed", plugin != nullptr && SDL_GetAtomicInt(&plugin->failed));
     result = result ? result : ECSIPlugins_SetNames(entry, "depends", source->dependencies);
+    result = result ? result : ECSIPlugins_SetText(entry, "origin", origin);
     ECSIPlugin_FreeManifestFields(&unloaded);
     return result;
 }
 
-SHUResult ECSIPlugins_List(const char *const *folders, usz folderCount, ECSValue *retList)
+SHUResult ECSIPlugins_List(const char *const *folders, const char *const *origins, usz folderCount, ECSValue *retList)
 {
     SDL_assert(folders != nullptr);
+    SDL_assert(origins != nullptr);
     SDL_assert(retList != nullptr);
 
     ECSValue_SetTable(retList);
@@ -1567,7 +1569,7 @@ SHUResult ECSIPlugins_List(const char *const *folders, usz folderCount, ECSValue
 
             // a manifest that cannot be read is reported, and the rest are listed still
             result = name == nullptr ? SHUResult_ErrAllocation : listed ? SHUResult_Ok
-                                                                        : ECSIPlugins_ListOne(retList, name);
+                                                                        : ECSIPlugins_ListOne(retList, name, origins[i]);
             result = result == SHUResult_ErrAllocation ? result : SHUResult_Ok;
             SDL_free(name);
         }

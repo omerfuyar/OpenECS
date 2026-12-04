@@ -1136,9 +1136,32 @@ static int ECSIBindings_PathData(lua_State *state)
     return 1;
 }
 
+/// @brief The names of ECSKnownPath in Lua, in its order.
+static const char *const OPENECS_BINDINGS_KNOWN_PATHS[] = {"openecs", "presets", "plugins", "tool", "install", "log"};
+
+static int ECSIBindings_PathKnown(lua_State *state)
+{
+    static_assert(SDL_arraysize(OPENECS_BINDINGS_KNOWN_PATHS) == ECSKnownPath_Count, "every path has a name");
+    const char *name = ECSILua_CheckString(state, 1);
+
+    for (usz i = 0; i < SDL_arraysize(OPENECS_BINDINGS_KNOWN_PATHS); i++)
+    {
+        if (SDL_strcmp(name, OPENECS_BINDINGS_KNOWN_PATHS[i]) == 0)
+        {
+            const char *path = ECSPath_GetKnown((ECSKnownPath)i);
+            path == nullptr ? lua_pushnil(state) : (void)lua_pushstring(state, path);
+            return 1;
+        }
+    }
+
+    ECS_Check(nullptr, false, "a path of OpenECS is \"openecs\", \"presets\", \"plugins\", \"tool\", \"install\" or \"log\", not '%s'", name);
+    return 0;
+}
+
 static const luaL_Reg OPENECS_BINDINGS_PATH[] = {
     {"full", ECSIBindings_PathFull},
     {"data", ECSIBindings_PathData},
+    {"known", ECSIBindings_PathKnown},
     {nullptr, nullptr},
 };
 
@@ -2401,8 +2424,15 @@ static int ECSIBindings_AppAddMenuEntry(lua_State *state)
     return 0;
 }
 
+static int ECSIBindings_AppOpenURL(lua_State *state)
+{
+    lua_pushboolean(state, ECSApp_OpenURL(ECSILua_CheckString(state, 1)) == SHUResult_Ok);
+    return 1;
+}
+
 static const luaL_Reg OPENECS_BINDINGS_APP[] = {
     {"addMenuEntry", ECSIBindings_AppAddMenuEntry},
+    {"openURL", ECSIBindings_AppOpenURL},
     {nullptr, nullptr},
 };
 

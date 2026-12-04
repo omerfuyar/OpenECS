@@ -541,6 +541,24 @@ OPENECS_EXPORT void ECSPath_Free(char *path);
 /// @lua ecs.path.data
 OPENECS_EXPORT const char *ECSPath_GetData(void);
 
+/// @brief The folders and files of OpenECS that ECSPath_GetKnown gives (DESIGN 16).
+typedef enum ECSKnownPath
+{
+    ECSKnownPath_OpenECS = 0, // OpenECS's folder, which holds everything of the user's: settings, presets, plugins, the log and the tools' folders
+    ECSKnownPath_Presets,     // the user's presets
+    ECSKnownPath_Plugins,     // the user's plugins
+    ECSKnownPath_Tool,        // the tool's folder: its settings, its last session and its data
+    ECSKnownPath_Install,     // the folder of OpenECS's program, with the plugins that it ships
+    ECSKnownPath_Log,         // the log file, which each start writes anew
+    ECSKnownPath_Count,
+} ECSKnownPath;
+
+/// @brief Gives a folder or a file of OpenECS (DESIGN 16), such as for a launcher that opens it in the system's file manager.
+/// @param path Which one.
+/// @return Its path, a folder's ending with a separator, valid while OpenECS runs; nullptr if there is none, as OpenECS's own folders in a test.
+/// @lua ecs.path.known, which names it "openecs", "presets", "plugins", "tool", "install" or "log"
+OPENECS_EXPORT const char *ECSPath_GetKnown(ECSKnownPath path);
+
 /// @brief Registers a plugin's description: how it saves and restores its own state in sessions, and what it does before the program exits. Call it once, from ECSPlugin_Init. Main thread only.
 /// @param plugin The plugin.
 /// @param desc Description of the plugin. The core copies it.
@@ -548,7 +566,7 @@ OPENECS_EXPORT const char *ECSPath_GetData(void);
 /// @lua ecs.plugin.register
 OPENECS_EXPORT SHUWUR SHUResult ECSPlugin_Register(ECSPlugin plugin, const ECSPluginDesc *desc);
 
-/// @brief Lists every plugin in the plugin folders (DESIGN 9.3), loaded or not; a plugin whose manifest is not valid is reported in the log and left out. For each, a table of its name, version, description, enabled, failed, and depends, a list of the names it depends on. Main thread only.
+/// @brief Lists every plugin in the plugin folders (DESIGN 9.3), loaded or not; a plugin whose manifest is not valid is reported in the log and left out. For each, a table of its name, version, description, enabled, failed, depends, a list of the names it depends on, and origin, the folder it comes from: "tool", the preset's own plugins, "user", the user's plugin folder, or "openecs", the plugins that OpenECS ships. Main thread only.
 /// @param retList The value to fill with the list.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.plugins.list
@@ -1046,6 +1064,12 @@ OPENECS_EXPORT SHUWUR SHUResult ECSSession_ListPresets(ECSValue *retList);
 /// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the function is not the plugin's, or SHUResult_ErrAllocation.
 /// @lua ecs.app.addMenuEntry
 OPENECS_EXPORT SHUWUR SHUResult ECSApp_AddMenuEntry(ECSPlugin plugin, const char *function);
+
+/// @brief Opens a URL with the system's program for it, such as a web page in the browser, or a folder's file:// URL in the file manager. A test opens nothing, and logs the URL. Main thread only.
+/// @param url The URL.
+/// @return SHUResult_Ok, or SHUResult_ErrInternal if the system cannot open it, which is logged.
+/// @lua ecs.app.openURL
+OPENECS_EXPORT SHUWUR SHUResult ECSApp_OpenURL(const char *url);
 
 /// @brief Quits OpenECS, as the main window's close button does: the user is asked about unsaved work first and may cancel. It happens after the current callback returns. Main thread only.
 /// @lua ecs.app.quit
