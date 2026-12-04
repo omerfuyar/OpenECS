@@ -8,7 +8,7 @@ What the owner wants worked on, in no fixed order. Each one is described further
 
 - **Linux first.** Linux is the priority. Windows is supported; other platforms are not worked on for now, as each one needs upkeep (DESIGN 19.4).
 - **Bugs** that the owner reports from testing.
-- **Registration over hardcoded lists**, which the owner asked for on 2026-12-05: the core gives the systems, without bloat, and plugins give the contents. A review of the core and the standard plugins for lists that one plugin keeps and others cannot add to, such as ui's icons; each change is planned with the owner.
+- **Registration over hardcoded lists**, which the owner asked for on 2026-12-05: the core gives the systems, without bloat, and plugins give the contents. A review of the core and the standard plugins for lists that one plugin keeps and others cannot add to; each change is planned with the owner. Done on 2026-12-05: ui's icons, grids of characters that any plugin registers with `ui.registerIcon` (std DESIGN 5).
 
 ## Tasks
 
@@ -80,7 +80,7 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 - **ui: hex in the colour picker.** A field in the picker where a colour is typed as `#RRGGBB` or `#RRGGBBAA`.
 - **ui: a curve editor.** An element that edits a curve by its points and their handles, such as an easing or a gradient over time.
 - **settings: a path setting's button.** A setting of the type `path` shows a button beside its field that opens the system's file dialog, as ONLR's `onlr.love` wants.
-- **launcher: the folders that OpenECS keeps.** Buttons that open each folder, its sessions, settings, state and logs, in the system's file manager, and that clear one, after asking; with the item above on removing everything OpenECS stores.
+- **launcher: clearing the folders that OpenECS keeps.** Opening them is done on 2026-12-05: the launcher's Folders section opens OpenECS's folder, the tool's, the user's presets and plugins, the log and the program's folder (std DESIGN 13). Left: a button that clears one, such as the tools' sessions, settings and data, after asking; with the item above on removing everything OpenECS stores.
 - **history: the newest change first.** The History panel lists the oldest change at the top; the owner wants the newest there, where the eye starts.
 - **ui: a row's overflow in a popup.** A row with `wrap` could put what does not fit its height into a » button at its end, which opens the hidden controls in a popup, for any tool's bar. For now, a bar's row wraps onto more lines.
 

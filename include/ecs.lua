@@ -624,6 +624,11 @@ ecs.app = {}
 ---A function that is not the plugin's is a misuse (ecs.check).
 function ecs.app.addMenuEntry(functionName) end
 
+---Opens a URL with the system's program for it, such as a web page in the browser, or a folder's file:// URL in the file manager. A test opens nothing, and logs the URL.
+---@param url string The URL.
+---@return boolean opened false if the system cannot open it, which is logged.
+function ecs.app.openURL(url) end
+
 ---Quits, as the main window's close button does: the user is asked about unsaved work first and may cancel. Keys can run it.
 function ecs.app.quit() end
 
@@ -637,6 +642,7 @@ function ecs.app.quit() end
 ---@field enabled boolean Its code runs.
 ---@field failed boolean Its code failed to start.
 ---@field depends string[] The names of the plugins it depends on.
+---@field origin "tool"|"user"|"openecs" The folder it comes from: the preset's own plugins, the user's plugin folder, or the plugins that OpenECS ships.
 
 ---@class ecs.plugins
 ecs.plugins = {}
@@ -955,6 +961,11 @@ function ecs.path.full(path) end
 ---@return string? folder Such as "/home/me/.local/share/OpenECS/tools/org.example.Paint/data/", or nil if there is none.
 function ecs.path.data() end
 
+---Gives a folder or a file of OpenECS, such as for a launcher that opens it in the system's file manager. Another name is a misuse.
+---@param name "openecs"|"presets"|"plugins"|"tool"|"install"|"log" OpenECS's folder, which holds everything of the user's; the user's presets; the user's plugins; the tool's folder, with its settings, its last session and its data; the folder of OpenECS's program, with the plugins it ships; or the log file.
+---@return string? path Its path, a folder's ending with a separator; nil if there is none, as OpenECS's own folders in a test.
+function ecs.path.known(name) end
+
 -- Dialogs
 
 ---@class ecs.DialogFilter
@@ -1060,6 +1071,7 @@ function ecs.dialog.showMessage(title, message, buttons) end
 ---@field enabled? string[] Plugins the user enabled that the preset does not depend on.
 ---@field disabled? string[] Plugins the user disabled, with the plugins that depend on them.
 ---@field preset? string The preset the session came from, by its name or its path, which gives its fields again when the session opens; the session keeps workspaces, currentWorkspace, pluginState, enabled and disabled.
+---@field presetPanels? table<string, table<string, integer>> How many panels of each type each workspace of the preset had when the session was saved, by the workspace's name, which the core writes: the next start adds the panels and workspaces that the preset added since.
 
 ---The user's settings file, or the core's settings file. A field whose name has a dot is a setting.
 ---@class ecs.SettingsFile

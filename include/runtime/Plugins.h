@@ -207,7 +207,8 @@ const char *ECSIPlugins_GetMisuse(const char *name);
 SHUWUR SHUResult ECSIPlugins_Enable(const char *const *folders, usz folderCount, const char *name);
 
 /// @brief Lists every plugin in some folders of plugins, as ECSPlugins_List gives them.
-SHUWUR SHUResult ECSIPlugins_List(const char *const *folders, usz folderCount, ECSValue *retList);
+/// @param origins For each folder, the origin that its plugins get: "tool", "user" or "openecs".
+SHUWUR SHUResult ECSIPlugins_List(const char *const *folders, const char *const *origins, usz folderCount, ECSValue *retList);
 
 /// @brief Tells whether a plugin is disabled, by its name or by a name it owns, such as a panel type's.
 bool ECSIPlugins_IsDisabled(const char *name);
