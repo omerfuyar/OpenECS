@@ -45,7 +45,7 @@ To add a tool to your system's application menu, or to take it out, choose **Add
 
 ## 4. The first keys
 
-OpenECS's own keys come after one key combination, the **prefix**: Alt+W unless the tool or you change it. Press the prefix, then one more key. While OpenECS waits for that key, it shows the keys you can press now; Escape cancels.
+OpenECS's own keys come after one key combination, the **prefix**: Alt+W unless the tool or you change it. Press the prefix, then one more key. While OpenECS waits for that key, it shows the keys you can press now; Escape cancels. A key that does nothing after the prefix says so there for a moment, such as "Alt+W, J: no function".
 
 | After the prefix | Does                                          |
 | ---------------- | --------------------------------------------- |

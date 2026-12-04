@@ -564,9 +564,10 @@ static SHUResult ECSIInput_ListPrefixKeys(ECSValue *list, ECSPanel focus)
     return result;
 }
 
-/// @brief Emits ecs.prefix: while the core waits for the key after the prefix, the focused panel and the keys with what they do now, for a plugin
-/// to list them; then that it waits no more.
-static void ECSIInput_EmitPrefix(bool waiting)
+/// @brief Emits ecs.prefix (DESIGN 7.5): while the core waits for the key after the prefix, the focused panel and the keys with what they do now, for a plugin
+/// to list them; then that it waits no more, with the focused panel and the key if that key has no function.
+/// @param unknown The text of the key after the prefix that has no function, or nullptr.
+static void ECSIInput_EmitPrefix(bool waiting, const char *unknown)
 {
     ECSValue *value = nullptr;
     ECSValue *field = nullptr;
@@ -585,7 +586,7 @@ static void ECSIInput_EmitPrefix(bool waiting)
         ECSValue_SetBool(field, waiting);
     }
 
-    if (!result && waiting && focus != nullptr)
+    if (!result && (waiting || unknown != nullptr) && focus != nullptr)
     {
         result = ECSValue_SetTableField(value, "panel", &field);
         ECSValue_SetInteger(field, ECSPanel_GetID(focus));
@@ -597,6 +598,12 @@ static void ECSIInput_EmitPrefix(bool waiting)
         result = result ? result : ECSIInput_ListPrefixKeys(field, focus);
     }
 
+    if (!result && unknown != nullptr)
+    {
+        result = ECSValue_SetTableField(value, "unknown", &field);
+        result = result ? result : ECSValue_SetString(field, unknown);
+    }
+
     if (!result)
     {
         ECSIEvents_EmitCore("ecs.prefix", value);
@@ -606,34 +613,43 @@ static void ECSIInput_EmitPrefix(bool waiting)
 }
 
 /// @brief Ends waiting for the key after the prefix.
-static void ECSIInput_EndPrefix(void)
+/// @param unknown The text of the key that came and has no function, or nullptr.
+static void ECSIInput_EndPrefix(const char *unknown)
 {
     INPUT.prefixActive = false;
-    ECSIInput_EmitPrefix(false);
+    ECSIInput_EmitPrefix(false, unknown);
 }
 
 /// @brief Starts waiting for the key after the prefix.
 static void ECSIInput_StartPrefix(void)
 {
     INPUT.prefixActive = true;
-    ECSIInput_EmitPrefix(true);
+    ECSIInput_EmitPrefix(true, nullptr);
 }
 
-/// @brief Runs the function of the key pressed after the core prefix. Escape cancels.
+/// @brief Runs the function of the key pressed after the core prefix. Escape cancels. A key without a function does nothing, and ecs.prefix names it (DESIGN 7.5).
 static void ECSIInput_RunPrefixKey(SDL_Keycode key, u32 modifiers)
 {
-    ECSIInput_EndPrefix();
-
     const ECSIKeyBinding *keys = ECSIKeys_GetPrefixKeys();
 
     for (usz i = 0; key != SDLK_ESCAPE && i < arrlenu(keys); i++)
     {
         if (keys[i].key == key && keys[i].modifiers == modifiers)
         {
+            ECSIInput_EndPrefix(nullptr);
             ECSIServices_CallBound(keys[i].function, ECSILayout_GetFocus());
             return;
         }
     }
+
+    char text[128] = "";
+
+    if (key != SDLK_ESCAPE)
+    {
+        ECSISettings_FormatKey(key, modifiers, cs(text, sizeof(text)));
+    }
+
+    ECSIInput_EndPrefix(key != SDLK_ESCAPE ? text : nullptr);
 }
 
 /// @brief Handles the close button of an OS window. A pop-out window closes its panels, after asking about unsaved work; Cancel keeps it. Closing the main window quits.
@@ -713,7 +729,7 @@ static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
 
     if (INPUT.prefixActive)
     {
-        ECSIInput_EndPrefix();
+        ECSIInput_EndPrefix(nullptr);
     }
 
     // while a button is held on a panel, the press of another goes to that panel too
