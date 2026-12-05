@@ -22,6 +22,15 @@ char *ECSIPath_GetAbsolute(const char *path);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIPath_SetData(const char *folder);
 
+/// @brief Makes a new empty folder among the system's temporary files: $TMPDIR, %TEMP% or %TMP%, else /tmp, as OpenECS-fresh-<random>.
+/// @return The folder, ending with a separator, which the caller frees with SDL_free, or nullptr if it cannot be made; the reason is logged.
+char *ECSIPath_MakeTemporary(void);
+
+/// @brief Removes a folder and everything in it. A link is removed, never followed, so what a link points at stays.
+/// @param folder The folder.
+/// @return true if it is gone, or was missing; the first file that cannot be removed is logged.
+bool ECSIPath_RemoveTree(const char *folder);
+
 /// @brief Frees what Paths keeps.
 void ECSIPath_Terminate(void);
 

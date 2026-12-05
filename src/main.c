@@ -26,11 +26,13 @@
       "\n" H "Options:\n" R                                                                                                                              \
       "  " O "-p" R ", " O "--preset" R " " V "NAME" R "|" V "FILE" R "  Start from a preset: a name from the presets folders, or a file\n"              \
       "  " O "-s" R ", " O "--session" R " " V "FILE" R "      Open a session that a tool saved\n"                                                       \
-      "  " O "-f" R ", " O "--fresh" R "             Start from the preset, not from the tool's last session\n"                                          \
+      "  " O "-f" R ", " O "--fresh" R "             Run as on a new computer: OpenECS's folder starts empty, and goes at quit\n"                        \
       "  " O "-t" R ", " O "--test" R " " V "FILE" R "         Run a test\n"                                                                             \
       "  " O "-d" R ", " O "--definitions" R " " V "DIR" R "   Write the plugin interface and every plugin's definitions into " V "DIR" R ", and exit\n" \
       "  " O "-i" R ", " O "--install" R "           Add the preset's tool to the system's launcher, and exit\n"                                         \
       "  " O "-u" R ", " O "--uninstall" R "         Remove the preset's tool from the system's launcher, and exit\n"                                    \
+      "  " O "-c" R ", " O "--clean" R "             Remove everything OpenECS keeps on this computer, after asking, and exit\n"                         \
+      "  " O "-y" R ", " O "--yes" R "               With --clean, do not ask first\n"                                                                   \
       "  " O "-v" R ", " O "--version" R "           Print the version and exit\n"                                                                       \
       "  " O "-h" R ", " O "--help" R "              Print this help and exit\n"
 
@@ -51,6 +53,8 @@ static const ECSIOption OPENECS_OPTIONS[] = {
     {"-d", "--definitions", true},
     {"-i", "--install", false},
     {"-u", "--uninstall", false},
+    {"-c", "--clean", false},
+    {"-y", "--yes", false},
     {"-v", "--version", false},
     {"-h", "--help", false},
 };
@@ -64,6 +68,8 @@ typedef enum ECSIOptionIndex
     ECSIOptionIndex_Definitions,
     ECSIOptionIndex_Install,
     ECSIOptionIndex_Uninstall,
+    ECSIOptionIndex_Clean,
+    ECSIOptionIndex_Yes,
     ECSIOptionIndex_Version,
     ECSIOptionIndex_Help,
 } ECSIOptionIndex;
@@ -150,6 +156,12 @@ static bool ECSIMain_ReadArguments(int argc, char **argv, ECSIArguments *retArgu
         case ECSIOptionIndex_Uninstall:
             retArguments->uninstall = true;
             break;
+        case ECSIOptionIndex_Clean:
+            retArguments->clean = true;
+            break;
+        case ECSIOptionIndex_Yes:
+            retArguments->yes = true;
+            break;
         case ECSIOptionIndex_Version:
             retArguments->version = true;
             break;
@@ -201,6 +213,11 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    if (arguments.clean)
+    {
+        return ECSIApp_Clean(&arguments);
+    }
+
     if (arguments.install || arguments.uninstall)
     {
         return ECSIApp_Install(&arguments);
@@ -216,7 +233,7 @@ int main(int argc, char **argv)
 #if defined(SDL_PLATFORM_WINDOWS)
         // Windows cannot replace a process either, so the new one starts and this one ends; SDL quotes its arguments for the command line
         char *program = nullptr;
-        SDL_Process *process = _get_pgmptr(&program) == 0 ? SDL_CreateProcess((const char *[]){program, restart.option, restart.path, nullptr}, false) : nullptr;
+        SDL_Process *process = _get_pgmptr(&program) == 0 ? SDL_CreateProcess((const char *[]){program, restart.option, restart.path, restart.fresh ? "--fresh" : nullptr, nullptr}, false) : nullptr;
 
         if (process != nullptr)
         {
@@ -225,7 +242,7 @@ int main(int argc, char **argv)
             return status;
         }
 #else
-        execv("/proc/self/exe", (char *[]){argv[0], (char *)restart.option, restart.path, nullptr});
+        execv("/proc/self/exe", (char *[]){argv[0], (char *)restart.option, restart.path, restart.fresh ? "--fresh" : nullptr, nullptr});
 #endif
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot start again from '%s'.", restart.path);
         SDL_free(restart.path);

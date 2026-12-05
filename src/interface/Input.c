@@ -1201,6 +1201,28 @@ static SDL_Rect ECSIInput_TextAreaOf(bool menus, ECSPopup popup, SDL_FRect popup
     return (SDL_Rect){(int)SDL_roundf(rect.x), (int)SDL_roundf(rect.y), (int)SDL_roundf(rect.w), (int)SDL_roundf(rect.h)};
 }
 
+/// @brief Gives the OS window that takes text: the core's menus' own; else that of the menu that accepts text, or of the focused panel. SDL sends text
+/// only to the OS window that has the keyboard, and a menu in a window of its own may take it as it shows, as on Wayland (DESIGN 4.6): then text
+/// input is on in the menu's own window, and the input method's place is in the menu's own surface pixels, so its rectangle starts at 0.
+static SDL_Window *ECSIInput_TextWindowOf(SDL_Window *menusWindow, ECSPopup menu, ECSPanel focus, SDL_FRect *popupRect)
+{
+    if (menusWindow != nullptr)
+    {
+        return menusWindow;
+    }
+
+    SDL_Window *own = menu != nullptr ? ECSIWindow_PopupOSWindow(menu) : nullptr;
+
+    if (own != nullptr && SDL_GetKeyboardFocus() == own)
+    {
+        popupRect->x = 0.0f;
+        popupRect->y = 0.0f;
+        return own;
+    }
+
+    return ECSIWindow_GetPanelWindow(menu != nullptr ? menu->panel : focus);
+}
+
 void ECSIInput_UpdateTextInput(void)
 {
     // the core's open menus take text for their search, in their OS window (DESIGN 6.8); else the newest menu that accepts text takes it, in its
@@ -1211,7 +1233,7 @@ void ECSIInput_UpdateTextInput(void)
     SDL_FRect popupRect = {0};
     usz popupWindow = 0;
     bool popupText = menu != nullptr && menu->textInput && ECSIWindow_PopupRect(menu, &popupRect, &popupWindow);
-    SDL_Window *window = menusWindow != nullptr ? menusWindow : ECSIWindow_GetPanelWindow(popupText ? menu->panel : focus);
+    SDL_Window *window = ECSIInput_TextWindowOf(menusWindow, popupText ? menu : nullptr, focus, &popupRect);
     bool enable = menusWindow != nullptr || popupText || (focus != nullptr && focus->textInput && focus->fault == nullptr);
 
     if (window == nullptr)

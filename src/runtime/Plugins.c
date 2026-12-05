@@ -760,7 +760,7 @@ static SHUResult ECSIPlugin_Start(const char *name, const ECSIManifest *manifest
     }
 
     ECSIPlugin_RestoreKeptState(plugin);
-    SDL_Log("Plugin '%s' %s loaded from '%s'.", plugin->name, plugin->version, manifest->folder);
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Plugin '%s' %s loaded from '%s'.", plugin->name, plugin->version, manifest->folder);
     return SHUResult_Ok;
 }
 

@@ -25,17 +25,14 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 
 - **The pointer's shape across the tool.** The panel's shape is built on 2026-12-05 (DESIGN 4, `ECSPanel_SetCursor`, `panel.cursor`), and ui shows `resizeX` over a number and a slider. Left: a grab shape while data drags, in the core's own drags too.
 - **Turning off the core's highlight of a drop target.** A panel that accepts dropped data is highlighted while data is dragged onto it (7.9); a tool that draws its own marks, such as ONLR's node view and node hierarchy, would turn the core's off, for a panel type or a drag.
-- **A starting folder for the file dialog.** The core's dialogs already start in `ECSDialogDesc.location`, `location` in Lua (7.7); the owner asked for a starting folder, so find the dialogs of std and the tools that open without one, and give each the folder of what it works on.
-- **Removing everything OpenECS stores on a computer.** One way, such as a command-line option, that removes the sessions, the settings, the state folder, the log and any cache, and the desktop entries, so OpenECS leaves nothing behind (DESIGN 16).
 - **Reaching another plugin's functions without a signature in C.** A C plugin calls another's functions through `ECSService_GetFunction` with a signature, as std's `Audio.c` does with "The functions of mixer that audio uses"; a header that the build generates for each plugin, as ui's `header.h` is by hand, could hide the lookup behind plain C functions.
 - **Where plugins are looked for.** A way to name more plugin folders, such as a setting or a command-line option, besides the preset's `pluginsDir`, the user's folder and the tool's own (DESIGN 16); and a helper that builds a C plugin outside std's build, for a plugin of one's own.
 - **Shuild links again when an object is newer.** A module links only when a file of it compiled in this run, or its linked libraries are newer than it (`dependencies/shuild/shuild.h`, `needsLink`); so after a build into another folder with `-o`, the folder built before keeps an old program and old plugins until a file changes (DESIGN 17.2). Shuild would link when one of the module's objects is newer than its output.
-- **The console's test fails with a long build folder.** `examples/s23_console/test.lua:143`, "the long console follows its last entry", gets the first entries when the build is in a folder with a long path, such as one in `/tmp/` named with `-o`, whose log lines wrap; with `build/` it passes. Find whether the console stops following its last entry when entries wrap, or the test depends on the lines' length.
+- **The console's test fails with a long build folder.** `examples/s23_console/test.lua:143`, "the long console follows its last entry", gets the first entries when the build is in a folder with a long path, such as one in `/tmp/` named with `-o`, whose log lines wrap; with `build/` it passes. Find whether the console stops following its last entry when entries wrap, or the test depends on the lines' length. Likely the same cause as the failure found on 2026-12-05, when the core's own lines moved to Debug and the console started empty: an oldest-first console followed its newest entry only while its scroll stayed at its end, which a list too short to scroll has not; std's console now follows by itself. To check again with `-o`.
 - **Tabs a shade apart from the background.** A tab row's tabs, which are not shown, would be a little lighter or darker than the room between panels, so they read as tabs (12.4's `tab` and `background`).
 
 The owner's ideas of 2026-12-03, from ONLR, not chosen or planned yet:
 
-- **The core's own log lines at Debug.** Lines that the core writes as it works, such as the plugins it enabled, are at Info, among what a tool tells its user; at Debug, the Info level would hold what tools say.
 - **The pointer's shape on a number's drag,** asked again: the item above, for a number field that drags, in ui.
 
 What follows comes from an audit of the documents against what the code does, each checked at the lines it names. "Doc" is the side the item recommends changing when it says so.
@@ -80,7 +77,6 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 - **ui: a curve editor.** An element that edits a curve by its points and their handles, such as an easing or a gradient over time.
 - **settings: a path setting's button.** A setting of the type `path` shows a button beside its field that opens the system's file dialog, as ONLR's `onlr.love` wants.
 - **launcher: clearing the folders that OpenECS keeps.** Opening them is done on 2026-12-05: the launcher's Folders section opens OpenECS's folder, the tool's, the user's presets and plugins, the log and the program's folder (std DESIGN 13). Left: a button that clears one, such as the tools' sessions, settings and data, after asking; with the item above on removing everything OpenECS stores.
-- **history: the newest change first.** The History panel lists the oldest change at the top; the owner wants the newest there, where the eye starts.
 - **ui: a row's overflow in a popup.** A row with `wrap` could put what does not fit its height into a » button at its end, which opens the hidden controls in a popup, for any tool's bar. For now, a bar's row wraps onto more lines.
 
 From the audit of the documents against the code; paths are OpenECS-std's.

@@ -579,7 +579,7 @@ static void ECSISession_ResetBound(void)
 
     ECSILayout_ShowFirst(ECSISession_GetCurrentWorkspace(info.file));
     ECSISession_FreeInfo(&info);
-    SDL_Log("The layout is built again from '%s'.", SESSION.origin);
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "The layout is built again from '%s'.", SESSION.origin);
 }
 
 /// @brief Refuses to open a session or a preset during a test, which cannot restart.

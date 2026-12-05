@@ -70,6 +70,7 @@ static struct
     char *toolFolder;        // the tool's folder: its settings, its last session and its data; nullptr if there is none
     bool test;               // true when the program runs a test: no user files, no last session, nothing saved
     bool definitions;        // true when the program only writes definition files: no display, nothing opened or saved
+    bool fresh;              // true for --fresh: OpenECS's folder is an empty temporary one, removed at quit (DESIGN 13.6)
     char *userPlugins;       // the user's plugin folder, or nullptr
     char *logFile;           // the log file, in OpenECS's folder, or nullptr
     char *firstPartyPlugins; // the first-party plugins shipped with OpenECS
@@ -384,7 +385,7 @@ static void ECSIApp_LoadPlugins(const ECSIPresetInfo *preset)
     // a last session that does not know its preset keeps the plugins it was saved with, even when the preset has changed since
     if (result && lastSession && APP.joinedPreset == nullptr)
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The last session keeps the plugins it was saved with. Start with --fresh to use the preset '%s' instead.", APP.presetPath);
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The last session keeps the plugins it was saved with. --fresh tries the preset '%s' in a run that keeps nothing.", APP.presetPath);
     }
 
     SDL_free(neededBy);
@@ -457,7 +458,14 @@ static void ECSIApp_FindUserFolders(void)
         return;
     }
 
-    APP.folder = ECSIApp_FindFolder();
+    // a fresh run never reads or writes the real folder: its folder starts empty, and goes at quit (DESIGN 13.6)
+    APP.folder = APP.fresh ? ECSIPath_MakeTemporary() : ECSIApp_FindFolder();
+
+    if (APP.fresh)
+    {
+        ECSIApp_ExitOnFailure(APP.folder == nullptr ? SHUResult_ErrFile : SHUResult_Ok, "making the fresh run's folder", nullptr);
+        SDL_Log("A fresh run: OpenECS's folder is '%s', removed at quit.", APP.folder);
+    }
 
     // the lines logged so far went to standard error only; from here, a failed start can name the log file
     char *logPath = nullptr;
@@ -791,6 +799,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     char *testPreset = nullptr;
     APP.test = arguments->test != nullptr;
     APP.definitions = arguments->definitions != nullptr;
+    APP.fresh = arguments->fresh && !APP.test;
 
     if (APP.test)
     {
@@ -833,8 +842,8 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     ECSIApp_ExitOnFailure(ECSISettings_Initialize(coreSettingsPath, ECSValue_GetTableField(APP.preset.file, "settings"), ECSIApp_GetPresetSource(), APP.folder, APP.toolFolder), "reading the settings", nullptr);
     SDL_free(coreSettingsPath);
 
-    // with ecs.keepSession, the tool's last session replaces the preset, unless the command line asks for a fresh start
-    if (APP.sessionPath == nullptr && !arguments->fresh && ECSISettings_PeekBool(OPENECS_KEEP_SESSION, false) && APP.lastSession != nullptr && SDL_GetPathInfo(APP.lastSession, nullptr) && ECSIApp_CheckLastSession())
+    // with ecs.keepSession, the tool's last session replaces the preset; a fresh run's folder has none
+    if (APP.sessionPath == nullptr && ECSISettings_PeekBool(OPENECS_KEEP_SESSION, false) && APP.lastSession != nullptr && SDL_GetPathInfo(APP.lastSession, nullptr) && ECSIApp_CheckLastSession())
     {
         ECSIApp_UseSession(APP.lastSession);
         ECSIApp_ExitOnFailure(ECSISettings_SetPreset(ECSValue_GetTableField(APP.preset.file, "settings"), ECSIApp_GetPresetSource()), "reading the session's settings", APP.sessionPath);
@@ -924,6 +933,90 @@ int ECSIApp_Install(const ECSIArguments *arguments)
     ECSIApp_QuitSDL();
     ECSILog_CloseFile();
     return result ? 1 : 0;
+}
+
+int ECSIApp_Clean(const ECSIArguments *arguments)
+{
+    SDL_assert(arguments != nullptr);
+
+    char *folder = ECSIApp_FindFolder();
+
+    if (folder == nullptr)
+    {
+        return 1;
+    }
+
+    // asked once, unless --yes answers it; a system with no display to ask on needs --yes
+    if (!arguments->yes)
+    {
+        char *message = nullptr;
+        const SDL_MessageBoxButtonData buttons[] = {
+            {.flags = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, .buttonID = 1, .text = "Remove"},
+            {.flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, .buttonID = 0, .text = "Cancel"},
+        };
+        int answer = 0;
+
+        if (SDL_asprintf(&message,
+                         "Remove everything that OpenECS keeps on this computer?\n\nEvery tool's sessions, settings and data, your presets and plugins, and the log, in "
+                         "'%s', and the tools' entries in the system's launcher. Your projects and files stay.\n\nThis cannot be undone.",
+                         folder) < 0)
+        {
+            SDL_free(folder);
+            return 1;
+        }
+
+        SDL_MessageBoxData box = {.flags = SDL_MESSAGEBOX_WARNING, .title = "Clean OpenECS", .message = message, .numbuttons = SDL_arraysize(buttons), .buttons = buttons};
+        bool asked = SDL_ShowMessageBox(&box, &answer);
+        SDL_free(message);
+
+        if (!asked)
+        {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot ask before cleaning (%s). Run with --clean --yes to clean without the question.", SDL_GetError());
+            SDL_free(folder);
+            ECSIApp_QuitSDL();
+            return 1;
+        }
+
+        if (answer != 1)
+        {
+            SDL_Log("Nothing is removed.");
+            SDL_free(folder);
+            ECSIApp_QuitSDL();
+            return 0;
+        }
+    }
+
+    // the entries first, since the user's presets that name them are in the folder
+    char *presets = nullptr;
+    SHUResult result = SDL_GetBasePath() == nullptr || SDL_asprintf(&presets, "%s%s", folder, OPENECS_PRESETS_FOLDER) < 0 ? SHUResult_ErrAllocation : ECSILua_Initialize();
+    usz entries = result ? 0 : ECSIDesktop_RemoveAll(presets);
+    bool removed = !result && ECSIPath_RemoveTree(folder);
+
+    if (removed)
+    {
+        SDL_Log("Removed '%s', and %zu of the tools' entries in the system's launcher.", folder, (size_t)entries);
+    }
+    else
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "OpenECS is not cleaned: '%s' is not removed (%s).", folder, result ? SHUResult_String(result) : "a file stays");
+    }
+
+    SDL_free(presets);
+    SDL_free(folder);
+
+    if (!result)
+    {
+        ECSILua_Terminate();
+    }
+
+    ECSISanitizers_CheckLeaks();
+    ECSIApp_QuitSDL();
+    return removed ? 0 : 1;
+}
+
+bool ECSApp_IsFresh(void)
+{
+    return APP.fresh;
 }
 
 SHUResult ECSIApp_WriteDefinitions(const char *folder)
@@ -1178,11 +1271,11 @@ static void ECSIApp_ReloadPlugin(const char *name)
 
         if (arrlenu(plugins) > 1)
         {
-            SDL_Log("Plugin '%s' reloads, with the %zu plugins that depend on it.", name, arrlenu(plugins) - 1);
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Plugin '%s' reloads, with the %zu plugins that depend on it.", name, arrlenu(plugins) - 1);
         }
         else
         {
-            SDL_Log("Plugin '%s' reloads.", name);
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Plugin '%s' reloads.", name);
         }
 
         ECSIApp_UnloadPlugins(plugins, affected, nullptr, false);
@@ -1446,7 +1539,7 @@ ECSIRestart ECSIApp_Stop(void)
     }
     else if (keep && ECSSession_Save(APP.lastSession) == SHUResult_Ok)
     {
-        SDL_Log("Session saved to '%s'.", APP.lastSession);
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Session saved to '%s'.", APP.lastSession);
     }
 
     // popups close before their panels; panels are destroyed before the renderer that made their textures and before their types, handles' objects before their plugins shut down, and plugins before they are unloaded
@@ -1479,7 +1572,7 @@ ECSIRestart ECSIApp_Stop(void)
     ECSISettings_Terminate();
     ECSIPath_Terminate();
     ECSIBindings_Terminate();
-    ECSIRestart restart = {.option = ECSISession_GetNextOption()};
+    ECSIRestart restart = {.option = ECSISession_GetNextOption(), .fresh = APP.fresh};
     restart.path = ECSISession_GetNext() == nullptr ? nullptr : SDL_strdup(ECSISession_GetNext());
     ECSISession_Terminate();
     ECSISession_FreeInfo(&APP.preset);
@@ -1488,6 +1581,14 @@ ECSIRestart ECSIApp_Stop(void)
     SDL_free(APP.joinedPreset);
     SDL_free(APP.savedPreset);
     SDL_free(APP.lastSession);
+
+    // a fresh run's folder goes, with its log file, which is closed first, as Windows removes no open file
+    if (APP.fresh && APP.folder != nullptr)
+    {
+        ECSILog_CloseFile();
+        (void)ECSIPath_RemoveTree(APP.folder);
+    }
+
     SDL_free(APP.folder);
     SDL_free(APP.presetsFolder);
     SDL_free(APP.toolsFolder);

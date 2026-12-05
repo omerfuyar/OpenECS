@@ -710,6 +710,59 @@ SHUResult ECSIDesktop_Uninstall(const ECSIPresetInfo *info)
 #endif
 }
 
+/// @brief Removes the entry of a preset's tool, if it has one; the data counts those removed.
+static SDL_EnumerationResult ECSIDesktop_RemovePreset(void *data, const char *folder, const char *name)
+{
+    usz *removed = data;
+    usz length = SDL_strlen(name);
+    char *path = nullptr;
+    ECSIPresetInfo info = {0};
+
+    if (length > 4 && SDL_strcmp(name + length - 4, ".lua") == 0 && SDL_asprintf(&path, "%s%s", folder, name) >= 0 && ECSISession_ReadInfo(path, &info) == SHUResult_Ok &&
+        ECSIDesktop_IsInstalled(&info) && ECSIDesktop_Uninstall(&info) == SHUResult_Ok)
+    {
+        (*removed)++;
+    }
+
+    ECSISession_FreeInfo(&info);
+    SDL_free(path);
+    return SDL_ENUM_CONTINUE;
+}
+
+usz ECSIDesktop_RemoveAll(const char *userPresets)
+{
+    usz removed = 0;
+    char *firstParty = nullptr;
+
+    if (SDL_GetBasePath() != nullptr && SDL_asprintf(&firstParty, "%spresets/", SDL_GetBasePath()) >= 0)
+    {
+        (void)SDL_EnumerateDirectory(firstParty, ECSIDesktop_RemovePreset, &removed);
+    }
+
+    if (userPresets != nullptr && SDL_GetPathInfo(userPresets, nullptr))
+    {
+        (void)SDL_EnumerateDirectory(userPresets, ECSIDesktop_RemovePreset, &removed);
+    }
+
+    SDL_free(firstParty);
+
+#if defined(SDL_PLATFORM_WINDOWS)
+    // the tools' icon files, which the shortcuts show
+    char *local = ECSIDesktop_GetKnownFolder(&FOLDERID_LocalAppData);
+    char *icons = nullptr;
+
+    if (local != nullptr && SDL_asprintf(&icons, "%s\\OpenECS\\", local) >= 0)
+    {
+        (void)ECSIPath_RemoveTree(icons);
+    }
+
+    SDL_free(icons);
+    SDL_free(local);
+#endif
+
+    return removed;
+}
+
 void ECSIDesktop_SetAppID(const char *appID)
 {
     SDL_assert(appID != nullptr);

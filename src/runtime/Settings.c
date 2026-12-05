@@ -724,7 +724,7 @@ void ECSISettings_ApplyTheme(void)
             arrput(SETTINGS.changed, setting);
         }
     }
-    SDL_Log("The theme is '%s'.", name);
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "The theme is '%s'.", name);
 }
 
 /// @brief Parses every core colour setting, ecs.colorTextDim as "textDim", into the map of the theme's colours.
