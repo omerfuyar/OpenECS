@@ -1819,6 +1819,45 @@ static int ECSIBindings_PanelAcceptDrops(lua_State *state)
     return 0;
 }
 
+/// @brief panel:setControls(rects): the rectangles of the panel's controls, each { x, y, width, height }, where the grip does not show.
+static int ECSIBindings_PanelSetControls(lua_State *state)
+{
+    ECSPanel panel = ECSIBindings_CheckPanel(1);
+    ECSRect *rects = nullptr;
+
+    if (!lua_isnoneornil(state, 2))
+    {
+        ECSILua_CheckType(state, 2, LUA_TTABLE);
+
+        for (int i = 1; lua_rawgeti(state, 2, i) != LUA_TNIL; i++)
+        {
+            if (lua_type(state, -1) != LUA_TTABLE)
+            {
+                arrfree(rects);
+                ECSILua_ArgError(state, 2, "the controls must be a list of { x, y, width, height }");
+            }
+
+            ECSRect rect = {0};
+            const char *const keys[] = {"x", "y", "width", "height"};
+            f32 *fields[] = {&rect.x, &rect.y, &rect.width, &rect.height};
+
+            for (usz k = 0; k < SDL_arraysize(keys); k++)
+            {
+                lua_getfield(state, -1, keys[k]);
+                *fields[k] = (f32)lua_tonumber(state, -1);
+                lua_pop(state, 1);
+            }
+
+            arrput(rects, rect);
+            lua_pop(state, 1);
+        }
+    }
+
+    ECSPanel_SetControls(panel, rects, arrlenu(rects));
+    arrfree(rects);
+    return 0;
+}
+
 static int ECSIBindings_PanelSetTextInput(lua_State *state)
 {
     ECSPanel panel = ECSIBindings_CheckPanel(1);
@@ -2386,6 +2425,7 @@ static const luaL_Reg OPENECS_BINDINGS_PANEL_TABLE_FIELDS[] = {
 static const luaL_Reg OPENECS_BINDINGS_PANEL_METHODS[] = {
     {"openPopup", ECSIBindings_PanelOpenPopup},
     {"setTextInput", ECSIBindings_PanelSetTextInput},
+    {"setControls", ECSIBindings_PanelSetControls},
     {"findTitleButton", ECSIBindings_PanelFindTitleButton},
     {"setBadge", ECSIBindings_PanelSetBadge},
     {"acceptDrops", ECSIBindings_PanelAcceptDrops},
