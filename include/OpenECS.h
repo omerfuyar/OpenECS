@@ -10,7 +10,7 @@
 #define OPENECS_VERSION "0.9.0-dev"
 
 /// @brief Version of this plugin interface. The core refuses a plugin whose manifest names another version.
-#define OPENECS_API_VERSION 4
+#define OPENECS_API_VERSION 5
 
 #if defined(_WIN32)
 #ifdef OPENECS_CORE
@@ -355,6 +355,7 @@ typedef struct ECSPanelTypeDesc
 {
     const char *name;            // the local name, such as "view"; the core names the type with the plugin's name, "canvas.view"
     const char *title;           // default title for tabs and menus
+    const char *open;            // a function that shows a panel of the type, which the menu Panel runs, such as one that opens it beside another; nullptr: the menu focuses an open one, or opens one
     u32 stateVersion;            // version of the saved state
     ECSSurfaceType surface;      // ECSSurfaceType_Pixels, or ECSSurfaceType_Gpu to draw with SDL's GPU API
     bool continuous;             // true: Draw runs every frame while the panel is shown, for animation; false: only when it is shown, resized or asks with ECSPanel_Redraw
@@ -1058,13 +1059,6 @@ OPENECS_EXPORT SHUWUR SHUResult ECSSession_OpenPreset(const char *nameOrPath);
 /// @lua ecs.session.listPresets
 OPENECS_EXPORT SHUWUR SHUResult ECSSession_ListPresets(ECSValue *retList);
 
-/// @brief Adds one of the plugin's functions to the title bar's menu Tools (DESIGN 6.8). The entry shows the function's description and its keys after the prefix. Main thread only.
-/// @param plugin The plugin. It owns the function.
-/// @param function Name of a service function whose signature is void(handle<ecs.panel>) or void(); it runs on the focused panel.
-/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the function is not the plugin's, or SHUResult_ErrAllocation.
-/// @lua ecs.app.addMenuEntry
-OPENECS_EXPORT SHUWUR SHUResult ECSApp_AddMenuEntry(ECSPlugin plugin, const char *function);
-
 /// @brief Opens a URL with the system's program for it, such as a web page in the browser, or a folder's file:// URL in the file manager. A test opens nothing, and logs the URL. Main thread only.
 /// @param url The URL.
 /// @return SHUResult_Ok, or SHUResult_ErrInternal if the system cannot open it, which is logged.
@@ -1429,6 +1423,17 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPopup_SetItems(ECSPopup popup, const ECSPopup
 /// or SHUResult_ErrAllocation.
 /// @lua panel:openMenu
 OPENECS_EXPORT SHUWUR SHUResult ECSPanel_OpenMenu(ECSPanel panel, const ECSMenuEntry *entries, usz count);
+
+/// @brief Opens a menu of entries as ECSPanel_OpenMenu does, with its top left corner at a place of the panel, such as below a control that
+/// opened it. Main thread only.
+/// @param panel The panel the menu is for.
+/// @param entries The entries, in order. The core copies them, apart from each one's data.
+/// @param count Number of entries.
+/// @param x The place's left, in the panel's surface pixels; it may lie anywhere in the panel's OS window.
+/// @param y The place's top.
+/// @return As ECSPanel_OpenMenu.
+/// @lua panel:openMenuAt
+OPENECS_EXPORT SHUWUR SHUResult ECSPanel_OpenMenuAt(ECSPanel panel, const ECSMenuEntry *entries, usz count, f32 x, f32 y);
 
 /// @brief Shows the tool's tooltip below an anchor of a shown panel, as a popup's (4.6), or above it if there is no room below, in place of any other tooltip. The
 /// core draws it, as it draws its own: a text, wrapped, and the keys that do the same, dimmed below it. It takes no pointer events. It stays until

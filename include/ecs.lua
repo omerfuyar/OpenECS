@@ -286,6 +286,14 @@ function Panel:openPopup(desc) end
 ---@return string? message Why not: the panel is not shown.
 function Panel:openMenu(entries) end
 
+---Opens a menu of entries as openMenu does, with its top left corner at a place of the panel, such as below a control that opened it.
+---@param entries ecs.MenuEntry[] The entries, in order.
+---@param x number The place's left, in the panel's surface pixels; it may lie anywhere in the panel's OS window.
+---@param y number The place's top.
+---@return true|nil ok true if the menu opened.
+---@return string? message Why not: the panel is not shown.
+function Panel:openMenuAt(entries, x, y) end
+
 ---Shows the tool's tooltip below an anchor of the shown panel, as a popup's, or above it if there is no room below, in place of any other tooltip. The core
 ---draws it, as it draws its own: the text, wrapped, and the keys that do the same, dimmed below it. It takes no pointer events. It stays until it
 ---is hidden, another shows, or the panel closes, fails or is hidden; the plugin decides when it is due and when it goes.
@@ -441,6 +449,7 @@ function Popup:setItems(items) end
 ---@class ecs.PanelTypeDesc
 ---@field name string The local name, such as "view"; the type is "canvas.view".
 ---@field title? string The default title of tabs and menus.
+---@field open? string A function that shows a panel of the type, which the menu Panel runs, such as one that opens it beside another. Missing: the menu focuses an open one, or opens one.
 ---@field surface? "pixels"|"gpu" "pixels" if missing; "gpu" gives draw a GPU texture, which the gpu standard plugin draws into.
 ---@field stateVersion? integer The version of the saved state.
 ---@field continuous? boolean true: draw runs every frame while the panel is shown, for animation. false, or missing: draw runs only when the panel is shown, resized or asks with panel:redraw().
@@ -624,11 +633,6 @@ function ecs.workspace.switch(number) end
 ---@class ecs.app
 ---@field menu fun() Opens the title bar's menus, the tool's menu: their first one, where Left and Right go to the others; or, when the title bar does not show them all, one menu with them as submenus near the focused panel. Keys can run it.
 ecs.app = {}
-
----Adds one of the plugin's functions to the title bar's menu Tools. Its signature is "void(handle<ecs.panel>)" or "void()".
----@param functionName string The plugin's service function the entry runs, such as "settings.open".
----A function that is not the plugin's is a misuse (ecs.check).
-function ecs.app.addMenuEntry(functionName) end
 
 ---Opens a URL with the system's program for it, such as a web page in the browser, or a folder's file:// URL in the file manager. A test opens nothing, and logs the URL.
 ---@param url string The URL.

@@ -35,7 +35,7 @@ void ECSIMenus_Update(void);
 /// @return The milliseconds, 0 if it is due, or -1 if none waits.
 i32 ECSIMenus_GetWait(void);
 
-/// @brief Removes the functions a plugin added to the menu Tools.
+/// @brief Closes the menu of a panel of the plugin, as its entries run the plugin's code.
 void ECSIMenus_RemovePlugin(ECSPlugin plugin);
 
 /// @brief Gets the label of a function: what it does to a panel now, or its description.

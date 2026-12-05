@@ -40,15 +40,11 @@ static char OPENECS_NO_MATCH[] = "No entry matches";
 /// @brief The setting that names the title bar's buttons and their functions.
 #define OPENECS_TITLE_BUTTONS "ecs.titleButtons"
 
-/// @brief The title bar's menu of the plugins' entries for the whole tool.
-#define OPENECS_TOOLS_LABEL "Tools"
-
 /// @brief What marks the workspaces' menu in the title bar, after the current workspace's name.
 #define OPENECS_DROPDOWN_MARK " \u25BE"
 
-/// @brief Where the title bar's menu of the plugins' entries, and its workspaces' menu, are among the sources of its items, which are places in settings.
-#define OPENECS_TOOLS_SOURCE SIZE_MAX
-#define OPENECS_WORKSPACES_SOURCE (SIZE_MAX - 1)
+/// @brief Where the title bar's workspaces' menu is among the sources of its items, which are places in settings.
+#define OPENECS_WORKSPACES_SOURCE SIZE_MAX
 
 /// @brief An entry of a menu: it runs a function or a plugin's Click, shows a tab or opens a submenu; or a heading or a line sets entries apart.
 typedef struct ECSIMenuEntry
@@ -61,6 +57,7 @@ typedef struct ECSIMenuEntry
     char *keys;                    // text of the keys that run it, or nullptr
     char *tooltip;                 // what its tooltip says, such as why it cannot be used now, or nullptr
     char *function;                // the function it runs on the menu's panel, or the focused one, or nullptr
+    char *panelType;               // the panel type whose panel it shows, as the menu Panel does, or nullptr
     ECSMenuClickFunction Click;    // what a plugin's entry runs instead, or nullptr
     void *data;                    // passed to Click
     ECSPanel tab;                  // the panel whose tab it shows, or nullptr
@@ -88,20 +85,12 @@ typedef struct ECSIMenuSource
     f32 width;            // a button's width in layout units, or 0 for as wide as its label and keys
 } ECSIMenuSource;
 
-/// @brief A function that a plugin adds to the title bar's menu Tools.
-typedef struct ECSIToolEntry
-{
-    ECSPlugin plugin;
-    char *function;
-} ECSIToolEntry;
-
 static struct
 {
-    ECSIMenuEntry *entries;     // stb_ds array of the panel menu's entries
-    ECSIToolEntry *toolEntries; // stb_ds array of the functions plugins add to the menu Tools
-    char *workspaceLabel;       // the workspaces' menu's label in the title bar
-    ECSIMenuLevel *levels;      // stb_ds array of the open menus, the first menu first; while any is open, it gets the pointer and the keys
-    ECSPanel panel;             // the panel a plugin's menu is for, which its entries run on, or nullptr for the core's own menus
+    ECSIMenuEntry *entries; // stb_ds array of the panel menu's entries
+    char *workspaceLabel;   // the workspaces' menu's label in the title bar
+    ECSIMenuLevel *levels;  // stb_ds array of the open menus, the first menu first; while any is open, it gets the pointer and the keys
+    ECSPanel panel;         // the panel a plugin's menu is for, which its entries run on, or nullptr for the core's own menus
     u32 panelID;
     SDL_FRect anchor;   // the point the first menu opened at, where it shows again while a search filters it
     bool workspaceMenu; // the first menu is the menu of workspaces, which shows the current one chosen
@@ -118,7 +107,7 @@ static struct
 
     ECSITitleItem *titleItems;  // stb_ds array of the title bar's menus and buttons, made again before each frame
     char **titleKeys;           // stb_ds array of the texts of the fields' keys, freed when the items are made again
-    usz *titleSources;          // stb_ds array of where each item is in its setting: a menu in ecs.titleMenus, a button in ecs.titleButtons; or the menu Tools or the workspaces' menu
+    usz *titleSources;          // stb_ds array of where each item is in its setting: a menu in ecs.titleMenus, a button in ecs.titleButtons; or the workspaces' menu
     i64 titleMenu;              // the item whose menu is open, or -1
     ECSIDrawnTitleItem tooltip; // the part of the title bar whose tooltip was made last
     bool tooltipMade;
@@ -141,6 +130,7 @@ static void ECSIMenus_FreeEntries(ECSIMenuEntry **entries)
         SDL_free((*entries)[i].keys);
         SDL_free((*entries)[i].tooltip);
         SDL_free((*entries)[i].function);
+        SDL_free((*entries)[i].panelType);
         ECSIMenus_FreeEntries(&(*entries)[i].submenu);
     }
 
@@ -423,6 +413,37 @@ static void ECSIMenus_Click(ECSPanel panel, ECSMenuClickFunction Click, void *da
     }
 }
 
+/// @brief Shows a panel of a type, as an entry of the menu Panel does: the type's own open function, or the open panel of the type, or a new one where the core puts it.
+static void ECSIMenus_ShowPanelType(const char *name)
+{
+    ECSIPanelType *type = ECSIPanels_FindType(name);
+
+    // the plugin may have gone while the menu was open
+    if (type == nullptr)
+    {
+        return;
+    }
+
+    if (type->desc.open != nullptr && ECSIServices_GetDescription(type->desc.open) != nullptr)
+    {
+        (void)ECSIServices_CallBound(type->desc.open, ECSILayout_GetFocus());
+        return;
+    }
+
+    ECSPanel panel = ECSLayout_FindByType(name);
+
+    if (panel != nullptr)
+    {
+        ECSLayout_Focus(panel);
+        return;
+    }
+
+    if (ECSLayout_Open(type->plugin, &panel, name, nullptr, nullptr, ECSZone_Default))
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The menu Panel did not open a panel of type '%s'.", name);
+    }
+}
+
 /// @brief Uses an entry: opens its submenu, shows its tab, or closes the menus and runs its function or its Click, on the menu's panel or the focused one.
 static void ECSIMenus_Run(usz level, usz index)
 {
@@ -442,6 +463,7 @@ static void ECSIMenus_Run(usz level, usz index)
     // closing the menus frees the entry, so what it does is copied first
     ECSPanel tab = entry->tab != nullptr && ECSILayout_HasPanel(entry->tab) && entry->tab->id == entry->tabID ? entry->tab : nullptr;
     char *function = entry->function == nullptr ? nullptr : SDL_strdup(entry->function);
+    char *panelType = entry->panelType == nullptr ? nullptr : SDL_strdup(entry->panelType);
     ECSMenuClickFunction Click = entry->Click;
     void *data = entry->data;
     ECSPanel panel = ECSIMenus_GetPanel();
@@ -464,7 +486,13 @@ static void ECSIMenus_Run(usz level, usz index)
         ECSIMenus_Click(panel, Click, data);
     }
 
+    if (panelType != nullptr)
+    {
+        ECSIMenus_ShowPanelType(panelType);
+    }
+
     SDL_free(function);
+    SDL_free(panelType);
 }
 
 /// @brief Closes the open menus, and shows a menu at a point with its first entry highlighted. The menu's entries are taken over.
@@ -497,6 +525,12 @@ static bool ECSIMenus_ReadSource(const ECSValue *entry, ECSIMenuSource *retSourc
 
 /// @brief Builds the entries of a menu of ecs.titleMenus: the functions it names, those that cannot be used now dimmed, an entry that is on marked.
 /// @return stb_ds array of the entries.
+/// @brief Says whether a menu of ecs.titleMenus lists the panel types, with panels = true.
+static bool ECSIMenus_ListsPanels(const ECSValue *menu)
+{
+    return ECSValue_GetBool(ECSValue_GetTableField(menu, "panels"), false);
+}
+
 static ECSIMenuEntry *ECSIMenus_BuildTitleMenu(const ECSValue *menu, ECSPanel focus)
 {
     ECSIMenuEntry *entries = nullptr;
@@ -511,12 +545,32 @@ static ECSIMenuEntry *ECSIMenus_BuildTitleMenu(const ECSValue *menu, ECSPanel fo
         }
     }
 
+    // a menu with panels = true lists every panel type after its functions, in a submenu for each plugin (DESIGN 6.8)
+    if (ECSIMenus_ListsPanels(menu))
+    {
+        usz count = 0;
+        ECSIPanelType **types = ECSIPanels_ListTypes(&count);
+
+        for (usz i = 0; i < count;)
+        {
+            ECSPlugin plugin = types[i]->plugin;
+            ECSIMenuEntry *submenu = nullptr;
+
+            for (; i < count && types[i]->plugin == plugin; i++)
+            {
+                ECSIMenus_Add(&submenu, types[i]->desc.title, nullptr, nullptr)->panelType = SDL_strdup(types[i]->desc.name);
+            }
+
+            ECSIMenus_AddSubmenu(&entries, ECSIPlugin_GetName(plugin), submenu);
+        }
+
+        SDL_free(types);
+    }
+
     return entries;
 }
 
-static ECSIMenuEntry *ECSIMenus_BuildToolsMenu(ECSPanel focus);
-
-/// @brief Opens a menu of the title bar below its part: a menu of ecs.titleMenus, the plugins' entries for the tool, or the workspaces.
+/// @brief Opens a menu of the title bar below its part: a menu of ecs.titleMenus, or the workspaces.
 /// @param item The item's place among the title bar's items.
 static void ECSIMenus_OpenTitleMenu(usz item, SDL_FRect rect)
 {
@@ -528,9 +582,7 @@ static void ECSIMenus_OpenTitleMenu(usz item, SDL_FRect rect)
 
     usz source = MENUS.titleSources[item];
     ECSPanel focus = ECSILayout_GetFocus();
-    ECSIMenuEntry *entries = source == OPENECS_TOOLS_SOURCE        ? ECSIMenus_BuildToolsMenu(focus)
-                             : source == OPENECS_WORKSPACES_SOURCE ? ECSIMenus_BuildWorkspaceMenu()
-                                                                   : ECSIMenus_BuildTitleMenu(ECSValue_GetListItem(ECSSetting_Get(OPENECS_TITLE_MENUS), source), focus);
+    ECSIMenuEntry *entries = source == OPENECS_WORKSPACES_SOURCE ? ECSIMenus_BuildWorkspaceMenu() : ECSIMenus_BuildTitleMenu(ECSValue_GetListItem(ECSSetting_Get(OPENECS_TITLE_MENUS), source), focus);
 
     // the window keeps the menu inside it, so the workspaces' menu at the right opens to the left
     ECSIMenus_Show(entries, nullptr, rect.x, rect.y + rect.h);
@@ -714,31 +766,6 @@ static void ECSIMenus_ReloadPlugin(void)
     SDL_free(name);
 }
 
-/// @brief Orders two entries by their labels.
-static int SDLCALL ECSIMenus_CompareLabels(const void *first, const void *second)
-{
-    return SDL_strcmp(((const ECSIMenuEntry *)first)->label, ((const ECSIMenuEntry *)second)->label);
-}
-
-/// @brief Builds the menu of the functions that plugins add to the menu Tools, those that can be used now, by their labels, whatever order the
-/// plugins load in.
-/// @return stb_ds array of the entries.
-static ECSIMenuEntry *ECSIMenus_BuildToolsMenu(ECSPanel focus)
-{
-    ECSIMenuEntry *entries = nullptr;
-
-    for (usz i = 0; i < arrlenu(MENUS.toolEntries); i++)
-    {
-        if (ECSIServices_GetDescription(MENUS.toolEntries[i].function) != nullptr)
-        {
-            ECSIMenus_AddFunction(&entries, MENUS.toolEntries[i].function, nullptr, focus);
-        }
-    }
-
-    SDL_qsort(entries, arrlenu(entries), sizeof(ECSIMenuEntry), ECSIMenus_CompareLabels);
-    return entries;
-}
-
 /// @brief Builds the tool's menu as one menu: the title bar's menus, each as a submenu.
 static ECSIMenuEntry *ECSIMenus_BuildToolMenu(void)
 {
@@ -750,7 +777,7 @@ static ECSIMenuEntry *ECSIMenus_BuildToolMenu(void)
         if (MENUS.titleItems[i].kind == ECSITitleKind_Menu)
         {
             usz source = MENUS.titleSources[i];
-            ECSIMenuEntry *submenu = source == OPENECS_TOOLS_SOURCE ? ECSIMenus_BuildToolsMenu(focus) : ECSIMenus_BuildTitleMenu(ECSValue_GetListItem(ECSSetting_Get(OPENECS_TITLE_MENUS), source), focus);
+            ECSIMenuEntry *submenu = ECSIMenus_BuildTitleMenu(ECSValue_GetListItem(ECSSetting_Get(OPENECS_TITLE_MENUS), source), focus);
             ECSIMenus_AddSubmenu(&entries, MENUS.titleItems[i].label, submenu);
         }
     }
@@ -944,19 +971,13 @@ void ECSIMenus_Terminate(void)
 
     arrfree(MENUS.titleKeys);
 
-    for (usz i = 0; i < arrlenu(MENUS.toolEntries); i++)
-    {
-        SDL_free(MENUS.toolEntries[i].function);
-    }
-
-    arrfree(MENUS.toolEntries);
     arrfree(MENUS.labels);
     SDL_zero(MENUS);
     MENUS.titleMenu = -1;
 }
 
 /// @brief Adds a menu of the title bar, which is on while it is open.
-/// @param source Its place in its setting, or OPENECS_TOOLS_SOURCE or OPENECS_WORKSPACES_SOURCE.
+/// @param source Its place in its setting, or OPENECS_WORKSPACES_SOURCE.
 static void ECSIMenus_PutTitleItem(const char *label, ECSITitleKind kind, usz source)
 {
     // arrput grows the list before it reads the item, so the item's place is read first
@@ -1005,12 +1026,12 @@ void ECSIMenus_UpdateTitleBar(void)
     const ECSValue *menus = ECSSetting_Get(OPENECS_TITLE_MENUS);
     const ECSValue *buttons = ECSSetting_Get(OPENECS_TITLE_BUTTONS);
 
-    // a menu shows when it names a function that a plugin of the tool registered; what cannot be used now is dimmed in it
+    // a menu shows when it names a function that a plugin of the tool registered, or lists the panel types; what cannot be used now is dimmed in it
     for (usz i = 0; i < ECSValue_GetListCount(menus); i++)
     {
         const ECSValue *menu = ECSValue_GetListItem(menus, i);
         const char *label = ECSValue_GetString(ECSValue_GetTableField(menu, "label"), nullptr);
-        bool offered = false;
+        bool offered = label != nullptr && ECSIMenus_ListsPanels(menu);
 
         for (usz j = 0; label != nullptr && !offered && j < ECSValue_GetListCount(menu); j++)
         {
@@ -1023,16 +1044,6 @@ void ECSIMenus_UpdateTitleBar(void)
             ECSIMenus_PutTitleItem(label, ECSITitleKind_Menu, i);
         }
     }
-
-    // the plugins' entries for the tool follow, in a menu of their own
-    ECSIMenuEntry *tools = ECSIMenus_BuildToolsMenu(focus);
-
-    if (arrlenu(tools) > 0)
-    {
-        ECSIMenus_PutTitleItem(OPENECS_TOOLS_LABEL, ECSITitleKind_Menu, OPENECS_TOOLS_SOURCE);
-    }
-
-    ECSIMenus_FreeEntries(&tools);
 
     ECSIMenus_PutTitleButtons(buttons, focus);
 
@@ -1097,37 +1108,6 @@ void ECSIMenus_RemovePlugin(ECSPlugin plugin)
     {
         ECSIMenus_CloseFrom(0);
     }
-
-    for (usz i = arrlenu(MENUS.toolEntries); i > 0; i--)
-    {
-        if (MENUS.toolEntries[i - 1].plugin == plugin)
-        {
-            SDL_free(MENUS.toolEntries[i - 1].function);
-            arrdel(MENUS.toolEntries, i - 1);
-        }
-    }
-}
-
-SHUResult ECSApp_AddMenuEntry(ECSPlugin plugin, const char *function)
-{
-    ECSILog_Check(plugin != nullptr && function != nullptr, SHUResult_ErrAssertion);
-
-    // a plugin adds only its own functions
-    if (!ECSIPlugin_OwnsName(plugin, function))
-    {
-        (void)ECS_Check(nullptr, false, "Plugin '%s' adds '%s' to the menu Tools, which is not one of its functions.", ECSIPlugin_GetName(plugin), function);
-        return SHUResult_ErrAssertion;
-    }
-
-    ECSIToolEntry entry = {plugin, SDL_strdup(function)};
-
-    if (entry.function == nullptr)
-    {
-        return SHUResult_ErrAllocation;
-    }
-
-    arrput(MENUS.toolEntries, entry);
-    return SHUResult_Ok;
 }
 
 bool ECSPanel_FindTitleButton(ECSPanel panel, const char *function, f32 *retX, f32 *retY, f32 *retWidth, f32 *retHeight)
@@ -1757,7 +1737,8 @@ static SHUResult ECSIMenus_CopyEntries(ECSIMenuEntry **retEntries, const ECSMenu
     return SHUResult_Ok;
 }
 
-SHUResult ECSPanel_OpenMenu(ECSPanel panel, const ECSMenuEntry *entries, usz count)
+/// @brief Opens a panel's menu at a place in its OS window, or at the pointer, or near the panel's top left corner, when atPlace is false.
+static SHUResult ECSIMenus_OpenForPanel(ECSPanel panel, const ECSMenuEntry *entries, usz count, bool atPlace, f32 placeX, f32 placeY)
 {
     ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(entries != nullptr || count == 0, SHUResult_ErrAssertion);
@@ -1783,7 +1764,12 @@ SHUResult ECSPanel_OpenMenu(ECSPanel panel, const ECSMenuEntry *entries, usz cou
     f32 x = panel->x + OPENECS_MENU_OFFSET * ECSIPanels_GetScale();
     f32 y = panel->y + OPENECS_MENU_OFFSET * ECSIPanels_GetScale();
 
-    if (ECSIInput_GetPointer(&pointerX, &pointerY) && ECSIWindow_PanelAt(pointerX, pointerY, &pointerX, &pointerY) == panel)
+    if (atPlace)
+    {
+        x = panel->x + placeX;
+        y = panel->y + placeY;
+    }
+    else if (ECSIInput_GetPointer(&pointerX, &pointerY) && ECSIWindow_PanelAt(pointerX, pointerY, &pointerX, &pointerY) == panel)
     {
         x = pointerX;
         y = pointerY;
@@ -1793,6 +1779,16 @@ SHUResult ECSPanel_OpenMenu(ECSPanel panel, const ECSMenuEntry *entries, usz cou
     MENUS.panel = panel;
     MENUS.panelID = panel->id;
     return SHUResult_Ok;
+}
+
+SHUResult ECSPanel_OpenMenu(ECSPanel panel, const ECSMenuEntry *entries, usz count)
+{
+    return ECSIMenus_OpenForPanel(panel, entries, count, false, 0.0f, 0.0f);
+}
+
+SHUResult ECSPanel_OpenMenuAt(ECSPanel panel, const ECSMenuEntry *entries, usz count, f32 x, f32 y)
+{
+    return ECSIMenus_OpenForPanel(panel, entries, count, true, x, y);
 }
 
 bool ECSIMenus_GetItems(ECSPopupItem **retItems, const char ***retPlaces, const char **retSearch, SDL_FRect *retRect, usz *retWindow)

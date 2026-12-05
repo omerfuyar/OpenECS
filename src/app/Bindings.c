@@ -1713,6 +1713,7 @@ static int ECSIBindings_PanelRegisterType(lua_State *state)
     lua_getfield(state, 1, "surface");
     lua_getfield(state, 1, "stateVersion");
     lua_getfield(state, 1, "continuous");
+    lua_getfield(state, 1, "open");
 
     // the event names stay alive in their table while the type is registered, which copies them
     const char **redrawOn = nullptr;
@@ -1742,11 +1743,12 @@ static int ECSIBindings_PanelRegisterType(lua_State *state)
     lua_pop(state, 1);
 
     ECSPanelTypeDesc desc = {
-        .name = ECSILua_CheckString(state, -5),
-        .title = ECSILua_OptString(state, -4, nullptr),
-        .surface = SDL_strcmp(ECSILua_OptString(state, -3, "pixels"), "gpu") == 0 ? ECSSurfaceType_Gpu : ECSSurfaceType_Pixels,
-        .stateVersion = (u32)ECSILua_OptInteger(state, -2, 0),
-        .continuous = lua_toboolean(state, -1),
+        .name = ECSILua_CheckString(state, -6),
+        .title = ECSILua_OptString(state, -5, nullptr),
+        .open = ECSILua_OptString(state, -1, nullptr),
+        .surface = SDL_strcmp(ECSILua_OptString(state, -4, "pixels"), "gpu") == 0 ? ECSSurfaceType_Gpu : ECSSurfaceType_Pixels,
+        .stateVersion = (u32)ECSILua_OptInteger(state, -3, 0),
+        .continuous = lua_toboolean(state, -2),
         .redrawOn = redrawOn,
         .redrawOnCount = arrlenu(redrawOn),
         .Create = ECSIBindings_PanelCreate,
@@ -2052,18 +2054,21 @@ static ECSMenuEntry *ECSIBindings_ReadMenuEntries(lua_State *state, int index, E
     return entries;
 }
 
-/// @brief panel:openMenu(entries): a menu at the pointer; true, or nil and why when the panel is not shown.
-static int ECSIBindings_PanelOpenMenu(lua_State *state)
+/// @brief panel:openMenu(entries), or panel:openMenuAt(entries, x, y) when atPlace: a menu at the pointer, or at a place; true, or nil and why
+/// when the panel is not shown.
+static int ECSIBindings_OpenPanelMenu(lua_State *state, bool atPlace)
 {
     ECSPanel panel = ECSIBindings_CheckPanel(1);
     ECSILua_CheckType(state, 2, LUA_TTABLE);
     ECSILua_ArgCheck(state, panel->type != nullptr, 1, "the panel has no type");
+    f32 x = atPlace ? (f32)luaL_checknumber(state, 3) : 0.0f;
+    f32 y = atPlace ? (f32)luaL_checknumber(state, 4) : 0.0f;
 
     // the last menu's functions go: opening this one closes it
     ECSIBindings_ForgetMenuClicks(state);
     ECSMenuEntry **arrays = nullptr;
     ECSMenuEntry *entries = ECSIBindings_ReadMenuEntries(state, 2, panel->type->plugin, &arrays);
-    SHUResult result = ECSPanel_OpenMenu(panel, entries, arrlenu(entries));
+    SHUResult result = atPlace ? ECSPanel_OpenMenuAt(panel, entries, arrlenu(entries), x, y) : ECSPanel_OpenMenu(panel, entries, arrlenu(entries));
 
     for (usz i = 0; i < arrlenu(arrays); i++)
     {
@@ -2086,6 +2091,18 @@ static int ECSIBindings_PanelOpenMenu(lua_State *state)
 
     lua_pushboolean(state, true);
     return 1;
+}
+
+/// @brief panel:openMenu(entries): a menu at the pointer.
+static int ECSIBindings_PanelOpenMenu(lua_State *state)
+{
+    return ECSIBindings_OpenPanelMenu(state, false);
+}
+
+/// @brief panel:openMenuAt(entries, x, y): a menu at a place of the panel.
+static int ECSIBindings_PanelOpenMenuAt(lua_State *state)
+{
+    return ECSIBindings_OpenPanelMenu(state, true);
 }
 
 /// @brief Shows a tooltip of a panel, or of a popup when popup is not nullptr, from the rectangle and texts at indexes 2 to 7.
@@ -2431,6 +2448,7 @@ static const luaL_Reg OPENECS_BINDINGS_PANEL_METHODS[] = {
     {"acceptDrops", ECSIBindings_PanelAcceptDrops},
     {"startDrag", ECSIBindings_PanelStartDrag},
     {"openMenu", ECSIBindings_PanelOpenMenu},
+    {"openMenuAt", ECSIBindings_PanelOpenMenuAt},
     {"showTooltip", ECSIBindings_PanelShowTooltip},
     {"hideTooltip", ECSIBindings_PanelHideTooltip},
     {nullptr, nullptr},
@@ -2451,19 +2469,6 @@ static int ECSIBindings_PanelAddMenuEntry(lua_State *state)
     return 0;
 }
 
-static int ECSIBindings_AppAddMenuEntry(lua_State *state)
-{
-    const char *function = ECSILua_CheckString(state, 1);
-    SHUResult result = ECSApp_AddMenuEntry(ECSIBindings_GetPlugin(state), function);
-
-    if (result)
-    {
-        ECSIServices_Raise(state, result, "'%s' is not added to the menu Tools", function);
-    }
-
-    return 0;
-}
-
 static int ECSIBindings_AppOpenURL(lua_State *state)
 {
     lua_pushboolean(state, ECSApp_OpenURL(ECSILua_CheckString(state, 1)) == SHUResult_Ok);
@@ -2477,7 +2482,6 @@ static int ECSIBindings_AppIsFresh(lua_State *state)
 }
 
 static const luaL_Reg OPENECS_BINDINGS_APP[] = {
-    {"addMenuEntry", ECSIBindings_AppAddMenuEntry},
     {"isFresh", ECSIBindings_AppIsFresh},
     {"openURL", ECSIBindings_AppOpenURL},
     {nullptr, nullptr},

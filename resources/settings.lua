@@ -63,12 +63,13 @@ return {
     ["Ctrl+Shift+Z"] = "history.redo",
   },
 
-  -- the menus of the title bar that OpenECS draws, after the tool's name, before the plugins' menu Tools; they are the tool's menu, which
-  -- ecs.app.menu opens with keys; an entry is a function's name,
-  -- or { "name", label = "Label", setting = "a bool setting" }, which shows the entry on while the setting is true;
-  -- functions that no plugin of the tool registered are left out
+  -- the menus of the title bar that OpenECS draws, after the tool's name; they are the tool's menu, which ecs.app.menu opens with keys; an
+  -- entry is a function's name, or { "name", label = "Label", setting = "a bool setting" }, which shows the entry on while the setting is
+  -- true; functions that no plugin of the tool registered are left out. A menu with panels = true lists every panel type after its
+  -- entries, in a submenu for each plugin
   ["ecs.titleMenus"] = {
     { label = "File", "ecs.app.quit" },
+    { label = "Panel", panels = true },
     { label = "Window", "ecs.layout.reopen", "ecs.layout.maximize", "ecs.layout.popOut", "ecs.layout.lock", "ecs.layout.moveToNewWorkspace", "ecs.layout.reset",
       "ecs.app.toggleLauncher" },
   },
