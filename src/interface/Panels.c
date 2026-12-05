@@ -1240,14 +1240,20 @@ ECSIPanelType **ECSIPanels_ListTypes(usz *retCount)
 {
     usz count = shlenu(PANELS.types);
     ECSIPanelType **types = count == 0 ? nullptr : SDL_malloc(count * sizeof(ECSIPanelType *));
-    *retCount = types == nullptr ? 0 : count;
+    *retCount = 0;
 
-    for (usz i = 0; i < *retCount; i++)
+    if (types == nullptr)
+    {
+        return nullptr;
+    }
+
+    for (usz i = 0; i < count; i++)
     {
         types[i] = PANELS.types[i].value;
     }
 
-    SDL_qsort(types, *retCount, sizeof(ECSIPanelType *), ECSIPanel_CompareTypes);
+    *retCount = count;
+    SDL_qsort(types, count, sizeof(ECSIPanelType *), ECSIPanel_CompareTypes);
     return types;
 }
 

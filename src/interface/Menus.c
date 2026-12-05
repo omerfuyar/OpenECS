@@ -766,12 +766,6 @@ static void ECSIMenus_ReloadPlugin(void)
     SDL_free(name);
 }
 
-/// @brief Orders two entries by their labels.
-static int SDLCALL ECSIMenus_CompareLabels(const void *first, const void *second)
-{
-    return SDL_strcmp(((const ECSIMenuEntry *)first)->label, ((const ECSIMenuEntry *)second)->label);
-}
-
 /// @brief Builds the tool's menu as one menu: the title bar's menus, each as a submenu.
 static ECSIMenuEntry *ECSIMenus_BuildToolMenu(void)
 {
