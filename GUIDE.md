@@ -26,7 +26,7 @@ A tool starts as its preset arranges it. With the setting `ecs.keepSession` on, 
 
 When a new version of a tool starts for the first time, it starts with its preset's arrangement, and asks once whether to keep your settings of the tool. Set aside, they stay in the tool's folder as `settings-<old version>.lua`, and your settings for every tool are kept either way.
 
-To add a tool to your system's application menu, or to take it out, choose **Add to launcher** or **Remove from launcher** in the title bar's menu Window. A tool in the menu writes its entry again each time it starts, so a tool you moved or unpacked anew fixes its entry by starting once.
+To add a tool to your system's application menu, or to take it out, choose **Add to launcher** in the title bar's menu Window; once the tool is there, the same entry says **Remove from launcher**. A tool in the menu writes its entry again each time it starts, so a tool you moved or unpacked anew fixes its entry by starting once.
 
 ## 3. Panels and workspaces
 
@@ -127,7 +127,7 @@ Next to the program, on every system:
 | The examples                       | `examples/`              |
 | OpenECS's own settings and keys    | `resources/settings.lua` |
 
-A tool looks for a plugin in its preset's plugin folder first, if the preset names one, then in your plugins folder, then in `plugins/` next to the program. A plugin is a folder of the plugin's name, with its `manifest.lua` in it, so `my-scripts/manifest.lua` in your plugins folder is the plugin `my-scripts`. A preset in your presets folder is a tool that the launcher lists and `--preset` finds by name. The application entries are written by `--install` or Add to launcher, and removed by `--uninstall` or Remove from launcher. `OpenECS --clean` removes all of it, after asking: OpenECS's folder, with every tool's sessions, settings and data, your presets and plugins and the log, and the tools' entries in the launcher. Your own files elsewhere stay.
+A tool looks for a plugin in its preset's plugin folder first, if the preset names one, then in your plugins folder, then in `plugins/` next to the program. A plugin is a folder of the plugin's name, with its `manifest.lua` in it, so `my-scripts/manifest.lua` in your plugins folder is the plugin `my-scripts`. A preset in your presets folder is a tool that the launcher lists and `--preset` finds by name. The application entries are written by `--install` or Add to launcher, and removed by `--uninstall` or Remove from launcher, the same entry of the menu Window. `OpenECS --clean` removes all of it, after asking: OpenECS's folder, with every tool's sessions, settings and data, your presets and plugins and the log, and the tools' entries in the launcher. Your own files elsewhere stay.
 
 ## 7. Adding plugins
 

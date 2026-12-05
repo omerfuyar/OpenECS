@@ -595,8 +595,15 @@ static const char *ECSIApp_GetLauncherPreset(const char **retName)
     return APP.sessionPath == nullptr ? APP.presetPath : APP.joinedPreset;
 }
 
-/// @brief What the Window menu runs as ecs.app.addToLauncher: it adds the tool to the system's launcher, as --install does (DESIGN 13.9).
-static void ECSIApp_AddToLauncher(void)
+/// @brief The Window menu's label of ecs.app.toggleLauncher: what it would do now.
+static const char *ECSIApp_LauncherLabel(void)
+{
+    return ECSIDesktop_IsInstalled(&APP.preset) ? "Remove from launcher" : "Add to launcher";
+}
+
+/// @brief What the Window menu runs as ecs.app.toggleLauncher: it adds the tool to the system's launcher, as --install does, or removes it when it is
+/// there, as --uninstall does (DESIGN 13.9).
+static void ECSIApp_ToggleLauncher(void)
 {
     const char *name = nullptr;
     const char *path = ECSIApp_GetLauncherPreset(&name);
@@ -605,6 +612,13 @@ static void ECSIApp_AddToLauncher(void)
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A test does not change the system's launcher.");
     }
+    else if (ECSIDesktop_IsInstalled(&APP.preset))
+    {
+        if (ECSIDesktop_Uninstall(&APP.preset))
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "'%s' is not removed from the system's launcher.", APP.preset.appName);
+        }
+    }
     else if (path == nullptr)
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The session names no preset, so the launcher would have nothing to start.");
@@ -612,19 +626,6 @@ static void ECSIApp_AddToLauncher(void)
     else if (ECSIDesktop_Install(&APP.preset, path, name, false))
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot add '%s' to the system's launcher.", APP.preset.appName);
-    }
-}
-
-/// @brief What the Window menu runs as ecs.app.removeFromLauncher: it removes the tool from the system's launcher, as --uninstall does (DESIGN 13.9).
-static void ECSIApp_RemoveFromLauncher(void)
-{
-    if (APP.test)
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A test does not change the system's launcher.");
-    }
-    else if (ECSIDesktop_Uninstall(&APP.preset))
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "'%s' is not removed from the system's launcher.", APP.preset.appName);
     }
 }
 
@@ -882,8 +883,8 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     const char *origin = session != nullptr ? session : APP.presetPath;
     ECSISessionFolders folders = {.presets = APP.presetsFolder, .tools = APP.toolsFolder, .origin = origin, .preset = APP.savedPreset};
     ECSIApp_ExitOnFailure(ECSISession_Initialize(&folders, !APP.test), "registering the session functions", nullptr);
-    ECSIApp_ExitOnFailure(ECSIServices_RegisterCore("ecs.app.addToLauncher", (ECSFunction)ECSIApp_AddToLauncher, "void()", "Add to launcher"), "registering the core's functions", nullptr);
-    ECSIApp_ExitOnFailure(ECSIServices_RegisterCore("ecs.app.removeFromLauncher", (ECSFunction)ECSIApp_RemoveFromLauncher, "void()", "Remove from launcher"), "registering the core's functions", nullptr);
+    ECSIApp_ExitOnFailure(ECSIServices_RegisterCore("ecs.app.toggleLauncher", (ECSFunction)ECSIApp_ToggleLauncher, "void()", "Add to launcher"), "registering the core's functions", nullptr);
+    ECSIApp_ExitOnFailure(ECSIMenus_SetLabelOf("ecs.app.toggleLauncher", ECSIApp_LauncherLabel), "registering the core's functions", nullptr);
     ECSIApp_RefreshLauncher();
 
     ECSIBindings_Initialize();

@@ -70,7 +70,7 @@ return {
   ["ecs.titleMenus"] = {
     { label = "File", "ecs.app.quit" },
     { label = "Window", "ecs.layout.reopen", "ecs.layout.maximize", "ecs.layout.popOut", "ecs.layout.lock", "ecs.layout.moveToNewWorkspace", "ecs.layout.reset",
-      "ecs.app.addToLauncher", "ecs.app.removeFromLauncher" },
+      "ecs.app.toggleLauncher" },
   },
 
   -- the tool's own buttons, after the menus, in the same form; a preset gives them

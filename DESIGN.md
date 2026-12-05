@@ -767,8 +767,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
   | `ecs.panel.reloadPlugin`                                        | Reload the plugin of the focused panel's type (9.11)                                                     |
   | `ecs.layout.reset`                                              | Build every workspace again from the preset or the session (6.5)                                         |
   | `ecs.app.quit`                                                  | Quit, after asking about unsaved work (6.11)                                                             |
-  | `ecs.app.addToLauncher`                                         | Add the tool to the system's launcher, as `--install` does (13.9)                                        |
-  | `ecs.app.removeFromLauncher`                                    | Remove the tool from the system's launcher, as `--uninstall` does (13.9)                                 |
+  | `ecs.app.toggleLauncher`                                        | Add the tool to the system's launcher, as `--install` does, or remove it, as `--uninstall` does (13.9)   |
   | `ecs.workspace.switch1` to `ecs.workspace.switch10`             | Switch to workspace 1 to 10                                                                              |
   | `ecs.layout.moveToWorkspace1` to `ecs.layout.moveToWorkspace10` | Move the focused panel to workspace 1 to 10                                                              |
   | `ecs.layout.moveToNewWorkspace`                                 | Move the focused panel to a new workspace (6.5)                                                          |
@@ -1444,7 +1443,7 @@ When the command line names no preset and no session, OpenECS starts with the fi
 ### 13.9 Desktop entries
 
 - `OpenECS --preset paint --install` writes the tool's desktop entry, so the system's launcher lists the tool, and offers it in "Open with" for the file types its `open` function takes. Without `--preset`, it installs the launcher (13.8). `--uninstall` removes the entry.
-- A running tool does the same with the core's functions `ecs.app.addToLauncher` and `ecs.app.removeFromLauncher`, the last entries of the title bar's menu Window (6.11). They add the preset the tool started from, or the preset its session names; a session that names none has nothing to add. A test changes no launcher.
+- A running tool does the same with the core's function `ecs.app.toggleLauncher`, the last entry of the title bar's menu Window (6.11). It adds the tool when it is not in the launcher, and removes it when it is, so its label says which it would do: Add to launcher, or Remove from launcher. A core module above the menus gives such a label with `ECSIMenus_SetLabelOf`, as Maximize and Lock say Restore and Unlock. It adds the preset the tool started from, or the preset its session names; a session that names none has nothing to add. A test changes no launcher.
 - An installed tool writes its entry again each time it starts, silently, with the program that runs now. So a tool whose program moved, or was unpacked anew, such as a new release, fixes its entry by starting once.
 - The entry is `$XDG_DATA_HOME/applications/<app id>.desktop` (default `~/.local/share`), as the Desktop Entry specification says. It holds:
 
