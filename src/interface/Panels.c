@@ -443,6 +443,7 @@ void ECSIPanel_Destroy(ECSPanel *panel)
     ECSIPanel_ReleaseGpuTexture(target);
     SDL_DestroySurface(target->pixels);
     ECSIPanel_ClearAccepts(target);
+    arrfree(target->controls);
     ECSValue_Destroy(&target->savedState);
     SDL_free(target->fault);
     SDL_free(target->typeName);
@@ -960,6 +961,19 @@ void ECSPanel_SetTextInput(ECSPanel panel, bool accept, f32 x, f32 y, f32 width,
     panel->textArea = (SDL_FRect){x, y, width, height};
 }
 
+void ECSPanel_SetControls(ECSPanel panel, const ECSRect *rects, usz count)
+{
+    ECSILog_Check(panel != nullptr);
+    ECSILog_Check(rects != nullptr || count == 0);
+
+    arrsetlen(panel->controls, 0);
+
+    for (usz i = 0; i < count; i++)
+    {
+        arrput(panel->controls, rects[i]);
+    }
+}
+
 SHUResult ECSPanel_AcceptDrops(ECSPanel panel, const char *const *types, usz count)
 {
     ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
@@ -1126,6 +1140,7 @@ void ECSIPanel_Unload(ECSPanel panel)
     panel->type->desc.Destroy(panel->state);
     (void)ECSIPlugin_Leave(&callback);
     ECSIPanel_ClearAccepts(panel);
+    arrfree(panel->controls);
     panel->textInput = false;
     SDL_free(panel->fault);
     panel->fault = nullptr;
@@ -1165,6 +1180,7 @@ bool ECSIPanel_Restart(ECSPanel panel)
 
     // the new state says again which data it accepts
     ECSIPanel_ClearAccepts(panel);
+    arrfree(panel->controls);
     panel->textInput = false;
     SDL_free(panel->fault);
     panel->fault = nullptr;

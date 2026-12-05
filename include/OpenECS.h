@@ -1313,6 +1313,25 @@ OPENECS_EXPORT bool ECSPanel_FindTitleButton(ECSPanel panel, const char *functio
 /// @lua panel:setTextInput
 OPENECS_EXPORT void ECSPanel_SetTextInput(ECSPanel panel, bool accept, f32 x, f32 y, f32 width, f32 height);
 
+/// @brief A rectangle of a panel, from its corner, in its surface pixels, such as one of its controls (ECSPanel_SetControls).
+typedef struct ECSRect
+{
+    f32 x;
+    f32 y;
+    f32 width;
+    f32 height;
+} ECSRect;
+
+/// @brief Says where a panel's controls are, such as its buttons and fields, so the core's grip does not cover them: near the panel's top edge, the
+/// grip shows only while the pointer is over none of them, and under the pointer, so a press on a control works the control, and a press beside
+/// them drags the panel. A panel that sets none shows its grip centred on its top edge, as before. Main thread only.
+/// @param panel The panel.
+/// @param rects The controls' rectangles, from the panel's corner, in its surface pixels. The core copies them. A new call replaces the list;
+/// nullptr with a count of 0 sets none.
+/// @param count Number of rectangles.
+/// @lua panel:setControls
+OPENECS_EXPORT void ECSPanel_SetControls(ECSPanel panel, const ECSRect *rects, usz count);
+
 /// @brief Sets the types of data that a panel accepts when data is dropped on it, such as "color" or "file-list". Data from other applications is "file-list", a list of paths, or "text". Main thread only.
 /// @param panel The panel.
 /// @param types The types. The core copies them. A new call replaces the list; nullptr with a count of 0 accepts nothing.

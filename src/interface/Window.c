@@ -243,6 +243,7 @@ static struct
     bool hintHeld; // the hint never slides, as in a test
 
     ECSINode *gripGroup;          // lone group whose grip is shown, or nullptr
+    f32 gripX;                    // the pointer's x when the grip was last placed: a panel with controls shows its grip under it
     ECSIDivider dragDividers[2];  // the dragged dividers: two where splits meet
     usz dragDividerCount;         // 0 while no divider is dragged
     ECSIDividerSnap dragSnaps[2]; // what each dragged divider lines up with, which is marked
@@ -992,10 +993,25 @@ static void ECSIWindow_HitGrip(ECSINode *group, void *userData)
 {
     ECSIGripHit *hit = userData;
 
-    if (arrlenu(group->panels) == 1 && ECSILayout_Contains((SDL_FRect){group->x, group->y, group->width, WINDOW.gripZone}, hit->x, hit->y))
+    if (arrlenu(group->panels) != 1 || !ECSILayout_Contains((SDL_FRect){group->x, group->y, group->width, WINDOW.gripZone}, hit->x, hit->y))
     {
-        hit->group = group;
+        return;
     }
+
+    // no grip over the panel's own controls, so a press there works the control (ECSPanel_SetControls)
+    ECSPanel panel = group->panels[0];
+
+    for (usz i = 0; i < arrlenu(panel->controls); i++)
+    {
+        ECSRect control = panel->controls[i];
+
+        if (ECSILayout_Contains((SDL_FRect){panel->x + control.x, panel->y + control.y, control.width, control.height}, hit->x, hit->y))
+        {
+            return;
+        }
+    }
+
+    hit->group = group;
 }
 
 /// @brief Checks whether a point is on an element that Clay laid out in an OS window's last frame.
@@ -1701,6 +1717,18 @@ static void ECSIWindow_DeclareFocusBorder(ECSPanel focus)
     }
 }
 
+/// @brief Gets the left of a lone group's grip of a width: centred on its top edge, or, for the grip under the pointer of a panel with controls, centred
+/// on the pointer and kept inside the group.
+static f32 ECSIWindow_GripLeft(const ECSINode *group, f32 width, bool takesPointer)
+{
+    if (!takesPointer || arrlenu(group->panels[0]->controls) == 0)
+    {
+        return group->x + (group->width - width) / 2.0f;
+    }
+
+    return SDL_clamp(WINDOW.gripX - width / 2.0f, group->x, group->x + group->width - width);
+}
+
 /// @brief Declares the grip of a lone group: the panel's title and badge, centred on its top edge, and whether its group is locked or maximized. The grip
 /// under the pointer takes its events; another, which shows a panel's badge all the time, lets them through to the panel.
 static void ECSIWindow_DeclareGrip(ECSINode *group, const ECSIRoot *root, bool takesPointer)
@@ -1723,7 +1751,7 @@ static void ECSIWindow_DeclareGrip(ECSINode *group, const ECSIRoot *root, bool t
                                                                                            .cornerRadius = {0, 0, ECSIWindow_Spacing(4), ECSIWindow_Spacing(4)},
                                                                                            .border = {.color = WINDOW.colors[ECSIColor_Frame], .width = {1, 1, 0, 1, 0}},
                                                                                            .clip = {.horizontal = true},
-                                                                                           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {group->x + (group->width - width) / 2.0f, group->y}, .zIndex = 2, .pointerCaptureMode = takesPointer ? CLAY_POINTER_CAPTURE_MODE_CAPTURE : CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH},
+                                                                                           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {ECSIWindow_GripLeft(group, width, takesPointer), group->y}, .zIndex = 2, .pointerCaptureMode = takesPointer ? CLAY_POINTER_CAPTURE_MODE_CAPTURE : CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH},
                                                                                        })
     {
         CLAY_TEXT(ECSIWindow_ClayText(title), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
@@ -4081,8 +4109,12 @@ bool ECSIWindow_PointerMove(f32 x, f32 y)
     ECSIGripHit hit = {x, y, nullptr};
     ECSILayout_ForEachGroup(ECSIWindow_RootOf(WINDOW.eventWindow), ECSIWindow_HitGrip, &hit);
 
-    if (hit.group != WINDOW.gripGroup || WINDOW.gripWindow != WINDOW.eventWindow)
+    // a panel with controls shows its grip under the pointer, so it follows the pointer along the edge
+    bool follows = hit.group != nullptr && arrlenu(hit.group->panels[0]->controls) > 0 && x != WINDOW.gripX;
+
+    if (hit.group != WINDOW.gripGroup || WINDOW.gripWindow != WINDOW.eventWindow || follows)
     {
+        WINDOW.gripX = x;
         WINDOW.gripGroup = hit.group;
         WINDOW.gripWindow = WINDOW.eventWindow;
         ECSILayout_RequestFrame();

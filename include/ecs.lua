@@ -229,6 +229,12 @@ function Panel:redraw() end
 ---@param height? number The text cursor's height, in surface pixels; 0 if missing.
 function Panel:setTextInput(accept, x, y, width, height) end
 
+---Says where the panel's controls are, such as its buttons and fields, so the core's grip does not cover them: near the panel's top edge, the
+---grip shows only while the pointer is over none of them, and under the pointer, so a press on a control works the control, and a press beside
+---them drags the panel. A panel that sets none shows its grip centred on its top edge. A new call replaces the list.
+---@param rects? { x: number, y: number, width: number, height: number }[] The controls' rectangles, from the panel's corner, in its surface pixels; nil or an empty list sets none.
+function Panel:setControls(rects) end
+
 ---Finds where the title bar of the panel's OS window shows the button of ecs.titleButtons that runs a function, as its last frame drew it,
 ---from the panel's corner, in its surface pixels, so a popup can open below the button.
 ---@param functionName string The function, such as "onlr.palette".

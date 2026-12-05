@@ -60,6 +60,7 @@ struct ECSIPanel
     char **accepts;     // stb_ds array of the types of data the panel accepts when data is dropped on it
     bool textInput;     // the panel accepts typed text
     SDL_FRect textArea; // its text cursor, in surface pixels
+    ECSRect *controls;  // stb_ds array of its controls' rectangles, in surface pixels, where the grip does not show (ECSPanel_SetControls)
 };
 
 /// @brief Gets the number of pixels that a size in layout units takes: rounded, and at least 1.

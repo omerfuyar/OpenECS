@@ -422,7 +422,7 @@ typedef struct ECSPanelTypeDesc
 - A panel has a stable id, its type, the state its type created, a title, a badge, a size, a scale, a visibility and an unsaved-work flag.
 - A **badge** is a short text after the title, in the panel's tab and grip, framed in its colour, such as how many messages came while the panel was not shown: `ECSPanel_SetBadge(panel, text, color)`, in Lua `panel:setBadge(text, color)`, where a colour of 0, or nil, is the theme's `text` colour, and an empty text or nil takes it away. `ECSPanel_GetBadge` reads it, and Lua's `panel.badge` and `panel.badgeColor`. The core keeps the colour, not the name of a colour of the theme, so a plugin whose badge has a colour of the theme sets it again on `ecs.settingChanged`. A lone panel's grip shows all the time while the panel has a badge (6.4).
 - Lifecycle: `Create` (with saved state when restoring), then `Draw` and `Event` calls, then `Destroy`.
-- Functions a panel calls about itself (illustrative): `ECSPanel_Redraw`, `ECSPanel_SetTitle`, `ECSPanel_SetUnsaved`, `ECSPanel_SetCursor`, `ECSPanel_LockPointer`, `ECSPanel_SetTextInput`, `ECSPanel_AcceptDrops`, `ECSPopup_Open`.
+- Functions a panel calls about itself (illustrative): `ECSPanel_Redraw`, `ECSPanel_SetTitle`, `ECSPanel_SetUnsaved`, `ECSPanel_SetCursor`, `ECSPanel_LockPointer`, `ECSPanel_SetTextInput`, `ECSPanel_SetControls`, `ECSPanel_AcceptDrops`, `ECSPopup_Open`.
 
 ### 4.3 When a panel is drawn
 
@@ -594,6 +594,7 @@ After every operation:
 ### 6.4 Grips and locked groups
 
 - A grip appears when the pointer is within `ecs.gripZone` layout units of a panel's top edge, `ecs.gripHeight` layout units tall and centred on that edge. It shows the panel's title and badge (4.2). While it is shown, pointer events over it go to the core.
+- A panel says where its controls are, such as its buttons and fields, as rectangles in its surface pixels: `ECSPanel_SetControls(panel, rects, count)`, in Lua `panel:setControls(rects)`, each `{ x, y, width, height }`; a new call replaces them. Its grip does not cover them: within the grip's zone, it shows only while the pointer is over none of them, and centred under the pointer, kept inside the panel, so a press on a control works the control and a press beside them drags the panel. A bar of controls as tall as the zone keeps its buttons and still moves by its empty part. A panel that sets none shows its grip centred on its top edge. OpenECS-std's ui sets them for its panels.
 - A lone panel with a badge shows its grip all the time, so the badge is seen. Until the pointer comes near, that grip lets the pointer's events through to the panel.
 - A press on a grip focuses its panel and starts dragging it (6.7); a right click opens the panel's menu (6.8), and a left click opens nothing.
 - A locked group shows a lock mark at the end of its tab row and in its grip. Its grip still opens the panel's menu, but it cannot be dragged.
@@ -1196,7 +1197,7 @@ Every call from the core into Lua is a protected call. A caught error becomes an
 ### 11.4 Panels in Lua
 
 - A Lua panel type is a table (4.1). The core registers C callbacks that call its Lua functions in protected calls.
-- Panels are handles. What a panel is, is a field: `panel.id`, `panel.type`, `panel.workspace`, `panel.title`, `panel.unsaved` and `panel.place` (4.6), of which `title` and `unsaved` can be set: `panel.title = "main.lua"`. What a panel does, is a method: `panel:redraw()`, `panel:setTextInput(...)`, `panel:acceptDrops(types)`, `panel:startDrag(type, value)`, `panel:openPopup(desc)` and `panel:findTitleButton(function)`. Each has one form only. A handle of a destroyed panel raises an error when it is used.
+- Panels are handles. What a panel is, is a field: `panel.id`, `panel.type`, `panel.workspace`, `panel.title`, `panel.unsaved` and `panel.place` (4.6), of which `title` and `unsaved` can be set: `panel.title = "main.lua"`. What a panel does, is a method: `panel:redraw()`, `panel:setTextInput(...)`, `panel:setControls(rects)`, `panel:acceptDrops(types)`, `panel:startDrag(type, value)`, `panel:openPopup(desc)` and `panel:findTitleButton(function)`. Each has one form only. A handle of a destroyed panel raises an error when it is used.
 - `draw(state, surface, seconds)` gets a surface handle (10.6) with `width`, `height` and `scale`, and the methods `fill(x, y, width, height, color)` (5.4), `setPixel(x, y, color)`, `getPixel(x, y)` and `setRow(y, bytes, x)`. Colours are texts (5.2), and `getPixel` gives `"#RRGGBBAA"`; `setRow` takes the row's pixels as a buffer (10.7), ARGB in native byte order. Pixels outside the surface are clipped. A surface is valid only during the call.
 - `event(state, event)` gets a table: `type` (such as `"pointerDown"`), the booleans `shift`, `ctrl`, `alt` and `super`, and the fields of its type: `x` and `y` for pointer and wheel events, `button` and `clicks` (8) for pointer presses, `scrollX` and `scrollY` for the wheel, `key` (SDL's key name) for keys, `width` and `height` for `shown` and `resized`, `x`, `y`, `dataType` and `value` for `dragOver` and `drop` (7.9), and `text` for `text` (4.6).
 
