@@ -552,7 +552,7 @@ static ECSIMenuEntry *ECSIMenus_BuildTitleMenu(const ECSValue *menu, ECSPanel fo
         }
     }
 
-    // a menu with panels = true lists every panel type after its functions, in a submenu for each plugin (DESIGN 6.8)
+    // a menu with panels = true lists every panel type after its functions, in a submenu for each plugin of several (DESIGN 6.8)
     if (ECSIMenus_ListsPanels(menu))
     {
         usz count = 0;
@@ -568,7 +568,16 @@ static ECSIMenuEntry *ECSIMenus_BuildTitleMenu(const ECSValue *menu, ECSPanel fo
                 ECSIMenus_Add(&submenu, types[i]->desc.title, nullptr, nullptr)->panelType = SDL_strdup(types[i]->desc.name);
             }
 
-            ECSIMenus_AddSubmenu(&entries, ECSIPlugin_GetName(plugin), submenu);
+            // a plugin of one panel type gives its entry alone, as Panel > console rather than Panel > console > Console
+            if (arrlenu(submenu) == 1)
+            {
+                arrput(entries, submenu[0]);
+                arrfree(submenu);
+            }
+            else
+            {
+                ECSIMenus_AddSubmenu(&entries, ECSIPlugin_GetName(plugin), submenu);
+            }
         }
 
         SDL_free(types);
