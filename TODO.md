@@ -23,7 +23,6 @@ What the owner wants worked on, in no fixed order. Each one is described further
 
 The owner's ideas of 2026-12-01, not chosen or planned yet:
 
-- **Closing a panel by dragging it to a window's edge.** A panel dragged to an edge of its OS window and dropped there would close, as a quick way out; today that drop docks it along the edge (6.7). Open: where the closing zone is, and how it differs from docking.
 - **The pointer's shape across the tool.** The panel's shape is built on 2026-12-05 (DESIGN 4, `ECSPanel_SetCursor`, `panel.cursor`), and ui shows `resizeX` over a number and a slider. Left: a grab shape while data drags, in the core's own drags too.
 - **Turning off the core's highlight of a drop target.** A panel that accepts dropped data is highlighted while data is dragged onto it (7.9); a tool that draws its own marks, such as ONLR's node view and node hierarchy, would turn the core's off, for a panel type or a drag.
 - **A starting folder for the file dialog.** The core's dialogs already start in `ECSDialogDesc.location`, `location` in Lua (7.7); the owner asked for a starting folder, so find the dialogs of std and the tools that open without one, and give each the folder of what it works on.
