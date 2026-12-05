@@ -169,15 +169,18 @@ void ECSILayout_GroupSetLocked(ECSINode *group, bool locked);
 /// @param node Node to destroy. Must not be part of a workspace.
 void ECSILayout_NodeDestroy(ECSINode **node);
 
-/// @brief Adds a workspace. Its trees are tidied, and a pop-out root without panels is left out.
+/// @brief Adds a workspace, among the others in the order of their numbers. Its trees are tidied, and a pop-out root without panels is left out. The shown workspace
+/// stays shown. Its keys table goes in with ECSIKeys_InsertWorkspace, at the position it gets.
 /// @param name Name of the workspace.
+/// @param number Its number, from 1; 0, or a number that another has, gives the lowest free one.
 /// @param roots The main window's root, then one for each pop-out window. The workspace owns their trees from now on, also when it fails.
 /// @param count Number of roots, at least 1.
 /// @param focus Panel of the trees to focus, or nullptr for the first panel.
+/// @param retIndex Gets the workspace's position, from 0; may be nullptr.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSILayout_WorkspaceAdd(const char *name, const ECSIRootDesc *roots, usz count, ECSPanel focus);
+SHUWUR SHUResult ECSILayout_WorkspaceAdd(const char *name, usz number, const ECSIRootDesc *roots, usz count, ECSPanel focus, usz *retIndex);
 
-/// @brief Switches to a workspace.
+/// @brief Switches to a workspace. The workspace left goes if it has no panels (6.5).
 /// @param index Position of the workspace, starting at 0. Ignored if there is no such workspace.
 void ECSILayout_WorkspaceSwitch(usz index);
 
@@ -398,12 +401,13 @@ bool ECSILayout_ConfirmCloseAll(bool quitting);
 /// @brief Opens the last closed panel again, with the state it had: next to a panel that stayed in its group, or else in the focused group. Its workspace is shown.
 void ECSILayout_Reopen(void);
 
-/// @brief Moves the focused panel into another workspace's focused group. The current workspace stays shown. Locked panels stay.
-/// @param index Position of the other workspace, starting at 0.
-void ECSILayout_MoveToWorkspace(usz index);
+/// @brief Moves the focused panel into another workspace's focused group, made, named after the panel's title, if no workspace has the number. The current workspace stays
+/// shown. Locked panels stay.
+/// @param number Number of the other workspace, from 1 to OPENECS_WORKSPACE_LIMIT.
+void ECSILayout_MoveToWorkspace(usz number);
 
-/// @brief Moves the focused panel into a new workspace, after the last one and named after the panel's title. The current workspace stays shown. Locked panels stay,
-/// and a tool that has OPENECS_WORKSPACE_LIMIT workspaces gets no more.
+/// @brief Moves the focused panel into a new workspace, of the lowest free number, named after the panel's title. The current workspace stays shown. Locked panels stay,
+/// and a tool whose numbers up to OPENECS_WORKSPACE_LIMIT are all taken gets no more.
 void ECSILayout_MoveToNewWorkspace(void);
 
 #pragma endregion Declarations

@@ -65,6 +65,7 @@ static const ECSIFieldRule OPENECS_APP_RULES[] = {
 /// @brief What the fields of a workspace must be.
 static const ECSIFieldRule OPENECS_WORKSPACE_RULES[] = {
     {"name", ECSIFieldType_String, true},
+    {"number", ECSIFieldType_Integer, false},
     {"windows", ECSIFieldType_Table, true},
     {"keys", ECSIFieldType_Table, false},
     {"focus", ECSIFieldType_Integer, false},
@@ -482,6 +483,7 @@ static SHUResult ECSISession_ReadWorkspace(ECSISessionReader *reader, const ECSV
     usz count = SDL_max(1, ECSValue_GetListCount(windows));
     ECSIRootDesc *roots = SDL_calloc(count, sizeof(ECSIRootDesc));
     SHUResult result = roots == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
+    usz index = 0;
 
     reader->focusID = ECSValue_GetInteger(ECSValue_GetTableField(saved, "focus"), 0);
     reader->focus = nullptr;
@@ -508,7 +510,10 @@ static SHUResult ECSISession_ReadWorkspace(ECSISessionReader *reader, const ECSV
     // the workspace takes the trees, also when it fails
     if (!result)
     {
-        result = ECSILayout_WorkspaceAdd(ECSValue_GetString(ECSValue_GetTableField(saved, "name"), "workspace"), roots, count, reader->focus);
+        // a workspace without a number, as a preset's, takes the lowest free one
+        i64 number = ECSValue_GetInteger(ECSValue_GetTableField(saved, "number"), 0);
+        result = ECSILayout_WorkspaceAdd(ECSValue_GetString(ECSValue_GetTableField(saved, "name"), "workspace"), number > 0 && number <= OPENECS_WORKSPACE_LIMIT ? (usz)number : 0,
+                                         roots, count, reader->focus, &index);
     }
     else
     {
@@ -524,8 +529,8 @@ static SHUResult ECSISession_ReadWorkspace(ECSISessionReader *reader, const ECSV
     SDL_free(roots);
     SHU_ReturnResult(result);
 
-    // the keys go with the workspace just added, so their positions match
-    return ECSIKeys_AddWorkspace(ECSValue_GetTableField(saved, "keys"));
+    // the keys go with the workspace just added, at its position
+    return ECSIKeys_InsertWorkspace(index, ECSValue_GetTableField(saved, "keys"));
 }
 
 /// @brief Builds the workspaces of a checked preset or session.
