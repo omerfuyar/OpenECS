@@ -138,6 +138,7 @@ return {
       ["ecs.colorPlaceholder"] = "#3B2628",
       ["ecs.colorError"] = "#F07178",
       ["ecs.colorWarning"] = "#E5C07B",
+      ["ecs.colorInfo"] = "#61AFEF",
     },
     light = {
       ["ecs.colorBackground"] = "#A3A3A3",
@@ -159,6 +160,7 @@ return {
       ["ecs.colorPlaceholder"] = "#EBCFD2",
       ["ecs.colorError"] = "#A1231B",
       ["ecs.colorWarning"] = "#7A5200",
+      ["ecs.colorInfo"] = "#1A5FB4",
     },
     deepDark = {
       ["ecs.colorBackground"] = "#000000",
@@ -180,6 +182,7 @@ return {
       ["ecs.colorPlaceholder"] = "#2A1618",
       ["ecs.colorError"] = "#F07178",
       ["ecs.colorWarning"] = "#E5C07B",
+      ["ecs.colorInfo"] = "#61AFEF",
     },
     highContrastDark = {
       ["ecs.colorBackground"] = "#000000",
@@ -201,6 +204,7 @@ return {
       ["ecs.colorPlaceholder"] = "#4A0000",
       ["ecs.colorError"] = "#FF7A7A",
       ["ecs.colorWarning"] = "#FFA54D",
+      ["ecs.colorInfo"] = "#6CB6FF",
     },
     highContrastLight = {
       ["ecs.colorBackground"] = "#C8C8C8",
@@ -222,6 +226,7 @@ return {
       ["ecs.colorPlaceholder"] = "#F2C4C8",
       ["ecs.colorError"] = "#A30000",
       ["ecs.colorWarning"] = "#7A4100",
+      ["ecs.colorInfo"] = "#0B4FA8",
     },
     midnight = {
       ["ecs.colorBackground"] = "#0F1420",
@@ -243,6 +248,7 @@ return {
       ["ecs.colorPlaceholder"] = "#3A2230",
       ["ecs.colorError"] = "#F47C85",
       ["ecs.colorWarning"] = "#E8C27E",
+      ["ecs.colorInfo"] = "#7AB8F5",
     },
     ember = {
       ["ecs.colorBackground"] = "#1C1714",
@@ -264,6 +270,7 @@ return {
       ["ecs.colorPlaceholder"] = "#3D2224",
       ["ecs.colorError"] = "#F27A7A",
       ["ecs.colorWarning"] = "#E8C47A",
+      ["ecs.colorInfo"] = "#6FB3E8",
     },
     forest = {
       ["ecs.colorBackground"] = "#141A16",
@@ -285,6 +292,7 @@ return {
       ["ecs.colorPlaceholder"] = "#3A2226",
       ["ecs.colorError"] = "#F27A7A",
       ["ecs.colorWarning"] = "#E5C07B",
+      ["ecs.colorInfo"] = "#6EB4E0",
     },
     paper = {
       ["ecs.colorBackground"] = "#B8AE9C",
@@ -306,6 +314,7 @@ return {
       ["ecs.colorPlaceholder"] = "#EBCFD2",
       ["ecs.colorError"] = "#A1231B",
       ["ecs.colorWarning"] = "#6E4A00",
+      ["ecs.colorInfo"] = "#1E5AA8",
     },
     sakura = {
       ["ecs.colorBackground"] = "#1C1519",
@@ -327,6 +336,7 @@ return {
       ["ecs.colorPlaceholder"] = "#3D2224",
       ["ecs.colorError"] = "#F27A7A",
       ["ecs.colorWarning"] = "#E8C47A",
+      ["ecs.colorInfo"] = "#7DB4EE",
     },
     peony = {
       ["ecs.colorBackground"] = "#D9B8C8",
@@ -348,6 +358,7 @@ return {
       ["ecs.colorPlaceholder"] = "#EBCFD2",
       ["ecs.colorError"] = "#A1231B",
       ["ecs.colorWarning"] = "#6E4A00",
+      ["ecs.colorInfo"] = "#2058A8",
     },
   },
 

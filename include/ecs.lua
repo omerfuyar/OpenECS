@@ -29,6 +29,7 @@
 ---| "hover" # ecs.colorHover: a row or menu entry under the pointer
 ---| "error" # ecs.colorError: errors, such as a line of the log or a value that is not valid
 ---| "warning" # ecs.colorWarning: warnings
+---| "info" # ecs.colorInfo: information, such as a line of the log that tells what happened
 ---| string
 
 ---@class ecs
