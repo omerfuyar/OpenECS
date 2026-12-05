@@ -1071,6 +1071,12 @@ OPENECS_EXPORT SHUWUR SHUResult ECSApp_AddMenuEntry(ECSPlugin plugin, const char
 /// @lua ecs.app.openURL
 OPENECS_EXPORT SHUWUR SHUResult ECSApp_OpenURL(const char *url);
 
+/// @brief Tells whether OpenECS runs fresh, started with --fresh (DESIGN 13.6): its folder is an empty temporary one, removed at quit, so nothing of the user's is read
+/// and nothing the run keeps lasts. A plugin that keeps files of its own elsewhere, such as in a project, neither reads nor writes them in a fresh run.
+/// @return true in a fresh run.
+/// @lua ecs.app.isFresh
+OPENECS_EXPORT bool ECSApp_IsFresh(void);
+
 /// @brief Quits OpenECS, as the main window's close button does: the user is asked about unsaved work first and may cancel. It happens after the current callback returns. Main thread only.
 /// @lua ecs.app.quit
 OPENECS_EXPORT void ECSApp_Quit(void);

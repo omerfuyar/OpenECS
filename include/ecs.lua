@@ -635,6 +635,11 @@ function ecs.app.addMenuEntry(functionName) end
 ---@return boolean opened false if the system cannot open it, which is logged.
 function ecs.app.openURL(url) end
 
+---Tells whether OpenECS runs fresh, started with --fresh: its folder is an empty temporary one, removed at quit, so nothing of the user's is read
+---and nothing the run keeps lasts. A plugin that keeps files of its own elsewhere, such as in a project, neither reads nor writes them in a fresh run.
+---@return boolean fresh
+function ecs.app.isFresh() end
+
 ---Quits, as the main window's close button does: the user is asked about unsaved work first and may cancel. Keys can run it.
 function ecs.app.quit() end
 

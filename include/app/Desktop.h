@@ -24,6 +24,12 @@ bool ECSIDesktop_IsInstalled(const ECSIPresetInfo *info);
 /// @return SHUResult_Ok, SHUResult_ErrNotFound if the tool has no entry, SHUResult_ErrAllocation, SHUResult_ErrFile.
 SHUWUR SHUResult ECSIDesktop_Uninstall(const ECSIPresetInfo *info);
 
+/// @brief Removes the entries of every tool that a preset of the presets folders makes: the first-party presets and the user's (DESIGN 13.6). On Windows the folder of
+/// the tools' icons, %LOCALAPPDATA%\OpenECS\, goes too. A tool installed from a preset elsewhere keeps its entry.
+/// @param userPresets The user's presets folder, ending with a separator, or nullptr.
+/// @return The number of entries removed; each failure is logged.
+usz ECSIDesktop_RemoveAll(const char *userPresets);
+
 /// @brief Gives the process the tool's app id as its AppUserModelID on Windows, as its shortcut has, so the taskbar groups the tool's windows under the shortcut; nothing on other systems.
 /// @param appID The preset's app.id.
 void ECSIDesktop_SetAppID(const char *appID);

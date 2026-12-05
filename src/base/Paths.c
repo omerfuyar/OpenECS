@@ -4,6 +4,12 @@
 
 #include "SDL3/SDL.h"
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
+
 /// @brief The tool's data folder, full and ending with /, or nullptr; made is true once it was made (DESIGN 16).
 static struct
 {
@@ -196,6 +202,108 @@ SHUResult ECSIPath_SetData(const char *folder)
     }
 
     return ECSPath_GetFull(&PATHS.data, folder);
+}
+
+/// @brief Whether a path is a link, a symbolic link or a junction, which a removal must not follow.
+static bool ECSIPath_IsLink(const char *path)
+{
+#if defined(_WIN32)
+    wchar_t *wide = (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", path, SDL_strlen(path) + 1);
+    DWORD attributes = wide != nullptr ? GetFileAttributesW(wide) : INVALID_FILE_ATTRIBUTES;
+    SDL_free(wide);
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+#else
+    struct stat info;
+    return lstat(path, &info) == 0 && S_ISLNK(info.st_mode);
+#endif
+}
+
+/// @brief Removes each file and folder in a folder, folders with what they hold; the data is whether all went so far.
+static SDL_EnumerationResult ECSIPath_RemoveEntry(void *data, const char *folder, const char *name)
+{
+    bool *removed = data;
+    char *path = nullptr;
+    SDL_PathInfo info;
+
+    if (SDL_asprintf(&path, "%s%s", folder, name) < 0)
+    {
+        *removed = false;
+        return SDL_ENUM_FAILURE;
+    }
+
+    if (!ECSIPath_IsLink(path) && SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_DIRECTORY)
+    {
+        *removed = ECSIPath_RemoveTree(path);
+    }
+    else if (!SDL_RemovePath(path))
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot remove '%s': %s", path, SDL_GetError());
+        *removed = false;
+    }
+
+    SDL_free(path);
+    return *removed ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
+}
+
+char *ECSIPath_MakeTemporary(void)
+{
+    const char *base = SDL_getenv("TMPDIR");
+    base = base != nullptr && base[0] != '\0' ? base : SDL_getenv("TEMP");
+    base = base != nullptr && base[0] != '\0' ? base : SDL_getenv("TMP");
+#if defined(_WIN32)
+    base = base != nullptr && base[0] != '\0' ? base : ".";
+#else
+    base = base != nullptr && base[0] != '\0' ? base : "/tmp";
+#endif
+    usz length = SDL_strlen(base);
+    const char *separator = length > 0 && ECSPath_IsSeparator(base[length - 1]) ? "" : "/";
+
+    // a random name that is not taken; another OpenECS may make one at the same time, so a taken name is tried again
+    for (int attempt = 0; attempt < 16; attempt++)
+    {
+        char *folder = nullptr;
+
+        if (SDL_asprintf(&folder, "%s%sOpenECS-fresh-%08" SDL_PRIx32 "/", base, separator, SDL_rand_bits()) < 0)
+        {
+            return nullptr;
+        }
+
+        if (!SDL_GetPathInfo(folder, nullptr) && SDL_CreateDirectory(folder))
+        {
+            return folder;
+        }
+
+        SDL_free(folder);
+    }
+
+    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot make a temporary folder in '%s': %s", base, SDL_GetError());
+    return nullptr;
+}
+
+bool ECSIPath_RemoveTree(const char *folder)
+{
+    ECSILog_Check(folder != nullptr, false);
+
+    if (!SDL_GetPathInfo(folder, nullptr))
+    {
+        return true;
+    }
+
+    // SDL gives each entry with the folder's path ending with a separator
+    bool removed = true;
+
+    if (!ECSIPath_IsLink(folder))
+    {
+        (void)SDL_EnumerateDirectory(folder, ECSIPath_RemoveEntry, &removed);
+    }
+
+    if (removed && !SDL_RemovePath(folder))
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot remove '%s': %s", folder, SDL_GetError());
+        removed = false;
+    }
+
+    return removed;
 }
 
 void ECSIPath_Terminate(void)

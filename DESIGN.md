@@ -458,7 +458,7 @@ typedef struct ECSPanelTypeDesc
   - A menu says which entries it shows, in order, with `ECSPopup_SetItems(popup, items, count)`, in Lua `popup:setItems(items)`: each entry's `label`, its `keys` or none, whether it is `enabled`, and whether it is `chosen`, the one that Return runs. The core copies them, and a test reads them with `test.menu` and runs one with `test.choose` (17.5). A menu calls it again when they change, such as in its `Draw`.
   - A popup closes when code closes it (`ECSPopup_Close(&popup)`, `popup:close()`); on a press outside every popup while a menu is open, which does nothing else; on Escape, if it is the newest menu, so Escape closes a submenu and leaves its menu open; with the popup it opened from; and when its panel closes, fails or is hidden. Its `Closed` function runs then, and the popup is invalid afterwards.
   - The core's own menus take the text typed while they are open, for their search (6.8), before any popup or panel.
-  - A menu takes typed text as a panel does, while it says so with `ECSPopup_SetTextInput(popup, accept, x, y, width, height)`, in Lua `popup:setTextInput(...)`, with its text cursor in its surface pixels: the newest menu that accepts text gets the `Text` events in place of the focused panel, and the input method shows its window at the menu's cursor. So a menu with a field, such as a search palette, takes typing while the panel keeps the focus. A tooltip never takes text.
+  - A menu takes typed text as a panel does, while it says so with `ECSPopup_SetTextInput(popup, accept, x, y, width, height)`, in Lua `popup:setTextInput(...)`, with its text cursor in its surface pixels: the newest menu that accepts text gets the `Text` events in place of the focused panel, and the input method shows its window at the menu's cursor. So a menu with a field, such as a search palette, takes typing while the panel keeps the focus. SDL sends text only to the OS window that has the keyboard, and a menu in a window of its own may take the keyboard as it shows, as on Wayland: the core turns text input on in the OS window that has the keyboard, the menu's own or its panel's. A tooltip never takes text.
   - While a menu is open, key presses go to the newest menu after the core prefix, which comes first (7.4) and closes the menus. A popup's events wait, like a panel's, until the current callback returns (8.2).
   - Popups are SDL popup windows (`SDL_CreatePopupWindow`), each with its own renderer. SDL keeps them inside the display and hides them with their parent. A video driver without popup windows, such as the offscreen driver of the tests, gets them drawn inside the panel's OS window instead, above everything else. Either way a popup is kept inside its OS window, so a compositor never has to move or shrink one that sticks out, and a popup window shows its pixels at their own size, never stretched: a plugin that has more to show than the window holds scrolls it, as std's dropdown does.
 - **Pointer.** The pointer's shape is a system shape or an image. The pointer lock uses `SDL_SetWindowRelativeMouseMode`; pressing the core prefix also ends it.
@@ -1405,16 +1405,17 @@ The core converts only layout data.
 ### 13.6 Command line
 
 ```
-OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-t|--test FILE] [-d|--definitions FOLDER] [-i|--install] [-u|--uninstall] [-v|--version] [-h|--help] [FILE...]
+OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-t|--test FILE] [-d|--definitions FOLDER] [-i|--install] [-u|--uninstall] [-c|--clean] [-y|--yes] [-v|--version] [-h|--help] [FILE...]
 ```
 
 - `--version` prints the version of OpenECS (19.1) and of the plugin API, and exits.
 - `--help` prints the options, and exits.
 - Each option has a short form of one letter. An argument that starts with `-` and is not an option, or an option without its value, is reported with the help, and OpenECS exits with status 2.
-- `--fresh` starts from the preset even when `ecs.keepSession` is on (13.4).
+- `--fresh` runs as on a new computer, for trying a tool and for reports: OpenECS's folder (16) is a new empty folder among the system's temporary files, `OpenECS-fresh-<random>/` in `$TMPDIR`, `%TEMP%` or `%TMP%`, else `/tmp`, which the run removes at quit. So the tool starts from its preset, with no settings, presets, plugins or data of the user's, and nothing that it keeps lasts; the real folder is never read or written. A session or preset that the run opens starts fresh too. `ECSApp_IsFresh`, in Lua `ecs.app.isFresh`, tells a plugin, so a plugin that keeps files elsewhere, such as in a project, neither reads nor writes them. A test is never fresh, as it has its own folders (17.5). A run that crashes leaves its folder for the system to clear.
 - `--test` runs a test (17.5).
 - `--definitions` writes the definition files of the functions of every plugin it finds, and exits (10.10).
 - `--install` adds the preset's tool to the system's application launcher, and `--uninstall` removes it; both exit without starting the tool (13.9).
+- `--clean` removes everything that OpenECS keeps on the computer, and exits: its folder (16), with every tool's sessions, settings and data, the user's presets and plugins, and the log, and the entries in the system's launcher of every tool that a preset of the presets folders makes, with, on Windows, the tools' icon files in `%LOCALAPPDATA%\OpenECS\`. It asks once first, in a message box with Remove and Cancel; `--yes` answers it, as a script or a system without a display needs. A link in the folder, such as a plugin's folder linked from elsewhere, is removed, and what it points at stays. The user's projects and files elsewhere are never touched. A tool installed from a preset outside the presets folders keeps its entry, which its `--uninstall` removes.
 - Without `--preset` and `--session`, OpenECS starts with the preset `launcher` (13.8).
 - A preset's name is looked up in the user's presets, then in the first-party presets (16). A name that has a `/` or ends with `.lua` is a path.
 - A session's identity, which its own preset gives (13.5), wins over the preset's, so the session is saved again as the last session of its own tool, if `ecs.keepSession` is on.
@@ -1497,7 +1498,7 @@ When the command line names no preset and no session, OpenECS starts with the fi
 
 ### 14.4 Logging
 
-- Levels: error, warning, info and debug. Debug builds show every level; other builds show info and above. A message that is not shown is not formatted.
+- Levels: error, warning, info and debug. Debug builds show every level; other builds show info and above. A message that is not shown is not formatted. The core's own lines about its work, such as a plugin's load or reload, the theme, a layout built again and a saved session, are at debug, so info holds what a tool tells its user; the core says at info only what answers the user, such as a locked panel that does not close, and what the user needs to know, such as its version and a fresh run's folder.
 - All logging goes through SDL's log, including SDL's own messages. The core calls it directly; plugins call `ECS_Log`, which adds the plugin's name.
 - Each line holds the time, the level, the plugin and the message: `12:30:05.123 warning  [canvas] message`. The core's own lines name `ecs`.
 - Lines go to standard error and to the log file (16). Each start writes the log file anew.

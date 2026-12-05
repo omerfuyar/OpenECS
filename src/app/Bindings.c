@@ -2470,8 +2470,15 @@ static int ECSIBindings_AppOpenURL(lua_State *state)
     return 1;
 }
 
+static int ECSIBindings_AppIsFresh(lua_State *state)
+{
+    lua_pushboolean(state, ECSApp_IsFresh());
+    return 1;
+}
+
 static const luaL_Reg OPENECS_BINDINGS_APP[] = {
     {"addMenuEntry", ECSIBindings_AppAddMenuEntry},
+    {"isFresh", ECSIBindings_AppIsFresh},
     {"openURL", ECSIBindings_AppOpenURL},
     {nullptr, nullptr},
 };

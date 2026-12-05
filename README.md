@@ -38,11 +38,13 @@ or the tool of a preset or a session. The preset's open function opens each FILE
 Options:
   -p, --preset NAME|FILE  Start from a preset: a name from the presets folders, or a file
   -s, --session FILE      Open a session that a tool saved
-  -f, --fresh             Start from the preset, not from the tool's last session
+  -f, --fresh             Run as on a new computer: OpenECS's folder starts empty, and goes at quit
   -t, --test FILE         Run a test
   -d, --definitions DIR   Write the plugin interface and every plugin's definitions into DIR, and exit
   -i, --install           Add the preset's tool to the system's launcher, and exit
   -u, --uninstall         Remove the preset's tool from the system's launcher, and exit
+  -c, --clean             Remove everything OpenECS keeps on this computer, after asking, and exit
+  -y, --yes               With --clean, do not ask first
   -v, --version           Print the version and exit
   -h, --help              Print this help and exit
 ```

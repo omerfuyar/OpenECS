@@ -3337,6 +3337,14 @@ bool ECSIWindow_PopupRect(ECSPopup popup, SDL_FRect *retRect, usz *retWindow)
     return true;
 }
 
+SDL_Window *ECSIWindow_PopupOSWindow(ECSPopup popup)
+{
+    SDL_assert(popup != nullptr);
+
+    ECSIPopupView *view = popup->view;
+    return view != nullptr ? view->window : nullptr;
+}
+
 SDL_Window *ECSIWindow_PopupWindowAt(SDL_Window *window, f32 x, f32 y, SDL_FRect *retRect)
 {
     SDL_assert(retRect != nullptr);

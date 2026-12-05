@@ -81,6 +81,10 @@ void ECSIWindow_ToPopup(ECSPopup popup, f32 x, f32 y, f32 *retX, f32 *retY);
 /// @return false if it has not been shown yet.
 bool ECSIWindow_PopupRect(ECSPopup popup, SDL_FRect *retRect, usz *retWindow);
 
+/// @brief Gives a popup's own OS window, which SDL may give the keyboard as it shows, as Wayland does for a menu (DESIGN 4.6).
+/// @return The window, or nullptr when the popup is drawn inside its panel's OS window, or is not shown.
+SDL_Window *ECSIWindow_PopupOSWindow(ECSPopup popup);
+
 /// @brief Finds the SDL popup window that shows a point of an OS window, for tests, as the system gives it the pointer.
 /// @param window The OS window.
 /// @param x Horizontal position in its layout units.
