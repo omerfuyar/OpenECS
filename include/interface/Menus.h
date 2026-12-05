@@ -44,6 +44,13 @@ void ECSIMenus_RemovePlugin(ECSPlugin plugin);
 /// @return The label, valid while the function is registered.
 const char *ECSIMenus_LabelOf(const char *function, ECSPanel panel);
 
+/// @brief Gives a core function's label, which changes with what the function would do now, as the Window menu's launcher entry says Add or Remove.
+/// A module above the menus registers it for its own function, which the menus cannot ask about themselves.
+/// @param function Name of the function, a literal that outlives the menus.
+/// @param LabelOf Gives the label now, a literal.
+/// @return SHUResult_Ok.
+SHUResult ECSIMenus_SetLabelOf(const char *function, const char *(*LabelOf)(void));
+
 /// @brief Gets a function's position among the core's functions, so lists of them keep one order.
 /// @param function Name of the function.
 /// @return Its position, starting at 0, or the number of the core's functions if it is not one of them.

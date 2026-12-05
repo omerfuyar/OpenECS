@@ -122,6 +122,12 @@ static struct
     i64 titleMenu;              // the item whose menu is open, or -1
     ECSIDrawnTitleItem tooltip; // the part of the title bar whose tooltip was made last
     bool tooltipMade;
+
+    struct
+    {
+        const char *function;
+        const char *(*LabelOf)(void);
+    } *labels; // stb_ds array of the core functions whose labels change, from ECSIMenus_SetLabelOf
 } MENUS = {.titleMenu = -1};
 
 static bool ECSIMenus_IsUsable(usz level, usz index);
@@ -879,8 +885,7 @@ static const struct
     {"ecs.panel.reloadPlugin", ECSIMenus_ReloadPlugin, "Reload plugin"},
     {"ecs.layout.reset", nullptr, nullptr},
     {"ecs.app.quit", nullptr, nullptr},
-    {"ecs.app.addToLauncher", nullptr, nullptr},
-    {"ecs.app.removeFromLauncher", nullptr, nullptr},
+    {"ecs.app.toggleLauncher", nullptr, nullptr},
     ECSIMenus_WorkspaceEntries(1),
     ECSIMenus_WorkspaceEntries(2),
     ECSIMenus_WorkspaceEntries(3),
@@ -945,6 +950,7 @@ void ECSIMenus_Terminate(void)
     }
 
     arrfree(MENUS.toolEntries);
+    arrfree(MENUS.labels);
     SDL_zero(MENUS);
     MENUS.titleMenu = -1;
 }
@@ -1219,8 +1225,27 @@ const char *ECSIMenus_LabelOf(const char *function, ECSPanel panel)
         return ECSILayout_IsLocked(panel) ? "Unlock" : "Lock";
     }
 
+    for (usz i = 0; i < arrlenu(MENUS.labels); i++)
+    {
+        if (SDL_strcmp(function, MENUS.labels[i].function) == 0)
+        {
+            return MENUS.labels[i].LabelOf();
+        }
+    }
+
     const char *description = ECSIServices_GetDescription(function);
     return description != nullptr ? description : function;
+}
+
+SHUResult ECSIMenus_SetLabelOf(const char *function, const char *(*LabelOf)(void))
+{
+    SDL_assert(function != nullptr && LabelOf != nullptr);
+
+    usz count = arrlenu(MENUS.labels);
+    arrsetlen(MENUS.labels, count + 1);
+    MENUS.labels[count].function = function;
+    MENUS.labels[count].LabelOf = LabelOf;
+    return SHUResult_Ok;
 }
 
 usz ECSIMenus_GetOrder(const char *function)
