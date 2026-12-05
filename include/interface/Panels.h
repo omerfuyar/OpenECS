@@ -126,6 +126,15 @@ void ECSIPanel_Unload(ECSPanel panel);
 /// @return The function names, or nullptr for none. Valid while the type is registered.
 const char *const *ECSIPanel_GetMenuEntries(ECSPanel panel, usz *retCount);
 
+/// @brief Lists the registered panel types, sorted by plugin, then by title, for the menu Panel.
+/// @param retCount Set to the number of types.
+/// @return An array of them, which the caller frees with SDL_free, or nullptr for none or when out of memory.
+ECSIPanelType **ECSIPanels_ListTypes(usz *retCount);
+
+/// @brief Finds a registered panel type by its full name.
+/// @return The type, or nullptr if none has the name.
+ECSIPanelType *ECSIPanels_FindType(const char *name);
+
 /// @brief Removes every panel type a plugin registered. Call it before panels of those types exist.
 /// @param plugin The plugin.
 void ECSIPanels_RemovePlugin(ECSPlugin plugin);
