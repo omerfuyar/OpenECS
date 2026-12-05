@@ -6,6 +6,11 @@
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
 
+#if !defined(SDL_PLATFORM_WINDOWS)
+#include <signal.h>
+#include <sys/time.h>
+#endif
+
 #pragma region Source Only
 
 static struct
@@ -490,13 +495,27 @@ static void ECSILua_Sample(void *data, lua_State *state, int samples, int vmstat
     LUA.Sample(function, length, samples);
 }
 
+/// @brief Stops LuaJIT's profiler. On POSIX its timer is SIGPROF, and luaJIT_profile_stop forgets its state before it stops the timer, so
+/// a signal that comes between them reads that state through NULL. So the timer is stopped first, and a signal still pending is
+/// discarded by ignoring SIGPROF, before LuaJIT stops; LuaJIT then puts back the handler that was there before it started.
+static void ECSILua_StopProfile(void)
+{
+#if !defined(SDL_PLATFORM_WINDOWS)
+    struct itimerval stopped = {0};
+    setitimer(ITIMER_PROF, &stopped, nullptr);
+    signal(SIGPROF, SIG_IGN);
+#endif
+
+    luaJIT_profile_stop(LUA.state);
+}
+
 void ECSILua_SetSampling(ECSILuaSampleFunction Sample)
 {
     SDL_assert(LUA.state != nullptr);
 
     if (LUA.Sample != nullptr)
     {
-        luaJIT_profile_stop(LUA.state);
+        ECSILua_StopProfile();
     }
 
     LUA.Sample = Sample;
@@ -514,7 +533,7 @@ void ECSILua_Terminate(void)
 
     if (LUA.Sample != nullptr)
     {
-        luaJIT_profile_stop(LUA.state);
+        ECSILua_StopProfile();
     }
 
     if (LUA.state != nullptr)
