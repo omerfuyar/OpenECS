@@ -540,7 +540,7 @@ SHUResult ECSIKeys_SetPreset(const ECSValue *keys)
     return ECSValue_Copy(KEYS.presetKeys, keys);
 }
 
-SHUResult ECSIKeys_AddWorkspace(const ECSValue *keys)
+SHUResult ECSIKeys_InsertWorkspace(usz index, const ECSValue *keys)
 {
     ECSValue *copy = nullptr;
 
@@ -551,9 +551,28 @@ SHUResult ECSIKeys_AddWorkspace(const ECSValue *keys)
         SHU_ReturnResult(ECSValue_Copy(copy, keys), ECSValue_Destroy(&copy););
     }
 
+    // the workspaces before it that have no table get none, so the positions match
+    while (arrlenu(KEYS.workspaceKeys) < index)
+    {
+        arrput(KEYS.workspaceKeys, nullptr);
+    }
+
     KEYS.tablesDirty = true;
+    // arrins of stb_ds does not compile cleanly with sign warnings, so the gap is opened by hand
     arrput(KEYS.workspaceKeys, copy);
+    SDL_memmove(&KEYS.workspaceKeys[index + 1], &KEYS.workspaceKeys[index], (arrlenu(KEYS.workspaceKeys) - 1 - index) * sizeof(ECSValue *));
+    KEYS.workspaceKeys[index] = copy;
     return SHUResult_Ok;
+}
+
+void ECSIKeys_RemoveWorkspace(usz index)
+{
+    if (index < arrlenu(KEYS.workspaceKeys))
+    {
+        ECSValue_Destroy(&KEYS.workspaceKeys[index]);
+        arrdel(KEYS.workspaceKeys, index);
+        KEYS.tablesDirty = true;
+    }
 }
 
 void ECSIKeys_ClearWorkspaces(void)

@@ -323,13 +323,13 @@ static ECSIMenuEntry *ECSIMenus_BuildPanelMenu(ECSPanel panel)
     ECSIMenus_AddFunction(&move, "ecs.layout.moveDown", "Down", panel);
     ECSIMenus_AddSubmenu(&entries, "Move", move);
 
-    // one entry for each other workspace, by number and name, then a new one
-    for (usz number = 1; number <= ECSWorkspace_GetCount() && number <= OPENECS_WORKSPACE_LIMIT; number++)
+    // one entry for each other workspace, by number and name, then a new one; the numbers may have gaps (6.5)
+    for (usz number = 1; number <= OPENECS_WORKSPACE_LIMIT; number++)
     {
         char function[32];
         char label[256];
 
-        if (number != ECSWorkspace_GetCurrent())
+        if (number != ECSWorkspace_GetCurrent() && ECSWorkspace_GetName(number) != nullptr)
         {
             SDL_snprintf(function, sizeof(function), "ecs.layout.moveToWorkspace%zu", number);
             SDL_snprintf(label, sizeof(label), "%zu: %s", number, ECSWorkspace_GetName(number));
@@ -353,12 +353,13 @@ static void ECSIMenus_Select(usz level, usz index)
 /// @brief Highlights the current workspace's entry in the open menu of workspaces, so Down goes to the next one.
 static void ECSIMenus_SelectCurrentWorkspace(void)
 {
-    usz current = ECSWorkspace_GetCurrent();
+    // the menu holds the workspaces in the order of their numbers, so the current one's entry is at its position
+    usz current = ECSILayout_GetCurrentIndex();
     MENUS.workspaceMenu = true;
 
-    if (current >= 1 && current <= arrlenu(MENUS.entries))
+    if (current < arrlenu(MENUS.entries))
     {
-        ECSIMenus_Select(0, current - 1);
+        ECSIMenus_Select(0, current);
     }
 }
 
@@ -368,10 +369,16 @@ static ECSIMenuEntry *ECSIMenus_BuildWorkspaceMenu(void)
 {
     ECSIMenuEntry *entries = nullptr;
 
-    for (usz number = 1; number <= ECSWorkspace_GetCount() && number <= OPENECS_WORKSPACE_LIMIT; number++)
+    for (usz number = 1; number <= OPENECS_WORKSPACE_LIMIT; number++)
     {
         char function[32];
         char label[256];
+
+        if (ECSWorkspace_GetName(number) == nullptr)
+        {
+            continue;
+        }
+
         SDL_snprintf(function, sizeof(function), "ecs.workspace.switch%zu", number);
         SDL_snprintf(label, sizeof(label), "%zu: %s", number, ECSWorkspace_GetName(number));
         ECSIMenus_Add(&entries, label, ECSIKeys_PrefixTextOf(function), function)->checked = number == ECSWorkspace_GetCurrent();
@@ -545,7 +552,7 @@ static ECSIMenuEntry *ECSIMenus_BuildTitleMenu(const ECSValue *menu, ECSPanel fo
         }
     }
 
-    // a menu with panels = true lists every panel type after its functions, in a submenu for each plugin (DESIGN 6.8)
+    // a menu with panels = true lists every panel type after its functions, in a submenu for each plugin of several (DESIGN 6.8)
     if (ECSIMenus_ListsPanels(menu))
     {
         usz count = 0;
@@ -561,7 +568,16 @@ static ECSIMenuEntry *ECSIMenus_BuildTitleMenu(const ECSValue *menu, ECSPanel fo
                 ECSIMenus_Add(&submenu, types[i]->desc.title, nullptr, nullptr)->panelType = SDL_strdup(types[i]->desc.name);
             }
 
-            ECSIMenus_AddSubmenu(&entries, ECSIPlugin_GetName(plugin), submenu);
+            // a plugin of one panel type gives its entry alone, as Panel > console rather than Panel > console > Console
+            if (arrlenu(submenu) == 1)
+            {
+                arrput(entries, submenu[0]);
+                arrfree(submenu);
+            }
+            else
+            {
+                ECSIMenus_AddSubmenu(&entries, ECSIPlugin_GetName(plugin), submenu);
+            }
         }
 
         SDL_free(types);
@@ -857,12 +873,12 @@ static void ECSIMenus_ShowWorkspaces(void)
 #define ECSIMenus_WorkspaceFunctions(number)            \
     static void ECSIMenus_Workspace##number(void)       \
     {                                                   \
-        ECSILayout_WorkspaceSwitch(number - 1);         \
+        ECSWorkspace_Switch(number);                    \
     }                                                   \
                                                         \
     static void ECSIMenus_MoveToWorkspace##number(void) \
     {                                                   \
-        ECSILayout_MoveToWorkspace(number - 1);         \
+        ECSILayout_MoveToWorkspace(number);             \
     }
 
 // clang-format off

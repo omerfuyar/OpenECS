@@ -27,10 +27,15 @@ void ECSIKeys_Terminate(void);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIKeys_SetPreset(const ECSValue *keys);
 
-/// @brief Adds the keys table of the next workspace, in the order the layout adds workspaces.
+/// @brief Puts the keys table of a workspace at its position among the layout's workspaces, as ECSILayout_WorkspaceAdd gives it, so each table stays with its workspace.
+/// @param index The workspace's position, starting at 0.
 /// @param keys The keys table, or nullptr for none. The core copies it.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSIKeys_AddWorkspace(const ECSValue *keys);
+SHUWUR SHUResult ECSIKeys_InsertWorkspace(usz index, const ECSValue *keys);
+
+/// @brief Removes the keys table of a workspace that the layout removed, so the tables after it stay with their workspaces.
+/// @param index The workspace's position, starting at 0.
+void ECSIKeys_RemoveWorkspace(usz index);
 
 /// @brief Removes the keys tables of every workspace, so the workspaces can be added again.
 void ECSIKeys_ClearWorkspaces(void);
