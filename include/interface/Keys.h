@@ -74,8 +74,8 @@ const ECSIKeyBinding *ECSIKeys_GetPrefixKeys(void);
 /// @return The text, or nullptr if no key after the prefix runs the function. Free it with SDL_free.
 char *ECSIKeys_PrefixTextOf(const char *function);
 
-/// @brief Makes the text of a key that runs a function while a panel of a type has focus, such as "Ctrl+E".
-/// @param panelType Name of the panel type.
+/// @brief Makes the text of a key that runs a function while a panel of a type has focus, such as "Ctrl+E", or while none has.
+/// @param panelType Name of the panel type, or nullptr for the keys of the whole tool alone.
 /// @param function Name of the function.
 /// @return The text, or nullptr if no binding runs the function for the type. Free it with SDL_free.
 char *ECSIKeys_BoundTextOf(const char *panelType, const char *function);

@@ -62,7 +62,7 @@ usz ECSIMenus_GetOrder(const char *function);
 /// @param y Vertical position in layout units.
 void ECSIMenus_OpenPanelMenu(ECSPanel panel, f32 x, f32 y);
 
-/// @brief Gives the title bar its menus and buttons from the settings ecs.titleMenus and ecs.titleButtons, as they are now, and the text of a tooltip that is due.
+/// @brief Gives the title bar the menus that the preset names and the buttons that are registered, as they are now, and the text of a tooltip that is due.
 /// Call it in each pass of the main loop, before a frame is drawn.
 void ECSIMenus_UpdateTitleBar(void);
 
@@ -71,6 +71,19 @@ void ECSIMenus_UpdateTitleBar(void);
 /// @param y Vertical position in layout units.
 /// @return true if the press was on one of them.
 bool ECSIMenus_PressTitle(f32 x, f32 y);
+
+/// @brief Sets the title bar's menus that a preset names (DESIGN 6.11), in order.
+/// @param menus The preset's list of names, or nullptr for the core's own, File, Panel and Window.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSIMenus_SetPreset(const ECSValue *menus);
+
+/// @brief Adds a plugin's item to a menu, as ECSMenu_Add does, with a function that frees its data when it goes, as the Lua bindings' items need.
+/// @param Destroy Frees the item's data, or nullptr.
+/// @return As ECSMenu_Add.
+SHUWUR SHUResult ECSIMenus_AddItem(ECSPlugin plugin, const ECSMenuItemDesc *desc, void (*Destroy)(void *data));
+
+/// @brief Counts the menus that opened, so the Lua bindings forget the functions of a menu's entries once another one opens.
+u64 ECSIMenus_GetGeneration(void);
 
 /// @brief Gives the entries of the deepest open menu, which takes the keys, and where it is, for tests. A heading cannot be chosen, and an entry that opens a submenu has no keys.
 /// @param retItems Gets an stb_ds array of the entries, which the caller frees with arrfree. Their texts are valid until a menu opens or closes.

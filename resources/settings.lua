@@ -57,25 +57,7 @@ return {
       ["W"] = "ecs.workspace.menu",
       ["A"] = "ecs.app.menu",
     },
-    -- undo and redo, for the whole tool: they act on the history of the focused panel, and do nothing in a panel without one
-    ["Ctrl+Z"] = "history.undo",
-    ["Ctrl+Y"] = "history.redo",
-    ["Ctrl+Shift+Z"] = "history.redo",
   },
-
-  -- the menus of the title bar that OpenECS draws, after the tool's name; they are the tool's menu, which ecs.app.menu opens with keys; an
-  -- entry is a function's name, or { "name", label = "Label", setting = "a bool setting" }, which shows the entry on while the setting is
-  -- true; functions that no plugin of the tool registered are left out. A menu with panels = true lists every panel type after its
-  -- entries, in a submenu for each plugin
-  ["ecs.titleMenus"] = {
-    { label = "File", "ecs.app.quit" },
-    { label = "Panel", panels = true },
-    { label = "Window", "ecs.layout.reopen", "ecs.layout.maximize", "ecs.layout.popOut", "ecs.layout.lock", "ecs.layout.moveToNewWorkspace", "ecs.layout.reset",
-      "ecs.app.toggleLauncher" },
-  },
-
-  -- the tool's own buttons, after the menus, in the same form; a preset gives them
-  ["ecs.titleButtons"] = {},
 
   -- save the tool's session when it quits, and start from it the next time; --fresh still starts from the preset
   ["ecs.keepSession"] = false,
