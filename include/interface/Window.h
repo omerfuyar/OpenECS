@@ -240,8 +240,8 @@ bool ECSIWindow_MenuContains(f32 x, f32 y);
 typedef enum ECSITitleKind
 {
     ECSITitleKind_Name,      // the tool's name, a label
-    ECSITitleKind_Menu,      // a menu of ecs.titleMenus
-    ECSITitleKind_Button,    // a button of ecs.titleButtons
+    ECSITitleKind_Menu,      // a menu that the preset names, with the items registered for it
+    ECSITitleKind_Button,    // a button registered for ecs.titleBar
     ECSITitleKind_Workspace, // the workspaces' menu, at the right
     ECSITitleKind_Window,    // a window button at the right end: minimize, maximize or restore, and close
 } ECSITitleKind;

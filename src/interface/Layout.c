@@ -2629,6 +2629,22 @@ ECSPanel ECSLayout_FindByType(const char *type)
     return found;
 }
 
+SHUResult ECSLayout_OpenOrFocus(ECSPlugin plugin, ECSPanel *retPanel, const char *type)
+{
+    ECSILog_Check(plugin != nullptr && retPanel != nullptr && type != nullptr, SHUResult_ErrAssertion);
+
+    // the open panel of the current workspace first, as the menu Panel shows it (DESIGN 6.11)
+    *retPanel = ECSLayout_FindByType(type);
+
+    if (*retPanel != nullptr)
+    {
+        ECSLayout_Focus(*retPanel);
+        return SHUResult_Ok;
+    }
+
+    return ECSLayout_Open(plugin, retPanel, type, nullptr, nullptr, ECSZone_Default);
+}
+
 usz ECSPanel_GetWorkspace(ECSPanel panel)
 {
     ECSILog_Check(panel != nullptr, 0);

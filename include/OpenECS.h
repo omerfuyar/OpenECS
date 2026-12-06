@@ -10,7 +10,7 @@
 #define OPENECS_VERSION "0.9.0-dev"
 
 /// @brief Version of this plugin interface. The core refuses a plugin whose manifest names another version.
-#define OPENECS_API_VERSION 5
+#define OPENECS_API_VERSION 6
 
 #if defined(_WIN32)
 #ifdef OPENECS_CORE
@@ -350,6 +350,49 @@ typedef struct ECSMenuEntry
     usz count;                          // number of the submenu's entries
 } ECSMenuEntry;
 
+/// @brief Says whether a registered menu item can be used now, for the panel its menu is for: the focused panel for the title bar's menus and buttons.
+/// @param panel The panel, or nullptr when none has the focus.
+/// @param data The item's data.
+/// @param retWhy Gets why it cannot be used, which its dimmed entry's tooltip shows; a text that stays valid until the next call, or nullptr.
+/// @return true if it can be used.
+typedef bool (*ECSMenuItemEnabledFunction)(ECSPanel panel, void *data, const char **retWhy);
+
+/// @brief Gives a registered menu item's label now, such as "Restore" in place of "Maximize".
+/// @return The label, valid until the next call, or nullptr for the item's own.
+typedef const char *(*ECSMenuItemLabelFunction)(ECSPanel panel, void *data);
+
+/// @brief Says whether a registered menu item is on now, so its entry shows a mark, as Play while the game plays.
+typedef bool (*ECSMenuItemCheckedFunction)(ECSPanel panel, void *data);
+
+/// @brief Gives the entries of a registered item's submenu, built each time its menu opens, such as a list of recent projects.
+/// @param retEntries Gets the entries, which stay valid until the next call; the core copies them. Their Click runs as the item's plugin.
+/// @return Number of entries.
+typedef usz (*ECSMenuItemEntriesFunction)(ECSPanel panel, void *data, const ECSMenuEntry **retEntries);
+
+/// @brief A menu item that a plugin registers (DESIGN 6.11): an entry of a menu of the title bar, of a panel's menu, or a button of the title bar.
+/// Passed to ECSMenu_Add. Its items stand in groups, which lines set apart; the groups follow the lowest order in each, and the items in a group
+/// their order. Items of one order keep the order in which they were added.
+typedef struct ECSMenuItemDesc
+{
+    const char *menu;     // the menu: one that the preset names, such as "File"; "ecs.panel" for every panel's menu; a panel type, such as "canvas.view", for its panels' menu after the core's entries; or "ecs.titleBar" for a button of the title bar
+    const char *function; // name of a service function it runs, void(handle<ecs.panel>) or void(); nullptr for an item that opens the submenu of Entries
+    const char *label;    // what it says; nullptr for the description of its function. An item of Entries without a label puts the entries in its place
+    const char *group;    // the group it stands in, such as "clipboard"; nullptr for the menu's group without a name
+    i32 order;            // its place in its group, smaller first
+
+    // optional, nullptr if unused; each runs as the plugin, with the panel the menu is for
+    ECSMenuItemEnabledFunction Enabled;
+    ECSMenuItemLabelFunction Label;
+    ECSMenuItemCheckedFunction Checked;
+    ECSMenuItemEntriesFunction Entries;
+    void *data; // passed to the functions
+
+    // a button of the title bar's own
+    bool right; // it stands at the title bar's right end
+    bool field; // it looks like a text field, with the keys that run its function
+    f32 width;  // its width in layout units, or 0 for as wide as its label and keys
+} ECSMenuItemDesc;
+
 /// @brief Describes a panel type. Passed to ECSPanelType_Register.
 typedef struct ECSPanelTypeDesc
 {
@@ -658,13 +701,14 @@ OPENECS_EXPORT SHUWUR SHUResult ECS_RunOnMainThread(ECSTaskFunction function, vo
 /// @lua ecs.panel.registerType
 OPENECS_EXPORT SHUWUR SHUResult ECSPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc);
 
-/// @brief Adds a function to the menu of a panel type's panels, after the core's entries. The entry shows the function's description, and runs it on the panel. Main thread only.
-/// @param plugin The plugin that registered the panel type.
-/// @param panelType Name of the panel type.
-/// @param function Name of a service function whose signature is void(handle<ecs.panel>) or void().
-/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the panel type is not the plugin's, or SHUResult_ErrAllocation.
-/// @lua ecs.panel.addMenuEntry
-OPENECS_EXPORT SHUWUR SHUResult ECSPanelType_AddMenuEntry(ECSPlugin plugin, const char *panelType, const char *function);
+/// @brief Adds an item to a menu (DESIGN 6.11): a menu of the title bar that the preset names, every panel's menu, a panel type's menu, or the
+/// title bar's buttons. The core copies the description and its texts. The item goes when its plugin stops. Main thread only.
+/// @param plugin The plugin that adds it.
+/// @param desc The item.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the item has neither a function nor Entries, or a panel type's menu is not one of the
+/// plugin's types, or SHUResult_ErrAllocation.
+/// @lua ecs.menu.add
+OPENECS_EXPORT SHUWUR SHUResult ECSMenu_Add(ECSPlugin plugin, const ECSMenuItemDesc *desc);
 
 /// @brief Lists the registered panel types, so a plugin can offer to open them. Main thread only.
 /// @param retList The value to set to a list sorted by plugin, then by title. Each entry is a table: name, title, plugin (the name of the plugin that registered it), and description (that plugin's description, from its manifest).
@@ -924,23 +968,25 @@ OPENECS_EXPORT void ECSHandle_Forget(void *object);
 /// @lua none: Lua frees an object with its provider's free function, or lets go of its handle
 OPENECS_EXPORT void ECSHandle_Free(ECSPlugin plugin, const char *type, void *object);
 
-/// @brief Gives a function a default key: for one of the plugin's panel types, which works while a panel of that type has focus; with the plugin's
-/// own name, for all of its panel types; or, with the scope "prefix", after the core prefix, for one of the plugin's own functions. A key for a panel
-/// type wins over the same key for the plugin. The core's keys after the prefix win over a plugin's. Presets and the user's settings can change it.
-/// Main thread only.
-/// @param plugin The plugin. It owns the panel type, or the function for "prefix".
-/// @param scope Name of the panel type, such as "canvas.view", the plugin's name, such as "canvas", or "prefix".
+/// @brief Gives one of the plugin's functions a default key: for the whole tool; for one of the plugin's panel types, which works while a panel of
+/// that type has focus; with the plugin's own name, for all of its panel types; or, with the scope "prefix", after the core prefix. A key for a
+/// panel type wins over the same key for the plugin, and that over the whole tool's. The core's keys win over a plugin's. Two plugins that bind one
+/// key for the whole tool are an error: neither runs until the preset or the user's settings bind it. Presets and the user's settings can change
+/// any of them. Main thread only.
+/// @param plugin The plugin. It owns the panel type, and the function for the whole tool and for "prefix".
+/// @param scope nullptr for the whole tool, the name of the panel type, such as "canvas.view", the plugin's name, such as "canvas", or "prefix".
 /// @param key The key combination, such as "Ctrl+E".
 /// @param function Name of the function the key runs. It takes no arguments, or the focused panel: void() or void(handle<ecs.panel>).
-/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the scope is neither the plugin's name nor one of its panel types, the function after the
-/// prefix is not the plugin's, or the key is not a key combination, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the scope is neither the plugin's name nor one of its panel types, the function for the
+/// whole tool or after the prefix is not the plugin's, or the key is not a key combination, or SHUResult_ErrAllocation.
 /// @lua ecs.key.bind
 OPENECS_EXPORT SHUWUR SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope, const char *key, const char *function);
 
 /// @brief Lists every key binding of the keys tables in effect (DESIGN 7.8): the core's settings file, the plugins' keys for their panel types, the
 /// preset, the current workspace and the user's settings. Each is a table of its key, as written; its function, or false for a key that the binding
 /// removes; its scope, missing for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, or a panel type; its layer, "default", "preset" or
-/// "user"; workspace, whether it comes from the current workspace; and active, whether it is the binding of its key that runs in its scope. Main thread only.
+/// "user"; workspace, whether it comes from the current workspace; active, whether it is the binding of its key that runs in its scope; and clash, true for a
+/// plugin's key for the whole tool that another plugin binds too, so neither runs. Main thread only.
 /// @param retList The value to fill with the list.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.key.list
@@ -974,6 +1020,15 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_ListFunctions(ECSValue *retList);
 /// @return SHUResult_Ok, SHUResult_ErrNotFound if the target is not in the current workspace, or SHUResult_ErrAllocation.
 /// @lua ecs.layout.open
 OPENECS_EXPORT SHUWUR SHUResult ECSLayout_Open(ECSPlugin plugin, ECSPanel *retPanel, const char *type, const ECSValue *state, ECSPanel target, ECSZone zone);
+
+/// @brief Shows a panel of a type, as an entry of the menu Panel does without the type's own open function: focuses an open panel of the type, one in
+/// the current workspace first, or else opens one where ECSLayout_Open puts it. Main thread only. Not in a panel's or popup's Draw.
+/// @param plugin The plugin that shows the panel.
+/// @param retPanel The panel, or nullptr.
+/// @param type Name of the panel type.
+/// @return SHUResult_Ok, or an error of ECSLayout_Open.
+/// @lua ecs.layout.openOrFocus
+OPENECS_EXPORT SHUWUR SHUResult ECSLayout_OpenOrFocus(ECSPlugin plugin, ECSPanel *retPanel, const char *type);
 
 /// @brief Moves a panel into a target's group, or beside it, also from another workspace or OS window; or out into a new pop-out window. Main thread only. Not in a panel's or popup's Draw.
 /// @param panel Panel to move.
@@ -1292,7 +1347,7 @@ OPENECS_EXPORT usz ECSPanel_GetWorkspace(ECSPanel panel);
 /// @lua panel.place
 OPENECS_EXPORT void ECSPanel_GetPlace(ECSPanel panel, ECSPanelPlace *retPlace);
 
-/// @brief Finds where the title bar of a panel's OS window shows the button of ecs.titleButtons that runs a function, as its last frame drew it,
+/// @brief Finds where the title bar of a panel's OS window shows the button that runs a function, a registered item of "ecs.titleBar", as its last frame drew it,
 /// from the panel's corner, in its surface pixels, so a popup can open below the button (DESIGN 6.11). Main thread only.
 /// @param panel The panel.
 /// @param function Name of the function, such as "onlr.palette".

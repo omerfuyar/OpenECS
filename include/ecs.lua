@@ -236,7 +236,7 @@ function Panel:setTextInput(accept, x, y, width, height) end
 ---@param rects? { x: number, y: number, width: number, height: number }[] The controls' rectangles, from the panel's corner, in its surface pixels; nil or an empty list sets none.
 function Panel:setControls(rects) end
 
----Finds where the title bar of the panel's OS window shows the button of ecs.titleButtons that runs a function, as its last frame drew it,
+---Finds where the title bar of the panel's OS window shows the button that runs a function, an item of ecs.menu.add("ecs.titleBar", ...), as its last frame drew it,
 ---from the panel's corner, in its surface pixels, so a popup can open below the button.
 ---@param functionName string The function, such as "onlr.palette".
 ---@return { x: number, y: number, width: number, height: number }? rect The button's rectangle, negative when it is above or to the left of the panel; nil while the panel is not shown, or the title bar does not show the button: it has no title bar, is too narrow, or has no such button.
@@ -470,12 +470,6 @@ ecs.panel = {}
 ---A registration that is not valid, such as a second one of a name, or a redrawOn event of a plugin that this one does not depend on, is a misuse (ecs.check).
 function ecs.panel.registerType(desc) end
 
----Adds a service function to the panel menu of a type. Its signature is "void(handle<ecs.panel>)" or "void()".
----@param type string The panel type, by its full name, such as "canvas.view".
----@param functionName string The service function the entry runs, such as "canvas.clear".
----A type that is not the plugin's, or a function that cannot be an entry, is a misuse (ecs.check).
-function ecs.panel.addMenuEntry(type, functionName) end
-
 ---A registered panel type in a list.
 ---@class ecs.PanelTypeEntry
 ---@field name string The panel type's name, such as "canvas.view", which ecs.layout.open takes.
@@ -530,6 +524,13 @@ function ecs.layout.findByType(type) end
 ---@return ecs.Panel? panel The new panel, or nil if it is not opened.
 ---@return string? message Why the panel is not opened.
 function ecs.layout.open(type, saved, target, zone) end
+
+---Shows a panel of a type, as the menu Panel does: focuses an open panel of the type, one in the current workspace first, or else opens one where
+---ecs.layout.open puts it. Not in a panel's or popup's draw.
+---@param type string The panel type, such as "keys.list".
+---@return ecs.Panel? panel The panel, or nil if none is open and none opened.
+---@return string? message Why no panel is shown.
+function ecs.layout.openOrFocus(type) end
 
 ---Moves a panel next to another one, also from another workspace or OS window; or out into a new pop-out window with the zone "window". A panel alone in its OS window stays. Not in a panel's or popup's draw.
 ---@param panel ecs.Panel The panel to move.
@@ -760,19 +761,46 @@ function ecs.session.openPreset(nameOrPath) end
 ---@return ecs.PresetEntry[] presets Sorted by name.
 function ecs.session.listPresets() end
 
+-- Menus
+
+---An item of a menu, which ecs.menu.add adds (DESIGN 6.11). The first item of the table is the function it runs.
+---@class ecs.MenuItem
+---@field [1]? string The service function it runs, void(handle<ecs.panel>) or void(); nil for an item that opens the submenu of entries.
+---@field label? string|fun(panel: ecs.Panel?): string? What it says, or a function that gives it now, such as "Restore" in place of "Maximize"; the function's description if missing. An item of entries without a label puts the entries in its place.
+---@field group? string The group it stands in, such as "clipboard"; lines set the groups apart, and they follow the lowest order in each. The menu's group without a name if missing.
+---@field order? number Its place in its group, smaller first; 0 if missing. Items of one order keep the order in which they were added.
+---@field enabled? fun(panel: ecs.Panel?): boolean|string Whether it can be used now: true, or false or a text that says why not, which its dimmed entry's tooltip shows.
+---@field checked? fun(panel: ecs.Panel?): boolean Whether it is on now, so its entry shows a mark.
+---@field entries? fun(panel: ecs.Panel?): ecs.MenuEntry[] The entries of its submenu, made each time its menu opens, as Panel:openMenu takes them.
+---@field side? "right" A button of the title bar at its right end.
+---@field look? "field" A button of the title bar that looks like a text field, with the keys that run its function.
+---@field width? number A button's width in layout units; as wide as its label and keys if missing.
+
+---@class ecs.menu
+ecs.menu = {}
+
+---Adds an item to a menu: a menu of the title bar that the preset names, such as "File"; "ecs.panel", every panel's menu; a panel type of the
+---plugin, such as "canvas.view", whose panels' menu shows it after the core's entries; or "ecs.titleBar", the title bar's buttons. Each function
+---of the item runs with the panel the menu is for, the focused one for the title bar. The item goes when the plugin stops.
+---@param menu string The menu.
+---@param item ecs.MenuItem The item.
+---An item with neither a function nor entries, or a panel type that is not the plugin's, is a misuse (ecs.check).
+function ecs.menu.add(menu, item) end
+
 -- Keys
 
 ---@class ecs.key
 ecs.key = {}
 
----Gives a function a default key: for one of the plugin's panel types; with the plugin's own name, for all of its panel types; or, with the scope
----"prefix", after the core prefix for one of the plugin's own functions. A key for a panel type wins over the same key for the plugin.
----The core's keys after the prefix win over a plugin's. Presets and the user's settings can change it.
----@param scope string One of the plugin's panel types, by its full name, such as "canvas.view", the plugin's name, such as "canvas", or "prefix".
+---Gives one of the plugin's functions a default key: for the whole tool, with nil; for one of the plugin's panel types; with the plugin's own name,
+---for all of its panel types; or, with the scope "prefix", after the core prefix. A key for a panel type wins over the same key for the plugin, and
+---that over the whole tool's. The core's keys win over a plugin's. Two plugins that bind one key for the whole tool are an error: neither runs
+---until the preset or the user's settings bind it. Presets and the user's settings can change any of them.
+---@param scope string? nil for the whole tool, one of the plugin's panel types, by its full name, such as "canvas.view", the plugin's name, such as "canvas", or "prefix".
 ---@param key string A key combination, such as "Ctrl+E".
 ---@param functionName string A service function, such as "canvas.clear".
----A scope that is neither the plugin's name nor one of its panel types, a function after the prefix that is not the plugin's, or a text that is not
----a key combination, is a misuse (ecs.check).
+---A scope that is neither the plugin's name nor one of its panel types, a function for the whole tool or after the prefix that is not the
+---plugin's, or a text that is not a key combination, is a misuse (ecs.check).
 function ecs.key.bind(scope, key, functionName) end
 
 ---A key binding of the keys tables in effect, as ecs.key.list gives it.
@@ -783,6 +811,7 @@ function ecs.key.bind(scope, key, functionName) end
 ---@field layer "default"|"preset"|"user"
 ---@field workspace boolean It comes from the current workspace's keys.
 ---@field active boolean It is the binding of its key that runs in its scope.
+---@field clash? true A plugin's key for the whole tool that another plugin binds too, so neither runs until the preset or the user's settings bind it.
 
 ---A function that a key can run, as ecs.key.functions gives it.
 ---@class ecs.KeyFunction
@@ -1076,6 +1105,7 @@ function ecs.dialog.showMessage(title, message, buttons) end
 ---@field open? string The function that files from the command line go to; its signature is void(string).
 ---@field settings? table<string, any> Values of settings, over the plugins' defaults.
 ---@field keys? ecs.Keys Keys for the whole tool.
+---@field menus? string[] The menus of the title bar, in order, such as { "File", "Edit", "Panel", "Window" }: the plugins add their items to them with ecs.menu.add, and a menu without items is left out. { "File", "Panel", "Window" } if missing.
 ---@field listed? boolean false leaves the preset out of the list of presets.
 ---@field hint? string What to try first, such as keys to press; the title bar that OpenECS draws shows it after the tool's name.
 ---@field workspaces ecs.WorkspaceDesc[]

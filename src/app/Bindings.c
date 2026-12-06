@@ -3,6 +3,7 @@
 #include "app/Workers.h"
 #include "base/Lua.h"
 #include "interface/Input.h"
+#include "interface/Menus.h"
 #include "interface/Panels.h"
 #include "runtime/Events.h"
 #include "runtime/Plugins.h"
@@ -813,6 +814,23 @@ static int ECSIBindings_LayoutOpen(lua_State *state)
     return 1;
 }
 
+static int ECSIBindings_LayoutOpenOrFocus(lua_State *state)
+{
+    const char *type = ECSILua_CheckString(state, 1);
+    ECSPanel panel = nullptr;
+    SHUResult result = ECSLayout_OpenOrFocus(ECSIBindings_GetPlugin(state), &panel, type);
+
+    if (result || panel == nullptr)
+    {
+        lua_pushnil(state);
+        lua_pushfstring(state, "panel '%s' is not shown (%s)", type, SHUResult_String(result));
+        return 2;
+    }
+
+    ECSIServices_PushHandle(OPENECS_LUA_PANEL, panel);
+    return 1;
+}
+
 static int ECSIBindings_LayoutMove(lua_State *state)
 {
     ECSPanel panel = ECSIBindings_CheckPanel(1);
@@ -873,6 +891,7 @@ static const luaL_Reg OPENECS_BINDINGS_LAYOUT[] = {
     {"findPanel", ECSIBindings_LayoutFindPanel},
     {"findByType", ECSIBindings_LayoutFindByType},
     {"open", ECSIBindings_LayoutOpen},
+    {"openOrFocus", ECSIBindings_LayoutOpenOrFocus},
     {"move", ECSIBindings_LayoutMove},
     {"close", ECSIBindings_LayoutClose},
     {"focus", ECSIBindings_LayoutFocus},
@@ -1323,7 +1342,7 @@ static const luaL_Reg OPENECS_BINDINGS_DIALOG[] = {
 
 static int ECSIBindings_KeyBind(lua_State *state)
 {
-    const char *scope = ECSILua_CheckString(state, 1);
+    const char *scope = lua_isnil(state, 1) ? nullptr : ECSILua_CheckString(state, 1);
     const char *key = ECSILua_CheckString(state, 2);
     const char *function = ECSILua_CheckString(state, 3);
     SHUResult result = ECSKey_Bind(ECSIBindings_GetPlugin(state), scope, key, function);
@@ -2139,6 +2158,247 @@ static int ECSIBindings_PanelHideTooltip(lua_State *state)
     return 0;
 }
 
+/// @brief A Lua plugin's item of a menu (DESIGN 6.11): the registry references of its functions, and what they gave last, which stays valid until
+/// they run again.
+typedef struct ECSILuaMenuItem
+{
+    ECSPlugin plugin;
+    int enabled; // registry references, or LUA_NOREF
+    int label;
+    int checked;
+    int entries;
+    int table;             // the last table of entries, kept while the core copies its texts
+    char *labelText;       // the last label that label gave
+    char *why;             // the last reason that enabled gave
+    ECSMenuEntry **arrays; // stb_ds array of the arrays of the last entries
+} ECSILuaMenuItem;
+
+/// @brief The menu whose entries' onClick functions OPENECS_LUA_MENU_CLICKS holds, as ECSIMenus_GetGeneration counts it.
+static u64 OPENECS_LUA_MENU_GENERATION = 0;
+
+/// @brief Calls a function of a Lua item with the panel, and leaves its one result on the stack.
+/// @return false if it failed, which is reported, and nothing is left.
+static bool ECSIBindings_CallItem(lua_State *state, const ECSILuaMenuItem *item, int reference, ECSPanel panel)
+{
+    lua_rawgeti(state, LUA_REGISTRYINDEX, reference);
+    ECSIServices_PushHandle(OPENECS_LUA_PANEL, panel);
+
+    if (ECSILua_Call(state, 1, 1))
+    {
+        ECSIBindings_ReportError(state, item->plugin);
+        return false;
+    }
+
+    return true;
+}
+
+static bool ECSIBindings_ItemEnabled(ECSPanel panel, void *data, const char **retWhy)
+{
+    ECSILuaMenuItem *item = data;
+    lua_State *state = ECSILua_GetState();
+
+    if (!ECSIBindings_CallItem(state, item, item->enabled, panel))
+    {
+        return true;
+    }
+
+    // true, or false or a text that says why not
+    bool enabled = lua_type(state, -1) != LUA_TSTRING && lua_toboolean(state, -1);
+    SDL_free(item->why);
+    item->why = lua_type(state, -1) == LUA_TSTRING ? SDL_strdup(lua_tostring(state, -1)) : nullptr;
+    *retWhy = item->why;
+    lua_pop(state, 1);
+    return enabled;
+}
+
+static const char *ECSIBindings_ItemLabel(ECSPanel panel, void *data)
+{
+    ECSILuaMenuItem *item = data;
+    lua_State *state = ECSILua_GetState();
+
+    if (!ECSIBindings_CallItem(state, item, item->label, panel))
+    {
+        return nullptr;
+    }
+
+    SDL_free(item->labelText);
+    item->labelText = lua_type(state, -1) == LUA_TSTRING ? SDL_strdup(lua_tostring(state, -1)) : nullptr;
+    lua_pop(state, 1);
+    return item->labelText;
+}
+
+static bool ECSIBindings_ItemChecked(ECSPanel panel, void *data)
+{
+    ECSILuaMenuItem *item = data;
+    lua_State *state = ECSILua_GetState();
+
+    if (!ECSIBindings_CallItem(state, item, item->checked, panel))
+    {
+        return false;
+    }
+
+    bool checked = lua_toboolean(state, -1);
+    lua_pop(state, 1);
+    return checked;
+}
+
+/// @brief Frees the arrays of a Lua item's last entries, and lets go of their table.
+static void ECSIBindings_ForgetItemEntries(lua_State *state, ECSILuaMenuItem *item)
+{
+    for (usz i = 0; i < arrlenu(item->arrays); i++)
+    {
+        arrfree(item->arrays[i]);
+    }
+
+    arrfree(item->arrays);
+    luaL_unref(state, LUA_REGISTRYINDEX, item->table);
+    item->table = LUA_NOREF;
+}
+
+/// @brief Reads the entries that a Lua item's function gave, in a protected call, as reading raises errors: the table and the item are its arguments.
+static int ECSIBindings_ReadItemEntries(lua_State *state)
+{
+    ECSILuaMenuItem *item = lua_touserdata(state, 2);
+    ECSILua_CheckType(state, 1, LUA_TTABLE);
+    ECSMenuEntry *entries = ECSIBindings_ReadMenuEntries(state, 1, item->plugin, &item->arrays);
+    lua_pushlightuserdata(state, entries);
+    return 1;
+}
+
+static usz ECSIBindings_ItemEntries(ECSPanel panel, void *data, const ECSMenuEntry **retEntries)
+{
+    ECSILuaMenuItem *item = data;
+    lua_State *state = ECSILua_GetState();
+    *retEntries = nullptr;
+    ECSIBindings_ForgetItemEntries(state, item);
+
+    // the onClick functions of an earlier menu's entries go once another menu opens; this menu's stay until then, as an entry runs after it closes
+    if (OPENECS_LUA_MENU_GENERATION != ECSIMenus_GetGeneration())
+    {
+        ECSIBindings_ForgetMenuClicks(state);
+        OPENECS_LUA_MENU_GENERATION = ECSIMenus_GetGeneration();
+    }
+
+    if (!ECSIBindings_CallItem(state, item, item->entries, panel))
+    {
+        return 0;
+    }
+
+    lua_pushvalue(state, -1);
+    item->table = luaL_ref(state, LUA_REGISTRYINDEX);
+    lua_pushcfunction(state, ECSIBindings_ReadItemEntries);
+    lua_insert(state, -2);
+    lua_pushlightuserdata(state, item);
+
+    if (ECSILua_Call(state, 2, 1))
+    {
+        ECSIBindings_ReportError(state, item->plugin);
+        return 0;
+    }
+
+    const ECSMenuEntry *entries = lua_touserdata(state, -1);
+    lua_pop(state, 1);
+    *retEntries = entries;
+    return arrlenu(item->arrays) > 0 ? arrlenu(arrlast(item->arrays)) : 0;
+}
+
+static void ECSIBindings_FreeMenuItem(void *data)
+{
+    ECSILuaMenuItem *item = data;
+    lua_State *state = ECSILua_GetState();
+    ECSIBindings_ForgetItemEntries(state, item);
+    luaL_unref(state, LUA_REGISTRYINDEX, item->enabled);
+    luaL_unref(state, LUA_REGISTRYINDEX, item->label);
+    luaL_unref(state, LUA_REGISTRYINDEX, item->checked);
+    luaL_unref(state, LUA_REGISTRYINDEX, item->entries);
+    SDL_free(item->labelText);
+    SDL_free(item->why);
+    SDL_free(item);
+}
+
+/// @brief Takes a function field of an item's table into the registry.
+/// @return Its reference, or LUA_NOREF when the field is missing.
+static int ECSIBindings_RefFunctionField(lua_State *state, int index, const char *name)
+{
+    int type = lua_getfield(state, index, name);
+
+    if (type == LUA_TNIL)
+    {
+        lua_pop(state, 1);
+        return LUA_NOREF;
+    }
+
+    ECSILua_ArgCheck(state, type == LUA_TFUNCTION, 2, "an item's state is a function");
+    return luaL_ref(state, LUA_REGISTRYINDEX);
+}
+
+/// @brief ecs.menu.add(menu, item).
+static int ECSIBindings_MenuAdd(lua_State *state)
+{
+    ECSPlugin plugin = ECSIBindings_GetPlugin(state);
+    ECSMenuItemDesc desc = {.menu = ECSILua_CheckString(state, 1)};
+    ECSILua_CheckType(state, 2, LUA_TTABLE);
+
+    lua_rawgeti(state, 2, 1);
+    desc.function = lua_isnil(state, -1) ? nullptr : ECSILua_CheckString(state, -1);
+    lua_pop(state, 1);
+    desc.group = ECSIBindings_GetOptionalStringField(state, 2, "group");
+    lua_getfield(state, 2, "order");
+    desc.order = lua_isnil(state, -1) ? 0 : (i32)SDL_clamp(luaL_checknumber(state, -1), (lua_Number)SDL_MIN_SINT32, (lua_Number)SDL_MAX_SINT32);
+    lua_getfield(state, 2, "width");
+    desc.width = lua_isnil(state, -1) ? 0.0f : (f32)luaL_checknumber(state, -1);
+    lua_pop(state, 2);
+    const char *side = ECSIBindings_GetOptionalStringField(state, 2, "side");
+    const char *look = ECSIBindings_GetOptionalStringField(state, 2, "look");
+    desc.right = side != nullptr && SDL_strcmp(side, "right") == 0;
+    desc.field = look != nullptr && SDL_strcmp(look, "field") == 0;
+
+    ECSILuaMenuItem *item = SDL_calloc(1, sizeof(ECSILuaMenuItem));
+
+    if (item == nullptr)
+    {
+        return luaL_error(state, "out of memory");
+    }
+
+    *item = (ECSILuaMenuItem){.plugin = plugin, .enabled = LUA_NOREF, .label = LUA_NOREF, .checked = LUA_NOREF, .entries = LUA_NOREF, .table = LUA_NOREF};
+
+    // a label is a text, or a function that gives it now
+    if (lua_getfield(state, 2, "label") == LUA_TFUNCTION)
+    {
+        item->label = luaL_ref(state, LUA_REGISTRYINDEX);
+    }
+    else
+    {
+        desc.label = lua_isnil(state, -1) ? nullptr : lua_tostring(state, -1);
+        lua_pop(state, 1);
+    }
+
+    item->enabled = ECSIBindings_RefFunctionField(state, 2, "enabled");
+    item->checked = ECSIBindings_RefFunctionField(state, 2, "checked");
+    item->entries = ECSIBindings_RefFunctionField(state, 2, "entries");
+    desc.Enabled = item->enabled != LUA_NOREF ? ECSIBindings_ItemEnabled : nullptr;
+    desc.Label = item->label != LUA_NOREF ? ECSIBindings_ItemLabel : nullptr;
+    desc.Checked = item->checked != LUA_NOREF ? ECSIBindings_ItemChecked : nullptr;
+    desc.Entries = item->entries != LUA_NOREF ? ECSIBindings_ItemEntries : nullptr;
+    desc.data = item;
+
+    // the label's text stays valid while the table holds it, until the core copies it
+    SHUResult result = ECSIMenus_AddItem(plugin, &desc, ECSIBindings_FreeMenuItem);
+
+    if (result)
+    {
+        ECSIBindings_FreeMenuItem(item);
+        ECSIServices_Raise(state, result, "the item is not added to the menu '%s'", desc.menu);
+    }
+
+    return 0;
+}
+
+static const luaL_Reg OPENECS_BINDINGS_MENU[] = {
+    {"add", ECSIBindings_MenuAdd},
+    {nullptr, nullptr},
+};
+
 #pragma endregion Menus and Tooltips
 
 #pragma region Popups
@@ -2454,21 +2714,6 @@ static const luaL_Reg OPENECS_BINDINGS_PANEL_METHODS[] = {
     {nullptr, nullptr},
 };
 
-static int ECSIBindings_PanelAddMenuEntry(lua_State *state)
-{
-    const char *type = ECSILua_CheckString(state, 1);
-    const char *function = ECSILua_CheckString(state, 2);
-
-    SHUResult result = ECSPanelType_AddMenuEntry(ECSIBindings_GetPlugin(state), type, function);
-
-    if (result)
-    {
-        ECSIServices_Raise(state, result, "'%s' is not added to the menu of '%s'", function, type);
-    }
-
-    return 0;
-}
-
 static int ECSIBindings_AppOpenURL(lua_State *state)
 {
     lua_pushboolean(state, ECSApp_OpenURL(ECSILua_CheckString(state, 1)) == SHUResult_Ok);
@@ -2495,7 +2740,6 @@ static int ECSIBindings_PanelListTypes(lua_State *state)
 static const luaL_Reg OPENECS_BINDINGS_PANEL[] = {
     {"listTypes", ECSIBindings_PanelListTypes},
     {"registerType", ECSIBindings_PanelRegisterType},
-    {"addMenuEntry", ECSIBindings_PanelAddMenuEntry},
     {nullptr, nullptr},
 };
 
@@ -2935,6 +3179,7 @@ static void ECSIBindings_PushEcs(lua_State *state, ECSPlugin plugin)
     ECSIBindings_AddTable(state, plugin, "service", OPENECS_BINDINGS_SERVICE);
     ECSIBindings_AddTable(state, plugin, "key", OPENECS_BINDINGS_KEY);
     ECSIBindings_AddTable(state, plugin, "layout", OPENECS_BINDINGS_LAYOUT);
+    ECSIBindings_AddTable(state, plugin, "menu", OPENECS_BINDINGS_MENU);
     ECSIBindings_AddTable(state, plugin, "workspace", OPENECS_BINDINGS_WORKSPACE);
     ECSIBindings_AddTable(state, plugin, "session", OPENECS_BINDINGS_SESSION);
     ECSIBindings_AddTable(state, plugin, "plugins", OPENECS_BINDINGS_PLUGINS);
