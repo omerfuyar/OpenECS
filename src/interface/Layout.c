@@ -613,9 +613,17 @@ static void ECSILayout_RemoveEmptyRoots(ECSIWorkspace *workspace)
         i++;
     }
 
+    // the count is read before the main root, as stb_ds checks the array for nullptr
+    usz count = arrlenu(workspace->roots);
+
+    if (count == 0)
+    {
+        return;
+    }
+
     ECSIRoot *main = workspace->roots[0];
 
-    if (main->tree == nullptr && arrlenu(workspace->roots) > 1)
+    if (main->tree == nullptr && count > 1)
     {
         ECSIRoot *first = workspace->roots[1];
         main->tree = first->tree;
