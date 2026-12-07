@@ -41,13 +41,6 @@ static struct
 
 static void ECSIPanelType_Free(ECSIPanelType *type)
 {
-    for (usz i = 0; i < arrlenu(type->menuEntries); i++)
-    {
-        SDL_free(type->menuEntries[i]);
-    }
-
-    arrfree(type->menuEntries);
-
     for (usz i = 0; i < arrlenu(type->redrawOn); i++)
     {
         SDL_free(type->redrawOn[i]);
@@ -1205,15 +1198,6 @@ bool ECSIPanel_Restart(ECSPanel panel)
     return true;
 }
 
-const char *const *ECSIPanel_GetMenuEntries(ECSPanel panel, usz *retCount)
-{
-    SDL_assert(panel != nullptr);
-    SDL_assert(retCount != nullptr);
-
-    *retCount = panel->type == nullptr ? 0 : arrlenu(panel->type->menuEntries);
-    return *retCount == 0 ? nullptr : (const char *const *)panel->type->menuEntries;
-}
-
 /// @brief Orders panel types by the name of their plugin, then by title.
 static int SDLCALL ECSIPanel_CompareTypes(const void *firstElement, const void *secondElement)
 {
@@ -1296,30 +1280,6 @@ SHUResult ECSPanelType_List(ECSValue *retList)
 
     SDL_free(types);
     return result;
-}
-
-SHUResult ECSPanelType_AddMenuEntry(ECSPlugin plugin, const char *panelType, const char *function)
-{
-    ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
-    ECSILog_Check(panelType != nullptr && function != nullptr, SHUResult_ErrAssertion);
-
-    ECSIPanelType *type = ECSIPanelType_Find(panelType);
-
-    if (type == nullptr || type->plugin != plugin)
-    {
-        (void)ECS_Check(nullptr, false, "Plugin '%s' adds a menu entry to '%s', which is not one of its panel types.", ECSIPlugin_GetName(plugin), panelType);
-        return SHUResult_ErrAssertion;
-    }
-
-    char *copy = SDL_strdup(function);
-
-    if (copy == nullptr)
-    {
-        return SHUResult_ErrAllocation;
-    }
-
-    arrput(type->menuEntries, copy);
-    return SHUResult_Ok;
 }
 
 void ECSIPanel_Fault(ECSPanel panel, const char *message)

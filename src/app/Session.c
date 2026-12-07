@@ -7,6 +7,7 @@
 #include "interface/Input.h"
 #include "interface/Keys.h"
 #include "interface/Layout.h"
+#include "interface/Menus.h"
 #include "interface/Panels.h"
 #include "runtime/Services.h"
 #include "runtime/Settings.h"
@@ -17,7 +18,7 @@
 #pragma region Source Only
 
 /// @brief Version of the preset and session format that this core writes.
-#define OPENECS_SESSION_FORMAT 4
+#define OPENECS_SESSION_FORMAT 5
 
 /// @brief Longest path to a part of a file that a problem report names.
 #define OPENECS_SESSION_PATH_SIZE 256
@@ -39,6 +40,7 @@ static const ECSIFieldRule OPENECS_PRESET_RULES[] = {
     {"open", ECSIFieldType_String, false},
     {"settings", ECSIFieldType_Table, false},
     {"keys", ECSIFieldType_Table, false},
+    {"menus", ECSIFieldType_Table, false},
     {"listed", ECSIFieldType_Bool, false},
     {"hint", ECSIFieldType_String, false},
     {"workspaces", ECSIFieldType_Table, true},
@@ -351,6 +353,11 @@ static bool ECSISession_Check(const char *path, const ECSValue *file)
     if (!ECSIValue_IsVersion(ECSValue_GetString(ECSValue_GetTableField(file, "version"), nullptr)))
     {
         ECSISession_Report(&reader, "'version' must be a version text, such as \"1.0.0\"");
+        return false;
+    }
+
+    if (!ECSISession_CheckTexts(&reader, file, "menus"))
+    {
         return false;
     }
 
@@ -1401,6 +1408,7 @@ SHUResult ECSISession_Apply(const char *path, const ECSIPresetInfo *info)
 
     SESSION.info = info;
     SHU_ReturnResult(ECSIKeys_SetPreset(ECSValue_GetTableField(info->file, "keys")));
+    SHU_ReturnResult(ECSIMenus_SetPreset(ECSValue_GetTableField(info->file, "menus")));
 
     // plugins get their state before panels are created, so panels find their data
     ECSIPlugins_RestoreStates(ECSValue_GetTableField(info->file, "pluginState"));

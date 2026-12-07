@@ -14,10 +14,9 @@ typedef struct ECSIPanelType
 {
     ECSPanelTypeDesc desc; // its name, the full name, and its title are the type's own copies
     ECSPlugin plugin;
-    void *typeData;     // what the Bindings module keeps for a Lua panel type, or nullptr
-    char **menuEntries; // stb_ds array of the functions the type adds to its panels' menu
-    char **redrawOn;    // stb_ds array of the type's own copies of desc.redrawOn, which desc no longer points to
-    u32 heard;          // grows with each emission of an event of redrawOn, so every panel of the type draws again
+    void *typeData;  // what the Bindings module keeps for a Lua panel type, or nullptr
+    char **redrawOn; // stb_ds array of the type's own copies of desc.redrawOn, which desc no longer points to
+    u32 heard;       // grows with each emission of an event of redrawOn, so every panel of the type draws again
 } ECSIPanelType;
 
 /// @brief A panel: one instance of a panel type, placed in the layout.
@@ -119,12 +118,6 @@ bool ECSIPanel_CanRestart(ECSPanel panel);
 
 /// @brief Makes a panel a placeholder that keeps the state it saves now, for a plugin that is disabled: its type's Destroy runs. ECSIPanel_Restart creates it again.
 void ECSIPanel_Unload(ECSPanel panel);
-
-/// @brief Gets the functions that a panel's type adds to its menu.
-/// @param panel The panel.
-/// @param retCount Number of functions.
-/// @return The function names, or nullptr for none. Valid while the type is registered.
-const char *const *ECSIPanel_GetMenuEntries(ECSPanel panel, usz *retCount);
 
 /// @brief Lists the registered panel types, sorted by plugin, then by title, for the menu Panel.
 /// @param retCount Set to the number of types.

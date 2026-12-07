@@ -613,9 +613,17 @@ static void ECSILayout_RemoveEmptyRoots(ECSIWorkspace *workspace)
         i++;
     }
 
+    // the count is read before the main root, as stb_ds checks the array for nullptr
+    usz count = arrlenu(workspace->roots);
+
+    if (count == 0)
+    {
+        return;
+    }
+
     ECSIRoot *main = workspace->roots[0];
 
-    if (main->tree == nullptr && arrlenu(workspace->roots) > 1)
+    if (main->tree == nullptr && count > 1)
     {
         ECSIRoot *first = workspace->roots[1];
         main->tree = first->tree;
@@ -2627,6 +2635,22 @@ ECSPanel ECSLayout_FindByType(const char *type)
 
     arrfree(panels);
     return found;
+}
+
+SHUResult ECSLayout_OpenOrFocus(ECSPlugin plugin, ECSPanel *retPanel, const char *type)
+{
+    ECSILog_Check(plugin != nullptr && retPanel != nullptr && type != nullptr, SHUResult_ErrAssertion);
+
+    // the open panel of the current workspace first, as the menu Panel shows it (DESIGN 6.11)
+    *retPanel = ECSLayout_FindByType(type);
+
+    if (*retPanel != nullptr)
+    {
+        ECSLayout_Focus(*retPanel);
+        return SHUResult_Ok;
+    }
+
+    return ECSLayout_Open(plugin, retPanel, type, nullptr, nullptr, ECSZone_Default);
 }
 
 usz ECSPanel_GetWorkspace(ECSPanel panel)
