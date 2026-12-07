@@ -134,11 +134,11 @@ typedef enum ECSZone
 typedef enum ECSModifier
 {
     ECSModifier_None = 0,
-    ECSModifier_Shift = 1 << 0,
-    ECSModifier_Ctrl = 1 << 1,
-    ECSModifier_Alt = 1 << 2,
-    ECSModifier_Super = 1 << 3,
-    ECSModifier_AltGr = 1 << 4,
+    ECSModifier_Shift = 1U << 0U,
+    ECSModifier_Ctrl = 1U << 1U,
+    ECSModifier_Alt = 1U << 2U,
+    ECSModifier_Super = 1U << 3U,
+    ECSModifier_AltGr = 1U << 4U,
 } ECSModifier;
 
 /// @brief A shape of the pointer, which a panel shows while the pointer is over it or while it holds a press (ECSPanel_SetCursor).
