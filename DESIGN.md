@@ -796,6 +796,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 ### 7.7 Dialogs
 
 - `ECSDialog_Show(plugin, &desc)` shows an open file, save file or open folder dialog, with filters such as `{ "Images", "png;jpg" }`. It does not wait: the description's `Done` function gets the paths on the main thread, or `NULL` when the user cancels or the dialog fails. Lua: `ecs.dialog.show(desc, function(files) end)`.
+- The description's `location` is where the dialog starts: a folder, or a file. A save dialog starts at the file, and suggests its name. The systems' open dialogs start only in a folder, and Linux's portal, given a file, starts at the root, so an open file or open folder dialog given a file that exists starts in its folder, `./` for a file named without one; a test's `fileDialog` (17.5) shows that folder.
 - While a test runs, a file dialog does not show: it waits until the test answers it with `test.fileDialog` (17.5).
 - `ECSDialog_ShowMessage(title, message, buttons, count, &button)` waits for the user. Lua: `ecs.dialog.showMessage(title, text, buttons)`.
 - The core draws a message dialog itself, over the OS window of the event that asks, or over the main window: a shade over the window, and a box in its middle with the title, the message and the buttons. It needs no other program. SDL's system message boxes need zenity on Wayland, and a compositor may never show its window, so OpenECS would wait for an answer that cannot come.
