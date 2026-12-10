@@ -874,6 +874,9 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     ECSIApp_ExitOnFailure(ECSILayout_Initialize(), "declaring the layout settings", nullptr);
     ECSIApp_ExitOnFailure(ECSIWindow_Initialize(APP.preset.appName), "opening the window", nullptr);
     ECSIWindow_SetHint(ECSValue_GetString(ECSValue_GetTableField(APP.preset.file, "hint"), nullptr));
+    char *icon = ECSIDesktop_FindIcon(&APP.preset, APP.presetPath);
+    ECSIWindow_SetIcon(icon);
+    SDL_free(icon);
     ECSIApp_ExitOnFailure(ECSIKeys_Initialize(), "reading the keys", nullptr);
     ECSIApp_ExitOnFailure(ECSIMenus_Initialize(), "registering the core's functions", nullptr);
     ECSIApp_ExitOnFailure(ECSIInput_Initialize(), "declaring the input settings", nullptr);

@@ -14,6 +14,12 @@
 /// @return SHUResult_Ok, SHUResult_ErrNotFound if there is no folder for desktop entries, SHUResult_ErrAllocation, SHUResult_ErrFile.
 SHUWUR SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath, const char *presetName, bool quiet);
 
+/// @brief Finds the full path of the tool's icon, app.icon, which the preset names relative to its folder (DESIGN 13.2).
+/// @param info What ECSISession_ReadInfo read from the preset.
+/// @param presetPath The preset's file.
+/// @return The path, which the caller frees with SDL_free, or nullptr if the preset names no icon or it is missing, which is logged.
+char *ECSIDesktop_FindIcon(const ECSIPresetInfo *info, const char *presetPath);
+
 /// @brief Tells whether a preset's tool has an entry in the system's launcher: its desktop entry, or on Windows its shortcut in the Start menu.
 /// @param info What ECSISession_ReadInfo read from the preset.
 /// @return true if it has one.

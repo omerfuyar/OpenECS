@@ -14,6 +14,10 @@ SHUWUR SHUResult ECSIWindow_Initialize(const char *title);
 /// @brief Sets what the preset tells a new user, which the title bar that OpenECS draws shows after the title; nullptr or "" shows none.
 void ECSIWindow_SetHint(const char *hint);
 
+/// @brief Gives every OS window of the tool its icon, those open and those that open later (DESIGN 13.2). Called once, after ECSIWindow_Initialize.
+/// @param path The PNG file of the preset's app.icon, or nullptr for none: the system's default icon.
+void ECSIWindow_SetIcon(const char *path);
+
 /// @brief Closes the OS windows and frees what the window holds. Also releases what a failed ECSIWindow_Initialize made.
 void ECSIWindow_Terminate(void);
 
@@ -23,6 +27,13 @@ void ECSIWindow_DestroyDevice(void);
 /// @brief Gets the main OS window, for dialogs that belong to it.
 /// @return The window.
 SDL_Window *ECSIWindow_GetMain(void);
+
+/// @brief Gives the size of the icon an OS window shows, for tests.
+/// @param number The window's number, as ECSIWindow_Get counts them.
+/// @param retWidth Gets the icon's width in pixels, or 0.
+/// @param retHeight Gets its height, or 0.
+/// @return true if the core gave the window the tool's icon; false if it has the system's default, or there is no such window.
+bool ECSIWindow_GetIconSize(usz number, i32 *retWidth, i32 *retHeight);
 
 /// @brief Gets the OS window of the current workspace with a number, for tests. A root made since the last frame gets its window first.
 /// @param number 1 for the main window, then the pop-out windows in the order of ECSILayout_GetRoots.
