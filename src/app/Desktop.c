@@ -21,30 +21,6 @@
 #define OPENECS_PROGRAM_FILE "OpenECS"
 #endif
 
-/// @brief Finds the full path of the tool's icon, which the preset names relative to its folder.
-/// @return The path, which the caller frees with SDL_free, or nullptr if the preset names no icon or it is missing.
-static char *ECSIDesktop_FindIcon(const ECSIPresetInfo *info, const char *presetPath)
-{
-    const char *icon = ECSValue_GetString(ECSValue_GetTableField(ECSValue_GetTableField(info->file, "app"), "icon"), nullptr);
-    char *relative = nullptr;
-
-    if (icon == nullptr || SDL_asprintf(&relative, "%.*s%s", ECSIPath_GetFolderLength(presetPath, icon), presetPath, icon) < 0)
-    {
-        return nullptr;
-    }
-
-    char *full = ECSIPath_GetAbsolute(relative);
-    SDL_free(relative);
-
-    if (full != nullptr && !SDL_GetPathInfo(full, nullptr))
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The icon '%s' of '%s' is missing; the desktop entry has none.", icon, presetPath);
-        SDL_free(full);
-        full = nullptr;
-    }
-
-    return full;
-}
 #if !defined(SDL_PLATFORM_WINDOWS)
 /// @brief Finds the path of a tool's desktop entry: $XDG_DATA_HOME/applications/<app id>.desktop, or ~/.local/share/applications/ if the variable is not set.
 /// @return The path, or nullptr if neither the variable nor HOME is set. Free it with SDL_free.
@@ -529,6 +505,29 @@ static bool ECSIDesktop_StartCom(void)
 #endif
 
 #pragma endregion Source Only
+
+char *ECSIDesktop_FindIcon(const ECSIPresetInfo *info, const char *presetPath)
+{
+    const char *icon = ECSValue_GetString(ECSValue_GetTableField(ECSValue_GetTableField(info->file, "app"), "icon"), nullptr);
+    char *relative = nullptr;
+
+    if (icon == nullptr || SDL_asprintf(&relative, "%.*s%s", ECSIPath_GetFolderLength(presetPath, icon), presetPath, icon) < 0)
+    {
+        return nullptr;
+    }
+
+    char *full = ECSIPath_GetAbsolute(relative);
+    SDL_free(relative);
+
+    if (full != nullptr && !SDL_GetPathInfo(full, nullptr))
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The icon '%s' of '%s' is missing; the tool shows none.", icon, presetPath);
+        SDL_free(full);
+        full = nullptr;
+    }
+
+    return full;
+}
 
 bool ECSIDesktop_IsInstalled(const ECSIPresetInfo *info)
 {

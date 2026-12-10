@@ -281,8 +281,8 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 
 1. Read the command line (13.6) and find the preset or session.
 2. Start Lua. Read the preset's identity, plugins and settings as data (11.2).
-3. Give SDL the tool's identity (name, icon, app id) with `SDL_SetAppMetadata`. This happens before any OS window exists, because SDL needs the identity before it starts.
-4. Start SDL, and open the main OS window and its renderer.
+3. Give SDL the tool's identity (name and app id) with `SDL_SetAppMetadata`. This happens before any OS window exists, because SDL needs the identity before it starts.
+4. Start SDL, and open the main OS window and its renderer, with the tool's icon (13.2).
 5. Find plugins, read their manifests, resolve dependencies and compute the load order (9.3).
 6. Load each plugin in order and call its `Init`. Plugins register what they provide.
 7. Build the settings layers (12).
@@ -591,8 +591,9 @@ After every operation:
 ### 6.3 Sizes
 
 - The layout tree fills its OS window below the title bar, less a margin of `ecs.dividerSize` layout units at each edge, as wide as the gap between groups, so no group meets the window's edge.
+- A fixed size is in layout units, so a fixed-size child grows and shrinks with `ecs.scale`, as what it shows does (5.1): a bar of 40 layout units is 60 pixels tall at a scale of 1.5. Shares divide what the fixed sizes leave.
 - If an OS window is too small for the fixed sizes of its children, the last children are clipped.
-- Dragging a divider next to a fixed-size child changes that child's fixed size.
+- Dragging a divider next to a fixed-size child changes that child's fixed size. A drag leaves each child beside the divider at least 32 layout units.
 - A press on a divider's gap, or within 2 layout units beside it, over the edge of a group, drags it; the divider moves with the pointer from where it was pressed, so it does not jump. Moves over a divider go to no panel, except to the panel that holds the pointer while a button pressed on it is held, such as while a slider is dragged: the dividers it passes then neither take the moves nor show their pointer's shape, nor are they highlighted.
 - Where splits meet, as a divider ends on a divider of the other direction, a press within `ecs.dividerSize` layout units of that end, and the 2 beside it, drags both dividers at once.
 - The dividers under the pointer, and those dragged, show a line of the accent colour, 2 layout units thick, along their middle. Where splits meet, a square of the accent colour marks where they cross.
@@ -1376,7 +1377,7 @@ return {
 - `enabled` and `disabled` are lists of plugins' names, which enabling and disabling plugins write (9.10).
 - A plugin saves state of its own, apart from its panels', with the `SaveState` and `RestoreState` functions of its description (9.4). The state of a plugin that is not loaded stays in the session.
 - The app id matches the name of the tool's `.desktop` file (13.9).
-- `app.icon` is a path relative to the preset's folder. `app.categories` and `app.mimeTypes` are lists of texts for the tool's desktop entry (13.9).
+- `app.icon` is a path relative to the preset's folder. A PNG icon is the icon of every OS window of the tool, which the taskbar and the window switcher show, and of its launcher's entry (13.9). An icon that is missing or not a PNG is logged, and the windows show the system's default icon. A Wayland compositor without the protocol for windows' icons shows the icon of the tool's desktop entry, if it has one. `app.categories` and `app.mimeTypes` are lists of texts for the tool's desktop entry (13.9).
 - `menus` names the title bar's menus, in their order (6.11); the plugins fill them (4.7). Without it, they are File, Panel and Window.
 - OpenECS reads formats 1 to 5, and writes format 5. Format 2 adds `app.categories` and `app.mimeTypes`, format 3 adds `enabled` and `disabled`, format 4 adds `preset`, and format 5 adds `menus`.
 - A preset with `listed = false` is left out of the list of presets (13.7), as the launcher's own preset is.
@@ -1641,6 +1642,7 @@ Everything of the user's is in one folder, OpenECS's, the same tree on every sys
   | `popup(number)`                                                      | An open popup, the oldest first: its rectangle `x`, `y`, `width` and `height` in its OS window, and `window`, the number of that window (4.6).                                                                                                     |
   | `tooltip()`                                                          | The tool's tooltip while it shows (4.7): its `text` and `keys`, either of which may be missing; nil when none shows. The tooltip is also one of the open popups that `popup` gives. |
   | `titleBar()`                                                         | Draws a frame and gives what the chosen OS window's title bar shows (6.11), in order: each item's `kind` (`"name"`, `"menu"`, `"button"`, `"workspace"`, the workspaces' menu, or `"window"`, a window button: `"minimize"`, `"maximize"` or `"restore"`, and `"close"`), `label` and rectangle `rect`, and whether it is `on` and `enabled`; a button at the right has `side = "right"`, and one that looks like a field `look = "field"` and the `keys` it shows. Items cut for a narrow window are left out.                                  |
+  | `icon()`                                                             | Gives the size of the icon that the core gave the chosen OS window, `width, height`, from the preset's `app.icon` (13.2), or nil when it gave none.                                                                                                                                                                                                                                                                                                                                                                                              |
   | `menu()`                                                             | The entries of the open menu that takes the keys, or nil: each one's `label`, `keys` if it shows any, and whether it is `enabled` and `chosen`. The core's menus (6.8) come first; a popup menu gives the entries it set with `setItems` (4.6). A heading of the core's menus is not enabled, and an entry that opens a submenu has no keys. While a search is typed into the core's menus (6.8), the list's `search` is its text, and each entry from a submenu has its `place`, as the menu shows it; the search line is not an entry. The list's `rect` is the menu's rectangle `x`, `y`, `width` and `height` in its OS window, and `window` the number of that window, as `popup` gives them; a popup menu that is not shown yet has neither. |
   | `choose(label)`                                                      | Runs the entry with that label in the open menu that takes the keys, as the user does: Down moves the choice to it, and Return runs it. An entry that opens a submenu opens it, and the next `choose` chooses in the submenu. It fails the test when no menu is open, no entry has the label, or the entry is not enabled. |
   | `dialog()`                                                           | The message dialog that waits for an answer (7.7), or nil: its `title`, `message` and `buttons`, the number of the `selected` button, and `rects`, each button's rectangle in its OS window. A test answers it with `key` or `click`.              |
@@ -1875,7 +1877,7 @@ The standard plugins are in OpenECS-std (17.7). Their design is in [OpenECS-std 
 
 **Layout tree.** The splits, groups and panels inside one OS window.
 
-**Layout unit.** The unit of positions and sizes in the layout and in a panel. One takes `ecs.scale` pixels in a panel, a popup and the sizes that the core's settings give, such as `ecs.tabRowHeight`, and a pixel in the layout's positions, such as a split's fixed size (5.1).
+**Layout unit.** The unit of positions and sizes in the layout and in a panel. One takes `ecs.scale` pixels in a panel, a popup, a split's fixed size and the sizes that the core's settings give, such as `ecs.tabRowHeight` (5.1, 6.3). It takes one pixel in the positions in an OS window, such as a panel's place, and in the sizes of OS windows.
 
 **Least authority.** The rule that a plugin can do only what its job needs.
 

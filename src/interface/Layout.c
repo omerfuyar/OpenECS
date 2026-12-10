@@ -13,7 +13,7 @@
 
 #pragma region Source Only
 
-/// @brief Smallest size a divider drag leaves to a child.
+/// @brief Smallest size a divider drag leaves to a child, in layout units.
 #define OPENECS_MIN_CHILD_SIZE 32.0f
 
 /// @brief How far beyond each side of a divider's gap a press still grabs it, in layout units, so a thin divider is easy to hit.
@@ -97,6 +97,12 @@ static f32 ECSILayout_GetDividerSize(void)
     return SDL_roundf(LAYOUT.dividerSize * ECSIPanels_GetScale());
 }
 
+/// @brief Gives a child's fixed size in pixels: its size in layout units times ecs.scale, so a fixed-size child grows with what it shows (5.1).
+static f32 ECSILayout_GetFixedPixels(const ECSINode *child)
+{
+    return SDL_roundf(child->fixedSize * ECSIPanels_GetScale());
+}
+
 /// @brief Computes the rectangles of a node and its children, and places the shown panel of each group.
 static void ECSILayout_Place(ECSINode *node, f32 x, f32 y, f32 width, f32 height)
 {
@@ -126,7 +132,7 @@ static void ECSILayout_Place(ECSINode *node, f32 x, f32 y, f32 width, f32 height
     {
         if (node->children[i]->fixedSize > 0.0f)
         {
-            fixedSum += node->children[i]->fixedSize;
+            fixedSum += ECSILayout_GetFixedPixels(node->children[i]);
         }
         else
         {
@@ -142,7 +148,7 @@ static void ECSILayout_Place(ECSINode *node, f32 x, f32 y, f32 width, f32 height
     for (usz i = 0; i < arrlenu(node->children); i++)
     {
         ECSINode *child = node->children[i];
-        f32 size = child->fixedSize > 0.0f ? child->fixedSize : (shareSum > 0.0f ? remaining * child->share / shareSum : 0.0f);
+        f32 size = child->fixedSize > 0.0f ? ECSILayout_GetFixedPixels(child) : (shareSum > 0.0f ? remaining * child->share / shareSum : 0.0f);
 
         // the last child takes what is left, so rounding leaves no gap
         size = i + 1 == arrlenu(node->children) ? end - position : SDL_min(size, end - position);
@@ -2018,14 +2024,16 @@ void ECSILayout_MoveDivider(ECSINode *split, usz divider, f32 x, f32 y)
     f32 start = split->vertical ? first->y : first->x;
     f32 end = split->vertical ? second->y + second->height : second->x + second->width;
     f32 room = end - start - ECSILayout_GetDividerSize();
+    f32 scale = ECSIPanels_GetScale();
+    f32 least = OPENECS_MIN_CHILD_SIZE * scale;
 
-    if (room < OPENECS_MIN_CHILD_SIZE * 2.0f)
+    if (room < least * 2.0f)
     {
         return;
     }
 
     f32 position = (split->vertical ? y : x) - start - ECSILayout_GetDividerSize() / 2.0f;
-    f32 firstSize = SDL_min(SDL_max(position, OPENECS_MIN_CHILD_SIZE), room - OPENECS_MIN_CHILD_SIZE);
+    f32 firstSize = SDL_min(SDL_max(position, least), room - least);
     f32 secondSize = room - firstSize;
 
     // shares are relative, so every shared child gets its current size as its share
@@ -2041,7 +2049,7 @@ void ECSILayout_MoveDivider(ECSINode *split, usz divider, f32 x, f32 y)
 
     if (first->fixedSize > 0.0f)
     {
-        first->fixedSize = firstSize;
+        first->fixedSize = firstSize / scale;
     }
     else
     {
@@ -2050,7 +2058,7 @@ void ECSILayout_MoveDivider(ECSINode *split, usz divider, f32 x, f32 y)
 
     if (second->fixedSize > 0.0f)
     {
-        second->fixedSize = secondSize;
+        second->fixedSize = secondSize / scale;
     }
     else
     {

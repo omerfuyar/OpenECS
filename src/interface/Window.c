@@ -181,6 +181,7 @@ typedef struct ECSIOSWindow
 {
     u32 rootID; // the pop-out root it shows; 0 for the main window, which shows the current workspace's main root
     SDL_Window *window;
+    bool iconGiven; // the core gave it WINDOW.icon; else it has the system's default
     SDL_Renderer *renderer;
     Clay_SDL3RendererData clayRenderer;
     Clay_Context *clay;
@@ -236,6 +237,8 @@ static struct
     u32 focusRoot;            // the root of the focused panel in the last frame, so its OS window comes forward when the focus moves to it
     char *title;              // of every OS window
     char *hint;               // what the preset tells a new user, shown after the title in the title bar OpenECS draws, or nullptr
+    SDL_Surface *icon;        // of every OS window, from the preset's app.icon, or nullptr for the system's default
+    bool iconRefusedSaid;     // the system took no window's icon, which is said once
     TTF_Font *font;           // the core's font; Clay's renderer takes it as a list of one
 
     i64 framePercent;     // frame rate as a percentage of the refresh rate, from ecs.vsync; 0 for no vsync and no limit
@@ -2231,6 +2234,24 @@ static SDL_Renderer *ECSIWindow_CreateRenderer(SDL_Window *window)
     return renderer != nullptr ? renderer : SDL_CreateRenderer(window, nullptr);
 }
 
+/// @brief Gives an OS window the tool's icon, if it has one (DESIGN 13.2).
+static void ECSIWindow_ApplyIcon(ECSIOSWindow *osWindow)
+{
+    if (WINDOW.icon == nullptr || osWindow->iconGiven)
+    {
+        return;
+    }
+
+    osWindow->iconGiven = true;
+
+    // said once and only for debugging: many Wayland compositors take no window's icon, and show the desktop entry's
+    if (!SDL_SetWindowIcon(osWindow->window, WINDOW.icon) && !WINDOW.iconRefusedSaid)
+    {
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "The system takes no window's icon (%s); it shows its own. Said once.", SDL_GetError());
+        WINDOW.iconRefusedSaid = true;
+    }
+}
+
 /// @brief Opens an OS window with its renderer and Clay context, and adds it to the list.
 /// @param rootID The pop-out root it shows, or 0 for the main window.
 /// @param flags SDL's window flags; a pop-out window opens hidden, so it can be placed first.
@@ -2256,6 +2277,8 @@ static ECSIOSWindow *ECSIWindow_OpenOS(u32 rootID, i32 width, i32 height, SDL_Wi
     }
 
     ECSIWindow_ApplyTitleBar(osWindow);
+
+    ECSIWindow_ApplyIcon(osWindow);
 
     osWindow->renderer = ECSIWindow_CreateRenderer(osWindow->window);
 
@@ -3044,6 +3067,22 @@ void ECSIWindow_SetHint(const char *hint)
     WINDOW.hint = hint == nullptr || hint[0] == '\0' ? nullptr : SDL_strdup(hint);
 }
 
+void ECSIWindow_SetIcon(const char *path)
+{
+    SDL_assert(WINDOW.icon == nullptr);
+    WINDOW.icon = path == nullptr ? nullptr : SDL_LoadPNG(path);
+
+    if (path != nullptr && WINDOW.icon == nullptr)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot read the icon '%s' as a PNG; the windows show the system's default: %s", path, SDL_GetError());
+    }
+
+    for (usz i = 0; i < arrlenu(WINDOW.windows); i++)
+    {
+        ECSIWindow_ApplyIcon(WINDOW.windows[i]);
+    }
+}
+
 SHUResult ECSIWindow_Initialize(const char *title)
 {
     SDL_assert(title != nullptr);
@@ -3136,6 +3175,7 @@ void ECSIWindow_Terminate(void)
 
     SDL_free(WINDOW.title);
     SDL_free(WINDOW.hint);
+    SDL_DestroySurface(WINDOW.icon);
     ECSIWindow_FreeTitleItems();
     arrfree(WINDOW.titleItems);
     shfree(WINDOW.textWidths);
@@ -3174,6 +3214,16 @@ static ECSIOSWindow *ECSIWindow_FindByNumber(usz number)
     usz count = 0;
     ECSIRoot *const *roots = ECSILayout_GetRoots(&count);
     return number >= 1 && number <= count ? ECSIWindow_FindByRoot(roots[number - 1]) : nullptr;
+}
+
+bool ECSIWindow_GetIconSize(usz number, i32 *retWidth, i32 *retHeight)
+{
+    ECSIWindow_Sync();
+    ECSIOSWindow *osWindow = ECSIWindow_FindByNumber(number);
+    SDL_Surface *icon = osWindow == nullptr || !osWindow->iconGiven ? nullptr : WINDOW.icon;
+    *retWidth = icon == nullptr ? 0 : icon->w;
+    *retHeight = icon == nullptr ? 0 : icon->h;
+    return icon != nullptr;
 }
 
 SDL_Window *ECSIWindow_Get(usz number)

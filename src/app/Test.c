@@ -1157,6 +1157,23 @@ static int ECSITest_TitleBar(lua_State *state)
     return 1;
 }
 
+/// @brief test.icon(): the size of the icon that the core gave the chosen OS window, width and height, or nil when it gave none.
+static int ECSITest_Icon(lua_State *state)
+{
+    i32 width = 0;
+    i32 height = 0;
+
+    if (!ECSIWindow_GetIconSize(TEST.window > 0 ? TEST.window : 1, &width, &height))
+    {
+        lua_pushnil(state);
+        return 1;
+    }
+
+    lua_pushinteger(state, width);
+    lua_pushinteger(state, height);
+    return 2;
+}
+
 /// @brief test.screenshot(path): draws a frame and saves the picture of the OS window that test.window chose as a PNG file.
 static int ECSITest_Screenshot(lua_State *state)
 {
@@ -1250,6 +1267,7 @@ static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
     {"dialog", ECSITest_Dialog},
     {"window", ECSITest_Window},
     {"titleBar", ECSITest_TitleBar},
+    {"icon", ECSITest_Icon},
     {"close", ECSITest_Close},
     {"screenshot", ECSITest_Screenshot},
     {"pixel", ECSITest_Pixel},
