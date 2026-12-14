@@ -12,6 +12,15 @@ What the owner wants worked on, in no fixed order. Each one is described further
 
 ## Tasks
 
+- **ONLR's owner's feedback of 2026-12-14**, for the core and the standard plugins, not started; ONLR's TODO.md holds the rest. For each, find the cause and every place that shares it, and fix them all, so every panel looks and acts alike:
+  - The launcher's items in a folder show no hover and give no feedback when clicked. Every clickable item shows the same hover and press.
+  - Running a tool with `shuild -e samples/gallery/ -o ../OpenECS/build/Release/bin/` warns that the icon `plugins/onlr/icon.png` of `bin/presets/launcher.lua` is missing: the launcher's preset names another tool's icon, or the path is read from the wrong folder.
+  - A dialog's long word or path overflows its box; dialogs wrap it.
+  - The files panel: a rectangle selection, Ctrl to add or take a clicked item, Shift for a range to the second click; and data dragged in from another application shows where it would land.
+  - The hover colour close to the accent, brighter or darker, in every theme.
+  - The mouse's back and forward buttons, for panels that go through a history, such as the files panel's folders.
+  - Ticks and switches: a tick says whether a thing is on; a switch, or a dropdown, chooses between two ways. Check the standard plugins' toggles.
+  - Layouts wrap, as a row of tools does, down to one column; no fixed number of columns.
 - **The old folders, in the next release's notes.** OpenECS keeps everything of the user's in one folder now (DESIGN 16), and reads nothing of the old ones: `~/.config/OpenECS/` (settings and presets), `~/.local/share/OpenECS/sessions/` and `~/.local/state/OpenECS/` (last sessions and the log). The notes of the next release say where each file goes, and that a `tools` part of the old settings file becomes the tool's own `settings.lua`. Moving them for the user is not built: the owner decides whether it is worth it.
 - **SDL's tray closes the D-Bus connection of notifications.** On Linux, SDL's D-Bus tray calls `SDL_DBus_Quit` when its last tray goes, which closes the connection that SDL's notifications share: their clicks stop coming after notify's last tray goes. At exit, `SDL_CleanupNotifications` then removes a filter from a new connection, which libdbus aborts on; the core makes that a warning for its quit (`ECSIApp_QuitSDL`), so the workaround can go once SDL is fixed. It is SDL's bug, still in its `main`, for the owner to report: SDL takes no contributions written by AI.
 - **The Wayland tests one at a time.** The checks run the tests on Wayland one at a time (DESIGN 19.3): run at once in one headless sway, about a third of them fail, as their windows share its screen and its focus and sway tiles them to other sizes. That run takes about 3.5 minutes here, and 5 in the checks. A sway for each test that runs at once would let them run together, but each test then needs its own `WAYLAND_DISPLAY`, which shuild's `--test` does not give.
