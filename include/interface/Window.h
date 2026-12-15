@@ -349,6 +349,10 @@ void ECSIWindow_RenderDialog(void);
 /// @return The button's index, or -1 if no button is there.
 i32 ECSIWindow_DialogButtonAt(f32 x, f32 y);
 
+/// @brief Gives the shown dialog's message as its last frame showed it, with a line break inside each word wider than its box.
+/// @return The text, which the dialog's OS window keeps until its next frame, or nullptr if no dialog has been drawn.
+const char *ECSIWindow_DialogMessage(void);
+
 /// @brief Gives the rectangle of a button of the shown dialog in the last frame, in its OS window's layout units.
 /// @return false if no dialog is shown or the button is not laid out.
 bool ECSIWindow_DialogButtonRect(usz index, SDL_FRect *retRect);

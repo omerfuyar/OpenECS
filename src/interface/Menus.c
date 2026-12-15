@@ -46,6 +46,14 @@ static char OPENECS_NO_MATCH[] = "No entry matches";
 /// @brief Where the title bar's workspaces' menu is among the sources of its items, which are places in settings.
 #define OPENECS_WORKSPACES_SOURCE SIZE_MAX
 
+/// @brief Which entries a pass of the menus' search finds, in the order the list shows them (DESIGN 6.8).
+typedef enum ECSIMenuPass
+{
+    ECSIMenuPass_Starts = 0, // those whose labels start with the search
+    ECSIMenuPass_Holds,      // those whose labels hold it elsewhere
+    ECSIMenuPass_Place,      // those whose labels do not hold it, in a submenu whose label, or one above it, holds it
+} ECSIMenuPass;
+
 /// @brief An entry of a menu: it runs a function or a plugin's Click, shows a tab or opens a submenu; or a heading or a line sets entries apart.
 typedef struct ECSIMenuEntry
 {
@@ -1867,15 +1875,33 @@ bool ECSIMenus_IsOpen(void)
     return arrlenu(MENUS.levels) > 0;
 }
 
+/// @brief Whether an entry's label, in the submenus of a place, is one that a pass of the search finds; case does not matter, by SDL's folding
+/// of UTF-8.
+static bool ECSIMenus_Matches(const char *label, const char *place, ECSIMenuPass pass)
+{
+    bool prefix = SDL_strncasecmp(label, MENUS.search, SDL_strlen(MENUS.search)) == 0;
+    bool holds = prefix || SDL_strcasestr(label, MENUS.search) != nullptr;
+
+    switch (pass)
+    {
+    case ECSIMenuPass_Starts:
+        return prefix;
+    case ECSIMenuPass_Holds:
+        return holds && !prefix;
+    case ECSIMenuPass_Place:
+        return !holds && place != nullptr && SDL_strcasestr(place, MENUS.search) != nullptr;
+    }
+
+    return false;
+}
+
 /// @brief Adds the entries of a menu and its submenus that match the search to the entries found, each with the submenus it is in. Headings, lines
 /// and the entries that open submenus are not found.
 /// @param place The labels of the submenus the menu is in, or nullptr for the first menu.
-/// @param starts true for the entries whose labels start with the search, false for those that hold it elsewhere.
+/// @param pass Which entries: those whose labels start with the search, those whose labels hold it elsewhere, or those whose places hold it.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
-static SHUResult ECSIMenus_Find(const ECSIMenuEntry *entries, const char *place, bool starts)
+static SHUResult ECSIMenus_Find(const ECSIMenuEntry *entries, const char *place, ECSIMenuPass pass)
 {
-    usz length = SDL_strlen(MENUS.search);
-
     for (usz i = 0; i < arrlenu(entries); i++)
     {
         const ECSIMenuEntry *entry = &entries[i];
@@ -1894,16 +1920,13 @@ static SHUResult ECSIMenus_Find(const ECSIMenuEntry *entries, const char *place,
                 return SHUResult_ErrAllocation;
             }
 
-            SHUResult result = ECSIMenus_Find(entry->submenu, inner, starts);
+            SHUResult result = ECSIMenus_Find(entry->submenu, inner, pass);
             SDL_free(inner);
             SHU_ReturnResult(result);
             continue;
         }
 
-        // case does not matter, by SDL's folding of UTF-8
-        bool prefix = SDL_strncasecmp(entry->label, MENUS.search, length) == 0;
-
-        if (starts ? prefix : !prefix && SDL_strcasestr(entry->label, MENUS.search) != nullptr)
+        if (ECSIMenus_Matches(entry->label, place, pass))
         {
             ECSIMenuEntry found = *entry;
             found.place = place != nullptr ? SDL_strdup(place) : nullptr;
@@ -1945,11 +1968,13 @@ static void ECSIMenus_ShowSearch(void)
         return;
     }
 
-    // those whose labels start with the search come first, then those that hold it, each in the menu's order
+    // those whose labels start with the search come first, then those that hold it, then those whose submenus' labels hold it, each in the
+    // menu's order, so a search for a submenu's name, such as a package's, finds what it holds
     ECSIMenuEntry line = {.label = MENUS.search, .heading = true, .search = true};
     arrput(MENUS.found, line);
 
-    if (ECSIMenus_Find(MENUS.entries, nullptr, true) || ECSIMenus_Find(MENUS.entries, nullptr, false))
+    if (ECSIMenus_Find(MENUS.entries, nullptr, ECSIMenuPass_Starts) || ECSIMenus_Find(MENUS.entries, nullptr, ECSIMenuPass_Holds) ||
+        ECSIMenus_Find(MENUS.entries, nullptr, ECSIMenuPass_Place))
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The menu's search is not complete: out of memory.");
     }

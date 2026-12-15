@@ -8,14 +8,17 @@ What the owner wants worked on, in no fixed order. Each one is described further
 
 - **Linux first.** Linux is the priority. Windows is supported; other platforms are not worked on for now, as each one needs upkeep (DESIGN 19.4).
 - **Bugs** that the owner reports from testing.
+- **ONLR's order of 2026-12-15:** ONLR's owner's feedback of 2026-12-14 (under [Tasks](#tasks)) goes first, in the five batches of ONLR's TODO.md, Next; each batch is a branch of the same name in every repository it touches. The first, `fix/feedback-bugs`, is done.
 - **Registration over hardcoded lists**, which the owner asked for on 2026-12-05: the core gives the systems, without bloat, and plugins give the contents. A review of the core and the standard plugins for lists that one plugin keeps and others cannot add to; each change is planned with the owner. Done on 2026-12-05: ui's icons, grids of characters that any plugin registers with `ui.registerIcon` (std DESIGN 5).
 
 ## Tasks
 
-- **ONLR's owner's feedback of 2026-12-14**, for the core and the standard plugins, not started; ONLR's TODO.md holds the rest. For each, find the cause and every place that shares it, and fix them all, so every panel looks and acts alike:
-  - The launcher's items in a folder show no hover and give no feedback when clicked. Every clickable item shows the same hover and press.
-  - Running a tool with `shuild -e samples/gallery/ -o ../OpenECS/build/Release/bin/` warns that the icon `plugins/onlr/icon.png` of `bin/presets/launcher.lua` is missing: the launcher's preset names another tool's icon, or the path is read from the wrong folder.
-  - A dialog's long word or path overflows its box; dialogs wrap it.
+- **ONLR's owner's feedback of 2026-12-14**, for the core and the standard plugins; its first batch done on 2026-12-15 (branch `fix/feedback-bugs`); ONLR's TODO.md holds the rest. For each, find the cause and every place that shares it, and fix them all, so every panel looks and acts alike:
+  - Done on 2026-12-15:
+    - The warning that the icon of `bin/presets/launcher.lua` is missing: a session read its preset's icon from the folder of the preset it was started with, the launcher's. It now reads it from its own preset's folder (DESIGN 13.4, `app.icon`); tested in OpenECS-examples' `c12_sketch`.
+    - A dialog's long word or path: a dialog's title and message wrap, and a word longer than the box breaks between its characters (DESIGN 7.7); the test's `dialog()` gives the text as shown, tested in `c8_state`.
+    - Add component's search by package, in ONLR: the menu search also lists entries whose submenus' labels hold the text, as a third group (DESIGN 6.8); tested in `c3_ui`.
+  - The launcher's items in a folder show no hover and give no feedback when clicked. Every clickable item shows the same hover and press. The cause: ui's section is filled with the theme's `hover` (`std/plugins/ui/init.lua`, the section's background), and a list's row hovers with `hover` too, so a hover inside any section cannot be seen. Left for the hover colour below, which the owner chooses.
   - The files panel: a rectangle selection, Ctrl to add or take a clicked item, Shift for a range to the second click; and data dragged in from another application shows where it would land.
   - The hover colour close to the accent, brighter or darker, in every theme.
   - The mouse's back and forward buttons, for panels that go through a history, such as the files panel's folders.

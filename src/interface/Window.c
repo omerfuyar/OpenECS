@@ -288,6 +288,7 @@ static struct
 
     const ECSIDialogView *dialog; // the message dialog that Input waits on, or nullptr
     ECSIOSWindow *dialogWindow;   // the OS window that shows it
+    const char *dialogMessage;    // its message as the last frame showed it, a long word broken to the box's width, which that OS window keeps
 
     // from the settings; the sizes are in pixels: the setting times ecs.scale
     Clay_Color colors[ECSIColor_Count];
@@ -1659,10 +1660,15 @@ static void ECSIWindow_FitTabs(ECSIOSWindow *osWindow)
 }
 
 /// @brief Declares the message dialog: a shade over the whole OS window, and in its middle a box with the title, the message and a row of buttons.
-static void ECSIWindow_DeclareDialog(const ECSIOSWindow *osWindow)
+static void ECSIWindow_DeclareDialog(ECSIOSWindow *osWindow)
 {
     const ECSIDialogView *dialog = WINDOW.dialog;
     f32 width = SDL_max(1.0f, SDL_min(ECSIWindow_Px(OPENECS_DIALOG_WIDTH), osWindow->width - 2.0f * ECSIWindow_Px(OPENECS_DIALOG_MARGIN)));
+    // a path is a word wider than the box, which Clay alone would not break
+    f32 room = width - 2.0f * (f32)ECSIWindow_Spacing(16);
+    const char *title = ECSIWindow_BreakWords(osWindow, dialog->title, room, (u16)WINDOW.fontSize);
+    const char *message = ECSIWindow_BreakWords(osWindow, dialog->message, room, (u16)WINDOW.fontSize);
+    WINDOW.dialogMessage = message;
     Clay_Color shade = WINDOW.colors[ECSIColor_Background];
     shade.a = 176.0f;
 
@@ -1684,8 +1690,8 @@ static void ECSIWindow_DeclareDialog(const ECSIOSWindow *osWindow)
                                     .border = {.color = WINDOW.colors[ECSIColor_Frame], .width = {1, 1, 1, 1, 0}},
                                 })
         {
-            CLAY_TEXT(ECSIWindow_ClayText(dialog->title), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Accent], .fontSize = (u16)WINDOW.fontSize}));
-            CLAY_TEXT(ECSIWindow_ClayText(dialog->message), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_WORDS}));
+            CLAY_TEXT(ECSIWindow_ClayText(title), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Accent], .fontSize = (u16)WINDOW.fontSize}));
+            CLAY_TEXT(ECSIWindow_ClayText(message), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_WORDS}));
 
             // the buttons line up at the right; the one that Return presses has the accent's border, and the one under the pointer is lighter
             CLAY_AUTO_ID({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = ECSIWindow_Spacing(8), .childAlignment = {.x = CLAY_ALIGN_X_RIGHT}}})
@@ -4562,6 +4568,11 @@ i32 ECSIWindow_DialogButtonAt(f32 x, f32 y)
     }
 
     return -1;
+}
+
+const char *ECSIWindow_DialogMessage(void)
+{
+    return WINDOW.dialog != nullptr && WINDOW.dialogWindow != nullptr ? WINDOW.dialogMessage : nullptr;
 }
 
 bool ECSIWindow_DialogButtonRect(usz index, SDL_FRect *retRect)
