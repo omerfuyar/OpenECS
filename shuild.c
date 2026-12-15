@@ -3,6 +3,10 @@
 #define SHUC_COMPILE_DATABASE // compile_commands.json, which clangd and check.sh's clang-tidy read
 #include "dependencies/shuild/shuild.h"
 
+#if !SHUM_HOST_WINDOWS
+#include <time.h>
+#endif
+
 #pragma region Setup
 
 typedef enum BuildType
@@ -37,8 +41,11 @@ typedef struct Test
     char *log;           // its output
     const char *example; // its example's name; the tests of one example run one after another
     TestState state;
-    i64 process;
-    int code; // its exit code, -1 when it did not end by itself or could not start
+    i64 process;  // on Windows, its process's handle
+    i64 job;      // on Windows, the job that holds the test's shell and OpenECS, so a test that runs too long is stopped whole
+    double start; // when it started, in seconds
+    bool late;    // it ran past -l's limit, and was stopped
+    int code;     // its exit code, -1 when it did not end by itself or could not start
 } Test;
 
 /// @brief What the build does and where it goes, in groups, as shuild keeps its own state.
@@ -53,6 +60,7 @@ static struct
         bool examples;      // also build the examples, from examples/
         SHUFlagList tests;  // run the tests of the examples it names, or of every example, after the build
         const char *jobs;   // how many tests run at once
+        const char *limit;  // how many seconds a test may run
         const char *output; // the folder the build goes into, named from OpenECS's folder, such as build/
         bool help;          // print the help, and build nothing
     } FLAGS;
@@ -75,9 +83,10 @@ static struct
         int count;
         int capacity;
         int failed;
-        int jobs; // how many run at once
+        int jobs;     // how many run at once
+        double limit; // how many seconds each may run, 0 for no limit
     } TESTS;
-} CONFIG = {.FLAGS = {.type = BuildType_Debug, .compiler = SHUM_HOST_WINDOWS || SHUM_HOST_MACOS ? "clang" : "gcc", .jobs = "0", .output = "build/"}};
+} CONFIG = {.FLAGS = {.type = BuildType_Debug, .compiler = SHUM_HOST_WINDOWS || SHUM_HOST_MACOS ? "clang" : "gcc", .jobs = "0", .limit = "300", .output = "build/"}};
 
 // the flags, which shuild reads and prints the help of
 static const SHUFlag FLAGS[] = {
@@ -90,6 +99,8 @@ static const SHUFlag FLAGS[] = {
     SHU_FLAG_STRING("-j", "--jobs", "N", &CONFIG.FLAGS.jobs,
                     "How many tests run at once, up to 64; 0, the default, runs as many as the computer has processors.\n"
                     "The tests of one example run one after another"),
+    SHU_FLAG_STRING("-l", "--limit", "SECONDS", &CONFIG.FLAGS.limit,
+                    "How many seconds a test may run before it is stopped and fails: 300, the default, or 0 for no limit"),
     SHU_FLAG_STRING("-o", "--output", "FOLDER", &CONFIG.FLAGS.output,
                     "Where the build goes, named from this folder: build/, the default, or another, such as ../out/.\n"
                     "Each build type has a folder in it, such as ../out/Debug/"),
@@ -234,6 +245,15 @@ static void CheckArguments(void)
     }
 
     CONFIG.TESTS.jobs = (int)SHUMax(1L, SHUMin(jobs, 64L));
+
+    double limit = strtod(CONFIG.FLAGS.limit, &end);
+
+    if (*end != '\0' || end == CONFIG.FLAGS.limit || !(limit >= 0))
+    {
+        SHU_UtilFail("-l takes a number of seconds, 0 or more, not " SHUM_LOG_VALUE("%s"), CONFIG.FLAGS.limit);
+    }
+
+    CONFIG.TESTS.limit = limit;
 }
 
 /// @brief Names the build's folders from the configured compiler, and configures shuild's cache.
@@ -1102,30 +1122,98 @@ static void FindExampleTests(const char *path, SHUFileType type, void *data)
     }
 }
 
-/// @brief Starts a test with the shell, its output going to its log.
+/// @brief The time, in seconds, from a point that does not move back.
+static double TestClock(void)
+{
+#if SHUM_HOST_WINDOWS
+    return (double)GetTickCount64() / 1000.0;
+#else
+    struct timespec now = {0};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+#endif
+}
+
+/// @brief Starts a test with the shell, its output going to its log, in a group of its own (a job on Windows), which -l's limit stops whole.
 /// @return Its process, or -1 when it cannot start.
-static i64 StartTest(const Test *test)
+static i64 StartTest(Test *test)
 {
     char *command = SHU_UtilFormat("\"%s\" --test %s > %s 2>&1", SHU_UtilGetPath(SHU_UtilFormat("%sbin/OpenECS", CONFIG.DIRS.output)), test->path, test->log);
+    test->start = TestClock();
 
 #if SHUM_HOST_WINDOWS
-    // cmd keeps the quotes of the program's path, as system's cmd does
+    // cmd keeps the quotes of the program's path, as system's cmd does; the shell starts held, so it is in the job before OpenECS starts
     const char *shell = getenv("COMSPEC") != NULL ? getenv("COMSPEC") : "cmd.exe";
-    return (i64)_spawnl(_P_NOWAIT, shell, shell, "/c", command, NULL);
+    char *line = SHU_UtilFormat("\"%s\" /c %s", shell, command);
+    STARTUPINFOA startup = {.cb = sizeof(startup)};
+    PROCESS_INFORMATION info = {0};
+    HANDLE job = CreateJobObjectA(NULL, NULL);
+
+    if (job == NULL || !CreateProcessA(shell, line, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, NULL, &startup, &info))
+    {
+        if (job != NULL)
+        {
+            CloseHandle(job);
+        }
+
+        return -1;
+    }
+
+    if (!AssignProcessToJobObject(job, info.hProcess))
+    {
+        TerminateProcess(info.hProcess, 1);
+        CloseHandle(info.hThread);
+        CloseHandle(info.hProcess);
+        CloseHandle(job);
+        return -1;
+    }
+
+    ResumeThread(info.hThread);
+    CloseHandle(info.hThread);
+    test->job = (i64)(intptr_t)job;
+    return (i64)(intptr_t)info.hProcess;
 #else
     pid_t pid = fork();
 
     if (pid == 0)
     {
+        setpgid(0, 0);
         execl("/bin/sh", "sh", "-c", command, (char *)NULL);
         _exit(127);
+    }
+
+    // both sides set the group, so it is set before either goes on
+    if (pid > 0)
+    {
+        setpgid(pid, pid);
     }
 
     return pid > 0 ? (i64)pid : -1;
 #endif
 }
 
-/// @brief Waits until one of the running tests ends.
+/// @brief Stops the running tests that ran past -l's limit, with all that they started.
+static void StopLateTests(void)
+{
+    double now = TestClock();
+
+    for (int i = 0; i < CONFIG.TESTS.count && CONFIG.TESTS.limit > 0; i++)
+    {
+        Test *test = &CONFIG.TESTS.list[i];
+
+        if (test->state == TestState_Running && !test->late && now - test->start > CONFIG.TESTS.limit)
+        {
+            test->late = true;
+#if SHUM_HOST_WINDOWS
+            TerminateJobObject((HANDLE)(intptr_t)test->job, 1);
+#else
+            kill(-(pid_t)test->process, SIGKILL);
+#endif
+        }
+    }
+}
+
+/// @brief Waits until one of the running tests ends, stopping those that run past -l's limit.
 /// @return The index of the test, and its exit code in retCode, -1 when it did not end by itself.
 static int WaitForTest(int *retCode)
 {
@@ -1133,28 +1221,41 @@ static int WaitForTest(int *retCode)
     // Windows waits for 64 processes at most, which CheckArguments keeps -j under
     HANDLE handles[MAXIMUM_WAIT_OBJECTS];
     int indices[MAXIMUM_WAIT_OBJECTS];
-    DWORD count = 0;
 
-    for (int i = 0; i < CONFIG.TESTS.count; i++)
+    while (true)
     {
-        if (CONFIG.TESTS.list[i].state == TestState_Running)
+        DWORD count = 0;
+
+        for (int i = 0; i < CONFIG.TESTS.count; i++)
         {
-            indices[count] = i;
-            handles[count++] = (HANDLE)(intptr_t)CONFIG.TESTS.list[i].process;
+            if (CONFIG.TESTS.list[i].state == TestState_Running)
+            {
+                indices[count] = i;
+                handles[count++] = (HANDLE)(intptr_t)CONFIG.TESTS.list[i].process;
+            }
         }
+
+        DWORD ended = WaitForMultipleObjects(count, handles, FALSE, 500);
+
+        if (ended == WAIT_TIMEOUT)
+        {
+            StopLateTests();
+            continue;
+        }
+
+        int index = indices[ended < WAIT_OBJECT_0 + count ? ended - WAIT_OBJECT_0 : 0];
+        Test *test = &CONFIG.TESTS.list[index];
+        DWORD code = 0;
+        *retCode = GetExitCodeProcess((HANDLE)(intptr_t)test->process, &code) ? (int)code : -1;
+        CloseHandle((HANDLE)(intptr_t)test->process);
+        CloseHandle((HANDLE)(intptr_t)test->job);
+        return index;
     }
-
-    DWORD ended = WaitForMultipleObjects(count, handles, FALSE, INFINITE);
-    int index = indices[ended < WAIT_OBJECT_0 + count ? ended - WAIT_OBJECT_0 : 0];
-    int status = 0;
-    *retCode = _cwait(&status, (intptr_t)CONFIG.TESTS.list[index].process, _WAIT_CHILD) == -1 ? -1 : status;
-
-    return index;
 #else
     while (true)
     {
         int status = 0;
-        pid_t pid = waitpid(-1, &status, 0);
+        pid_t pid = waitpid(-1, &status, WNOHANG);
 
         if (pid == -1 && errno == EINTR)
         {
@@ -1166,11 +1267,20 @@ static int WaitForTest(int *retCode)
             SHU_UtilFail("the tests cannot be waited for: %s", strerror(errno));
         }
 
+        if (pid == 0)
+        {
+            StopLateTests();
+            nanosleep(&(struct timespec){.tv_nsec = 50 * 1000 * 1000}, NULL);
+            continue;
+        }
+
         for (int i = 0; i < CONFIG.TESTS.count; i++)
         {
             if (CONFIG.TESTS.list[i].state == TestState_Running && CONFIG.TESTS.list[i].process == (i64)pid)
             {
                 *retCode = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+                // what the test's shell left running is stopped with it
+                kill(-pid, SIGKILL);
                 return i;
             }
         }
@@ -1204,7 +1314,7 @@ static void StartTests(int *running)
 static void PrintTest(const Test *test)
 {
     SHUSlice output = SHU_UtilReadFile(test->log);
-    bool passed = test->code == 0 && strstr(output.data, "Sanitizer") == NULL && strstr(output.data, "runtime error:") == NULL;
+    bool passed = !test->late && test->code == 0 && strstr(output.data, "Sanitizer") == NULL && strstr(output.data, "runtime error:") == NULL;
 
     if (passed)
     {
@@ -1213,7 +1323,8 @@ static void PrintTest(const Test *test)
     else
     {
         CONFIG.TESTS.failed++;
-        printf("FAIL %s, its log is %s\n%s\n", test->path, test->log, (char *)output.data);
+        printf("FAIL %s%s, its log is %s\n%s\n", test->path, test->late ? SHU_UtilFormat(", stopped after %g seconds, -l's limit", CONFIG.TESTS.limit) : "", test->log,
+               (char *)output.data);
     }
 
     fflush(stdout);
