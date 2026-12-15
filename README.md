@@ -14,13 +14,13 @@ The [examples repo](https://github.com/omerfuyar/OpenECS-examples) shows capabil
 
 The [template repo](https://github.com/omerfuyar/OpenECS-template) provides a blank preset + a guide to build your own application on top of OpenECS.
 
-See the [guide file](GUIDE.md) to learn more about how to use OpenECS editor.
+See the [guide file](docs/GUIDE.md) to learn more about how to use OpenECS editor (shipped as `GUIDE.md` at the root of release archives).
 
 ## Documents
 
-- [GUIDE.md](GUIDE.md): how to use a tool made with OpenECS.
-- [DESIGN.md](https://github.com/omerfuyar/OpenECS/blob/dev/DESIGN.md): what OpenECS is and how it is built.
-- [TODO.md](https://github.com/omerfuyar/OpenECS/blob/dev/TODO.md): open questions and pending work.
+- [docs/GUIDE.md](docs/GUIDE.md): how to use a tool made with OpenECS.
+- [docs/DESIGN.md](https://github.com/omerfuyar/OpenECS/blob/dev/docs/DESIGN.md): what OpenECS is and how it is built.
+- [docs/TODO.md](https://github.com/omerfuyar/OpenECS/blob/dev/docs/TODO.md): open questions and pending work.
 - [AGENTS.md](https://github.com/omerfuyar/OpenECS/blob/dev/AGENTS.md): instructions for AI agents working in this repository.
 
 ## Starting up

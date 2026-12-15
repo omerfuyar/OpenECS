@@ -9,8 +9,8 @@ An audit finds where a document and the code differ, and records each difference
 
 ## 1. Read first
 
-- AGENTS.md, the Contents and section 0 of DESIGN.md, and the Contents of std's DESIGN.md. Then each section in full before you audit its area.
-- TODO.md, so no finding repeats an item it holds.
+- AGENTS.md, the Contents and section 0 of `docs/DESIGN.md`, and the Contents of std's `docs/DESIGN.md`. Then each chapter in `docs/design/` in full before you audit its area.
+- `docs/TODO.md`, so no finding repeats an item it holds.
 - What DESIGN.md decides is not a gap, even if you would design it otherwise, such as std DESIGN 5's "a click elsewhere drops what was typed". Keep such a case apart, as a design question.
 
 ## 2. What a finding is
@@ -32,8 +32,8 @@ Each needs evidence from both sides: the document's line (file:line, quoted in u
 | --- | --- |
 | The interface | `include/OpenECS.h` against `include/ecs.lua`: each function, its `@lua` line, parameters, results and comment (DESIGN 11.5). Both against DESIGN's tables (7.5, 8.4, 10.6, 11.3, 12, 17.5), and against what `src/` registers: the core's functions (`OPENECS_CORE_FUNCTIONS` in Menus.c, and those registered in App.c and Session.c), settings declared in each module, events emitted, and the test functions in Test.c. |
 | The core's behaviour | DESIGN 4 to 9 and 13 against `src/interface/`, `src/runtime/` and `src/app/Session.c`: layout, tabs, grips, menus, the title bar, the prefix, focus, drag and drop, dialogs, popups, workspaces, sessions and presets. |
-| GUIDE.md | Each key, menu entry and step against `resources/settings.lua` and the menus' code. |
-| std | Each section of std's DESIGN.md against its plugin: names, props, callbacks, defaults, colours, keys, menu entries, and its manifest's description. |
+| `docs/GUIDE.md` | Each key, menu entry and step against `resources/settings.lua` and the menus' code. |
+| std | Each section of std's `docs/DESIGN.md` and `docs/design/` against its plugin: names, props, callbacks, defaults, colours, keys, menu entries, and its manifest's description. |
 | Examples | Each example's comments against its code and test (DESIGN 17.6); its test checks what its first comment promises; its preset uses no removed setting; the examples' README and AGENTS.md list them as they are. |
 | The template | `../OpenECS-template`: which OpenECS it builds against, the `api` of its manifests against `OPENECS_API_VERSION`, whether its plugins use the current interface and std's idioms (compare std's panels and the newest examples), whether its preset, test and GUIDE match OpenECS's GUIDE, keys, menus and title bar, and whether its AGENTS.md follows OpenECS's. |
 
@@ -56,7 +56,7 @@ Offscreen only: never open a window on the owner's screen.
 ## 6. Record
 
 - Work in a worktree from `dev` (`git worktree add -b docs/<name> ../OpenECS-<name> origin/dev`): other sessions may move OpenECS's checkout while the audit runs. Before writing, check what `dev` gained since, and grep each cited text again for its current line.
-- Write each finding in TODO.md, in its style: a bold title, then what differs, with file:line on both sides, and which side should change and why. The core's and GUIDE's go in Tasks, std's in Standard plugins, the examples' and the template's in sections of their own. Paths in an item are of the repository the section names.
+- Write each finding in `docs/TODO.md`, in its style: a bold title, then what differs, with file:line on both sides, and which side should change and why. The core's and GUIDE's go in Tasks, std's in Standard plugins, the examples' and the template's in sections of their own. Paths in an item are of the repository the section names.
 - Do not edit the template's GUIDE.md: write the exact change you propose in the reply.
 - Commit as AGENTS.md's Git section says, open the pull request into `dev` and turn on auto-merge with a merge commit.
 

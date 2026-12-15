@@ -6,34 +6,34 @@ This is the only file written for agents. Everything else is written for humans.
 
 ## Where things are
 
-| File                       | What it holds                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------ |
-| [README.md](README.md)     | Short introduction, cloning and building.                                                        |
-| [DESIGN.md](DESIGN.md)     | What OpenECS is and how it is built: scope, principles, product decisions, modules, interfaces, conventions, dependencies and rules for contributors. |
-| [GUIDE.md](GUIDE.md)       | How to use a tool made with OpenECS: starting it, its files, and the first keys.                 |
-| [TODO.md](TODO.md)         | Open questions and pending tasks, of OpenECS and the repositories it ships.                      |
+| File                               | What it holds                                                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| [README.md](README.md)             | Short introduction, cloning and building.                                                                                |
+| [docs/DESIGN.md](docs/DESIGN.md)   | What OpenECS is and how it is built: scope, principles (section 0), section map, and chapters in `docs/design/`.         |
+| [docs/GUIDE.md](docs/GUIDE.md)     | How to use a tool made with OpenECS: starting it, its files, and the first keys.                                         |
+| [docs/TODO.md](docs/TODO.md)       | Open questions and pending tasks, of OpenECS and the repositories it ships.                                              |
 
-Before you propose or change anything, read the Contents of DESIGN.md, then section 0 and every section the task touches. Read DESIGN.md section 1 before you write code. `std/` and `examples/` have their own AGENTS.md: read it before you work there, since not every agent loads a nested one.
+Before you propose or change anything, read the Contents of `docs/DESIGN.md`, then section 0 and every chapter in `docs/design/` the task touches. Read `docs/DESIGN.md` section 1 (`docs/design/01-conventions-and-structure.md`) before you write code. `std/` and `examples/` have their own AGENTS.md: read it before you work there, since not every agent loads a nested one.
 
 | Path            | What it holds                                                                                                                                                                                                                       |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `include/`      | Headers: the plugin header and the core's module headers, and `ecs.lua` for editors (DESIGN.md, sections 1.5 and 9.6).                                                                                                              |
+| `include/`      | Headers: the plugin header and the core's module headers, and `ecs.lua` for editors (`docs/DESIGN.md`, sections 1.5 and 9.6).                                                                                                       |
 | `src/`          | The core's source files.                                                                                                                                                                                                            |
-| `std/`          | Submodule: OpenECS-std, the standard plugins and first-party presets (DESIGN.md, sections 17.7 and 20).                                                                                                                             |
-| `examples/`     | Submodule: OpenECS-examples, examples for plugin authors (DESIGN.md, sections 17.6 and 17.7).                                                                                                                                       |
+| `std/`          | Submodule: OpenECS-std, the standard plugins and first-party presets (`docs/DESIGN.md`, sections 17.7 and 20).                                                                                                                      |
+| `examples/`     | Submodule: OpenECS-examples, examples for plugin authors (`docs/DESIGN.md`, sections 17.6 and 17.7).                                                                                                                                |
 | `dependencies/` | Third-party git submodules.                                                                                                                                                                                                         |
 | `resources/`    | Files the program loads at run time.                                                                                                                                                                                                |
 | `shuild.c`      | The build script (see README.md).                                                                                                                                                                                                   |
-| `.github/`      | Checks, release workflow and their scripts, rulesets and release descriptions (DESIGN.md, section 19).                                                                                                                              |
-| `.clang-format` | How clang-format formats the C code (DESIGN.md, section 1.6).                                                                                                                                                                       |
-| `.clang-tidy`   | What clang-tidy checks in the C code: names (DESIGN.md, sections 1.2 and 1.6), how complex functions are, and common bugs.                                                                                                                                               |
+| `.github/`      | Checks, release workflow and their scripts, rulesets and release descriptions (`docs/DESIGN.md`, section 19).                                                                                                                       |
+| `.clang-format` | How clang-format formats the C code (`docs/DESIGN.md`, section 1.6).                                                                                                                                                                |
+| `.clang-tidy`   | What clang-tidy checks in the C code: names (`docs/DESIGN.md`, sections 1.2 and 1.6), how complex functions are, and common bugs.                                                                                                   |
 | `.agents/`      | What every agent uses: `skills/`, procedures such as releases; `hooks/`, which format each C file an agent edits and keep agents out of `dependencies/`; `hooks.json`, which runs them for Antigravity; and `notes.md`, why the tools are set up as they are. |
 | `.claude/`      | Claude Code's settings, which run the same hooks, and `skills`, a link to `.agents/skills/`.                                                                                                                                        |
 | `LICENSE.md`    | OpenECS's license, 0BSD.                                                                                                                                                                                                             |
 
 ## Current stage
 
-The implementation has started. Build it in small milestones, and keep DESIGN.md in step with the code.
+The implementation has started. Build it in small milestones, and keep `docs/DESIGN.md` and `docs/design/` in step with the code.
 
 ## How to work with the owner
 
@@ -108,8 +108,8 @@ The implementation has started. Build it in small milestones, and keep DESIGN.md
 
 - Markdown only.
 - One source of truth: write each thing in one place only. Elsewhere, link to it instead of repeating it.
-- Put each thing in its place: product and technical decisions in DESIGN.md, how to use a tool in GUIDE.md, open questions and pending work in TODO.md, introduction and building in README.md, instructions for agents in this file.
-- DESIGN.md explains the design and nothing else: no history, sources, research evidence, comparisons with alternatives, status or open questions. Everything in them is decided.
+- Put each thing in its place: product and technical decisions in `docs/DESIGN.md` and `docs/design/`, how to use a tool in `docs/GUIDE.md`, open questions and pending work in `docs/TODO.md`, introduction and building in `README.md`, instructions for agents in this file.
+- `docs/DESIGN.md` and `docs/design/` explain the design and nothing else: no history, sources, research evidence, comparisons with alternatives, status or open questions. Everything in them is decided.
 - Explain terms only in the glossary of the document that uses them, never inline.
 - Do not invent framings, categories or rules, such as "three rules shape the architecture". Do not make vague claims, such as "an ordinary screen".
 - Keep section and list numbers in order, and update cross-references when they change.
