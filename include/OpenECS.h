@@ -398,7 +398,7 @@ typedef struct ECSPanelTypeDesc
 {
     const char *name;            // the local name, such as "view"; the core names the type with the plugin's name, "canvas.view"
     const char *title;           // default title for tabs and menus
-    const char *open;            // a function that shows a panel of the type, which the menu Panel runs, such as one that opens it beside another; nullptr: the menu focuses an open one, or opens one
+    const char *open;            // a function that shows a panel of the type, which the menu Panel runs, such as one that opens it beside another; nullptr: the menu focuses one in the current workspace, or opens one
     u32 stateVersion;            // version of the saved state
     ECSSurfaceType surface;      // ECSSurfaceType_Pixels, or ECSSurfaceType_Gpu to draw with SDL's GPU API
     bool continuous;             // true: Draw runs every frame while the panel is shown, for animation; false: only when it is shown, resized or asks with ECSPanel_Redraw
@@ -1021,8 +1021,8 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_ListFunctions(ECSValue *retList);
 /// @lua ecs.layout.open
 OPENECS_EXPORT SHUWUR SHUResult ECSLayout_Open(ECSPlugin plugin, ECSPanel *retPanel, const char *type, const ECSValue *state, ECSPanel target, ECSZone zone);
 
-/// @brief Shows a panel of a type, as an entry of the menu Panel does without the type's own open function: focuses an open panel of the type, one in
-/// the current workspace first, or else opens one where ECSLayout_Open puts it. Main thread only. Not in a panel's or popup's Draw.
+/// @brief Shows a panel of a type, as an entry of the menu Panel does without the type's own open function: focuses an open panel of the type in
+/// the current workspace, or else opens one there where ECSLayout_Open puts it. Main thread only. Not in a panel's or popup's Draw.
 /// @param plugin The plugin that shows the panel.
 /// @param retPanel The panel, or nullptr.
 /// @param type Name of the panel type.

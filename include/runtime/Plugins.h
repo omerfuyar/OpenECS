@@ -175,6 +175,12 @@ ECSPlugin ECSIPlugin_GetCalling(void);
 /// @brief Gets the number of a plugin's load: it grows each time the plugin's code is loaded or unloaded, so work that an earlier load sent is dropped.
 u32 ECSIPlugin_GetGeneration(ECSPlugin plugin);
 
+/// @brief Names the tool's own plugins folder so menus and lists can tell tool plugins apart from user and first-party plugins.
+void ECSIPlugins_SetToolFolder(const char *folder);
+
+/// @brief Tells whether a plugin loaded from the tool's own plugins folder.
+bool ECSIPlugin_IsFromTool(ECSPlugin plugin);
+
 /// @brief Names the plugins that a session disabled, before ECSIPlugins_Load: they, and the plugins that depend on them, are recorded without loading their code.
 /// @param names The names; the caller keeps them while plugins load.
 void ECSIPlugins_SetDisabled(const char *const *names, usz count);

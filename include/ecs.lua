@@ -450,7 +450,7 @@ function Popup:setItems(items) end
 ---@class ecs.PanelTypeDesc
 ---@field name string The local name, such as "view"; the type is "canvas.view".
 ---@field title? string The default title of tabs and menus.
----@field open? string A function that shows a panel of the type, which the menu Panel runs, such as one that opens it beside another. Missing: the menu focuses an open one, or opens one.
+---@field open? string A function that shows a panel of the type, which the menu Panel runs, such as one that opens it beside another. Missing: the menu focuses one in the current workspace, or opens one.
 ---@field surface? "pixels"|"gpu" "pixels" if missing; "gpu" gives draw a GPU texture, which the gpu standard plugin draws into.
 ---@field stateVersion? integer The version of the saved state.
 ---@field continuous? boolean true: draw runs every frame while the panel is shown, for animation. false, or missing: draw runs only when the panel is shown, resized or asks with panel:redraw().
@@ -525,7 +525,7 @@ function ecs.layout.findByType(type) end
 ---@return string? message Why the panel is not opened.
 function ecs.layout.open(type, saved, target, zone) end
 
----Shows a panel of a type, as the menu Panel does: focuses an open panel of the type, one in the current workspace first, or else opens one where
+---Shows a panel of a type, as the menu Panel does: focuses an open panel of the type in the current workspace, or else opens one there where
 ---ecs.layout.open puts it. Not in a panel's or popup's draw.
 ---@param type string The panel type, such as "keys.list".
 ---@return ecs.Panel? panel The panel, or nil if none is open and none opened.

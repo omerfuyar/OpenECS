@@ -2611,29 +2611,22 @@ ECSPanel ECSLayout_FindPanel(u32 id)
     return found;
 }
 
-ECSPanel ECSLayout_FindByType(const char *type)
+ECSPanel ECSILayout_FindByTypeInCurrent(const char *type)
 {
-    ECSILog_Check(type != nullptr, nullptr);
+    SDL_assert(type != nullptr);
 
-    // the current workspace first, so a menu that shows a panel of a type focuses the one the user sees
+    if (arrlenu(LAYOUT.workspaces) == 0)
+    {
+        return nullptr;
+    }
+
     ECSPanel *panels = nullptr;
 
-    if (arrlenu(LAYOUT.workspaces) > 0)
+    for (usz j = 0; j < arrlenu(LAYOUT.workspaces[LAYOUT.current].roots); j++)
     {
-        for (usz j = 0; j < arrlenu(LAYOUT.workspaces[LAYOUT.current].roots); j++)
-        {
-            ECSILayout_CollectPanels(LAYOUT.workspaces[LAYOUT.current].roots[j]->tree, &panels);
-        }
+        ECSILayout_CollectPanels(LAYOUT.workspaces[LAYOUT.current].roots[j]->tree, &panels);
     }
 
-    ECSPanel *all = ECSILayout_GetPanels();
-
-    for (usz i = 0; i < arrlenu(all); i++)
-    {
-        arrput(panels, all[i]);
-    }
-
-    arrfree(all);
     ECSPanel found = nullptr;
 
     for (usz i = 0; found == nullptr && i < arrlenu(panels); i++)
@@ -2645,12 +2638,34 @@ ECSPanel ECSLayout_FindByType(const char *type)
     return found;
 }
 
+ECSPanel ECSLayout_FindByType(const char *type)
+{
+    ECSILog_Check(type != nullptr, nullptr);
+
+    ECSPanel found = ECSILayout_FindByTypeInCurrent(type);
+
+    if (found != nullptr)
+    {
+        return found;
+    }
+
+    ECSPanel *all = ECSILayout_GetPanels();
+
+    for (usz i = 0; found == nullptr && i < arrlenu(all); i++)
+    {
+        found = SDL_strcmp(ECSPanel_GetType(all[i]), type) == 0 ? all[i] : nullptr;
+    }
+
+    arrfree(all);
+    return found;
+}
+
 SHUResult ECSLayout_OpenOrFocus(ECSPlugin plugin, ECSPanel *retPanel, const char *type)
 {
     ECSILog_Check(plugin != nullptr && retPanel != nullptr && type != nullptr, SHUResult_ErrAssertion);
 
-    // the open panel of the current workspace first, as the menu Panel shows it (DESIGN 6.11)
-    *retPanel = ECSLayout_FindByType(type);
+    // only the current workspace: a closed panel reopens here rather than jumping to another workspace (DESIGN 6.8)
+    *retPanel = ECSILayout_FindByTypeInCurrent(type);
 
     if (*retPanel != nullptr)
     {
