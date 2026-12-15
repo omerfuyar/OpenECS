@@ -156,6 +156,7 @@ Flags:
                            or of every example. Prints pass or FAIL for each, and fails when a test fails or its output has a sanitizer's report
   -j, --jobs N             How many tests run at once, up to 64; 0, the default, runs as many as the computer has processors.
                            The tests of one example run one after another
+  -l, --limit SECONDS      How many seconds a test may run before it is stopped and fails: 300, the default, or 0 for no limit
   -o, --output FOLDER      Where the build goes, named from this folder: build/, the default, or another, such as ../out/.
                            Each build type has a folder in it, such as ../out/Debug/
   -c, --compiler CC        The compiler: gcc (default for linux), clang, or on Windows LLVM-MinGW's clang (default for windows).

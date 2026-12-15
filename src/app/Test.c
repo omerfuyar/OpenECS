@@ -1280,10 +1280,33 @@ static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
     {nullptr, nullptr},
 };
 
+/// @brief Calls a test function, its upvalue, after letting go the frame that test.pixel kept, since the function may change what the
+/// window shows: test.pixel's reads until the test does anything else share one frame.
+static int ECSITest_ForgetPixelsAndCall(lua_State *state)
+{
+    ECSIWindow_ForgetPixels();
+    return OPENECS_TEST_FUNCTIONS[lua_tointeger(state, lua_upvalueindex(1))].func(state);
+}
+
 /// @brief Pushes the test table. It also holds match and choose, which are written in Lua.
 static SHUResult ECSITest_PushTable(lua_State *state)
 {
-    luaL_newlib(state, OPENECS_TEST_FUNCTIONS);
+    lua_createtable(state, 0, (int)SDL_arraysize(OPENECS_TEST_FUNCTIONS));
+
+    for (usz i = 0; OPENECS_TEST_FUNCTIONS[i].name != nullptr; i++)
+    {
+        if (OPENECS_TEST_FUNCTIONS[i].func == ECSITest_Pixel)
+        {
+            lua_pushcfunction(state, ECSITest_Pixel);
+        }
+        else
+        {
+            lua_pushinteger(state, (lua_Integer)i);
+            lua_pushcclosure(state, ECSITest_ForgetPixelsAndCall, 1);
+        }
+
+        lua_setfield(state, -2, OPENECS_TEST_FUNCTIONS[i].name);
+    }
 
     if (luaL_loadbufferx(state, OPENECS_TEST_LUA, sizeof(OPENECS_TEST_LUA) - 1, "=test", "t") != LUA_OK)
     {
@@ -1553,6 +1576,8 @@ bool ECSITest_Step(void)
     }
 
     lua_State *state = ECSILua_GetState();
+    // frames were drawn while the test waited, so its next pixel is read from a new one
+    ECSIWindow_ForgetPixels();
     TEST.resuming = true;
     int status = lua_resume(TEST.thread, state, TEST.started ? TEST.yielded : 1);
     TEST.resuming = false;
