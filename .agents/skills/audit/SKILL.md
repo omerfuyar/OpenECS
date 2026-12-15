@@ -9,7 +9,7 @@ An audit finds where a document and the code differ, and records each difference
 
 ## 1. Read first
 
-- CLAUDE.md, the Contents and section 0 of DESIGN.md, and the Contents of std's DESIGN.md. Then each section in full before you audit its area.
+- AGENTS.md, the Contents and section 0 of DESIGN.md, and the Contents of std's DESIGN.md. Then each section in full before you audit its area.
 - TODO.md, so no finding repeats an item it holds.
 - What DESIGN.md decides is not a gap, even if you would design it otherwise, such as std DESIGN 5's "a click elsewhere drops what was typed". Keep such a case apart, as a design question.
 
@@ -22,7 +22,7 @@ One of:
 3. **A document says X, and nothing does it**, or it exists under another name.
 4. **Documents disagree:** DESIGN, GUIDE, README, std's DESIGN, the comments of ecs.lua, OpenECS.h, `resources/settings.lua`, the manifests and the examples.
 
-Recommend the side that keeps one rule: when the code breaks a rule, the code changes; never recommend writing an exception into a document (CLAUDE.md, "Recommend no exceptions").
+Recommend the side that keeps one rule: when the code breaks a rule, the code changes; never recommend writing an exception into a document (AGENTS.md, "Recommend no exceptions").
 
 Each needs evidence from both sides: the document's line (file:line, quoted in under 15 words) and the code's line, or a test run that shows the behaviour. Read the code path to the end, grep every spelling, and check the C and the Lua side. Drop what you cannot confirm, or list it as unconfirmed.
 
@@ -34,8 +34,8 @@ Each needs evidence from both sides: the document's line (file:line, quoted in u
 | The core's behaviour | DESIGN 4 to 9 and 13 against `src/interface/`, `src/runtime/` and `src/app/Session.c`: layout, tabs, grips, menus, the title bar, the prefix, focus, drag and drop, dialogs, popups, workspaces, sessions and presets. |
 | GUIDE.md | Each key, menu entry and step against `resources/settings.lua` and the menus' code. |
 | std | Each section of std's DESIGN.md against its plugin: names, props, callbacks, defaults, colours, keys, menu entries, and its manifest's description. |
-| Examples | Each example's comments against its code and test (DESIGN 17.6); its test checks what its first comment promises; its preset uses no removed setting; the examples' README and CLAUDE.md list them as they are. |
-| The template | `../OpenECS-template`: which OpenECS it builds against, the `api` of its manifests against `OPENECS_API_VERSION`, whether its plugins use the current interface and std's idioms (compare std's panels and the newest examples), whether its preset, test and GUIDE match OpenECS's GUIDE, keys, menus and title bar, and whether its CLAUDE.md follows OpenECS's. |
+| Examples | Each example's comments against its code and test (DESIGN 17.6); its test checks what its first comment promises; its preset uses no removed setting; the examples' README and AGENTS.md list them as they are. |
+| The template | `../OpenECS-template`: which OpenECS it builds against, the `api` of its manifests against `OPENECS_API_VERSION`, whether its plugins use the current interface and std's idioms (compare std's panels and the newest examples), whether its preset, test and GUIDE match OpenECS's GUIDE, keys, menus and title bar, and whether its AGENTS.md follows OpenECS's. |
 
 ## 4. Split the work
 
@@ -57,11 +57,11 @@ Offscreen only: never open a window on the owner's screen.
 
 - Work in a worktree from `dev` (`git worktree add -b docs/<name> ../OpenECS-<name> origin/dev`): other sessions may move OpenECS's checkout while the audit runs. Before writing, check what `dev` gained since, and grep each cited text again for its current line.
 - Write each finding in TODO.md, in its style: a bold title, then what differs, with file:line on both sides, and which side should change and why. The core's and GUIDE's go in Tasks, std's in Standard plugins, the examples' and the template's in sections of their own. Paths in an item are of the repository the section names.
-- Do not edit a README.md or the template's GUIDE.md: write the exact change you propose in the reply.
-- Commit as CLAUDE.md's Git section says, open the pull request into `dev` and turn on auto-merge with a merge commit.
+- Do not edit the template's GUIDE.md: write the exact change you propose in the reply.
+- Commit as AGENTS.md's Git section says, open the pull request into `dev` and turn on auto-merge with a merge commit.
 
 ## 7. Reply
 
 - The count of findings per area, the five that matter most, and the unconfirmed list.
-- The proposed changes to READMEs and the template's GUIDE.
+- The proposed changes to the template's GUIDE.
 - The design questions, in one batch, each with its options and a recommendation.

@@ -62,4 +62,4 @@ The plugin most tools build on.
 
 - Files: `shuild.c`, `.github/scripts/`, `.claude/` (settings, hooks, skills, notes), `.clang-tidy`, `.clang-format`, `.luarc.json`.
 - DESIGN: 17, 19.
-- Ask: work that a check, a hook or a skill could do instead of a person or an agent; skills that repeat each other or CLAUDE.md, instead of linking; what an agent had to work around, such as a measurement no tool makes.
+- Ask: work that a check, a hook or a skill could do instead of a person or an agent; skills that repeat each other or AGENTS.md, instead of linking; what an agent had to work around, such as a measurement no tool makes.

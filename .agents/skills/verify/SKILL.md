@@ -26,12 +26,14 @@ ln -sf ~/.local/luals/bin/lua-language-server ~/.local/bin/lua-language-server
 
 ## 3. Before pushing
 
+A round is pushed once (AGENTS.md, Git), so run here, once, everything the checks run on Linux; only Windows is left to them (DESIGN.md, section 19.3). Each script prints only problems.
+
 1. `.github/scripts/build.sh D` builds Debug with the static analyzer and the sanitizers, and the examples. It prints the last 40 lines of `build/shuild.log` only when it fails.
 2. `.github/scripts/test.sh` runs every example's test with shuild's `--test`, and prints the log of each test that fails. While fixing one example, name it to run its tests alone: `.github/scripts/test.sh c12_sketch`; run them all once before pushing.
-3. Only when the change touches windows, popups or pop-outs: `.github/scripts/test-wayland.sh`.
-4. Only when the change touches plugins' function signatures or their documentation: `.github/scripts/definitions.sh build/Debug/bin/OpenECS`.
-
-The checks build Release, and run the tests on Wayland and Windows (DESIGN.md, section 19.3); do not run those yourself.
+3. `.github/scripts/test-wayland.sh` runs the tests on Wayland, in sway.
+4. `.github/scripts/desktop.sh build/Debug/bin/OpenECS` and `.github/scripts/definitions.sh build/Debug/bin/OpenECS`.
+5. `.github/scripts/compilers.sh`, then `.github/scripts/build.sh R`, the Release build.
+6. `.github/scripts/format.sh` in OpenECS, `std/` and `examples/` that the change touches, with clang-format 18 as `CLANG_FORMAT` (`.agents/notes.md`), and `.github/scripts/check.sh` in each of them: with no files named it checks what differs from `dev`.
 
 ## Reading failures
 

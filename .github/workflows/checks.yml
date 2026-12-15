@@ -245,9 +245,8 @@ jobs:
           curl -fsSL --retry 3 --retry-all-errors "https://github.com/LuaLS/lua-language-server/releases/download/$LUALS_VERSION/lua-language-server-$LUALS_VERSION-linux-x64.tar.gz" | tar -xz -C "$RUNNER_TEMP/luals"
 
       # ecs.lua describes the ecs module; the check finds Lua code that misuses it, and mistakes in ecs.lua itself;
-      # the build writes .luarc.json, which git ignores, so the check writes its runtime: LuaJIT with its extensions (DESIGN 9.6)
+      # .github/luarc.json names the runtime, LuaJIT with its extensions (DESIGN 9.6), in place of the .luarc.json that the build writes, as check.sh does
       - name: Check the Lua files
         run: |
-          echo '{ "runtime.version": "LuaJIT", "runtime.enableLuaJITExtensions": true }' > .luarc.json
-          "$RUNNER_TEMP/luals/bin/lua-language-server" --check="$GITHUB_WORKSPACE" --checklevel=Warning --logpath="$RUNNER_TEMP/luals-log" | tee luals.log
+          "$RUNNER_TEMP/luals/bin/lua-language-server" --check="$GITHUB_WORKSPACE" --checklevel=Warning --configpath="$GITHUB_WORKSPACE/.github/luarc.json" --logpath="$RUNNER_TEMP/luals-log" | tee luals.log
           grep -q "no problems found" luals.log

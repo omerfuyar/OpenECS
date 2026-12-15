@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-Instructions for AI agents working in this repository. Read this file fully before doing anything.
+Instructions for AI agents, such as Claude Code and Antigravity, working in this repository. Read this file fully before doing anything.
 
 This is the only file written for agents. Everything else is written for humans. This file does not repeat project information; it tells you where to find it.
 
@@ -13,7 +13,7 @@ This is the only file written for agents. Everything else is written for humans.
 | [GUIDE.md](GUIDE.md)       | How to use a tool made with OpenECS: starting it, its files, and the first keys.                 |
 | [TODO.md](TODO.md)         | Open questions and pending tasks, of OpenECS and the repositories it ships.                      |
 
-Before you propose or change anything, read the Contents of DESIGN.md, then section 0 and every section the task touches. Read DESIGN.md section 1 before you write code.
+Before you propose or change anything, read the Contents of DESIGN.md, then section 0 and every section the task touches. Read DESIGN.md section 1 before you write code. `std/` and `examples/` have their own AGENTS.md: read it before you work there, since not every agent loads a nested one.
 
 | Path            | What it holds                                                                                                                                                                                                                       |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -27,7 +27,8 @@ Before you propose or change anything, read the Contents of DESIGN.md, then sect
 | `.github/`      | Checks, release workflow and their scripts, rulesets and release descriptions (DESIGN.md, section 19).                                                                                                                              |
 | `.clang-format` | How clang-format formats the C code (DESIGN.md, section 1.6).                                                                                                                                                                       |
 | `.clang-tidy`   | What clang-tidy checks in the C code: names (DESIGN.md, sections 1.2 and 1.6), how complex functions are, and common bugs.                                                                                                                                               |
-| `.claude/`      | Claude Code's settings, skills and notes: it formats each C file it edits and never edits `dependencies/`; `skills/` holds procedures such as releases, and `notes.md` why the tools are set up as they are.                        |
+| `.agents/`      | What every agent uses: `skills/`, procedures such as releases; `hooks/`, which format each C file an agent edits and keep agents out of `dependencies/`; `hooks.json`, which runs them for Antigravity; and `notes.md`, why the tools are set up as they are. |
+| `.claude/`      | Claude Code's settings, which run the same hooks, and `skills`, a link to `.agents/skills/`.                                                                                                                                        |
 | `LICENSE.md`    | OpenECS's license, 0BSD.                                                                                                                                                                                                             |
 
 ## Current stage
@@ -46,6 +47,9 @@ The implementation has started. Build it in small milestones, and keep DESIGN.md
 8. **Keep one source of truth.** When a decision is made, write it in the one place it belongs and remove it from TODO.md.
 9. **Recommend no exceptions.** The owner wants as few exceptions as possible (DESIGN.md, section 0.6, "No exceptions"). When the code and a rule differ, recommend changing the code to follow the rule, not writing an exception into the documents. When a rule needs an exception, redesign the rule. Never offer an exception as the recommended option.
 10. **Recommend libraries.** When a trusted, widely used library would make development or maintenance easier, for example for strings or containers, recommend it. Check SDL first; it may already have what is needed.
+11. **Ask nothing that is settled.** Before you ask, search DESIGN.md for the topic and look at how the neighbouring feature works, and follow it. Ask only about the owner's taste or the scope.
+12. **Fix the cause.** When the owner reports a problem, find its cause and every place that shares it. When the cause is foundational, say so and propose the larger change, rather than a fix in one place.
+13. **Go on once a plan is agreed.** Go from one agreed milestone to the next without asking whether to start. Ask only about the choices that are still open.
 
 ## Boundaries
 
@@ -57,17 +61,17 @@ The implementation has started. Build it in small milestones, and keep DESIGN.md
 - Keep the documents and the behaviour in step, always. A comment that names a section, such as "DESIGN 12.6", is the reference between them: before each commit, search the code and the documents for the names and the sections a change touches, and update every place that describes it.
 - Check your work as [Checks](#checks) says.
 - When a new feature of the core would make older code of a plugin or an example simpler, change that code in the same piece of work, or add it to TODO.md.
+- Edit a README.md as any other document, and name the change in your report.
 
 **Ask first**
 
 - Changing anything that is marked as decided.
 - Adding a dependency.
 - Changing submodules, except moving `std/` and `examples/` to a newer commit of their repository's `dev`, or to the head of their branch of the same name (DESIGN.md, section 17.7).
-- Editing a README.md, in any of the project's repositories, or the template's GUIDE.md. They are written for people: show the owner the change you propose, and edit only after the owner reviews it.
+- Editing the template's GUIDE.md. It is written for the people who make a tool: show the owner the change you propose, and edit only after the owner reviews it.
 
 **Never**
 
-- Push, unless the owner tells you to.
 - Edit anything under `dependencies/`. Change `std/` and `examples/` in their own repositories, which follow this file too.
 - Break or invent code conventions. Follow DESIGN.md section 1.
 - Tell people to run a shell script, in any document. Scripts are for CI and agents; people build and test with shuild (`shuild.c`), so anything they need goes there.
@@ -76,22 +80,29 @@ The implementation has started. Build it in small milestones, and keep DESIGN.md
 
 - A fresh checkout needs its submodules (README.md) and, on Linux, the packages that `.github/scripts/install-linux.sh` installs, before it builds.
 - Before each commit, run `.github/scripts/check.sh`: it formats the changed C files and checks them with clang-tidy, and checks the changed Lua files with the Lua language server when it is installed. clang-tidy needs a Debug build first.
-- Before pushing, build in Debug and run the examples' tests: `.github/scripts/build.sh D`, then `.github/scripts/test.sh`, which runs them with shuild's `--test`. The checks build Release, and run the tests on Wayland and Windows (DESIGN.md, section 19.3).
+- Before a push, run here everything the checks run that can run here, as the verify skill lists: among them the Debug build, `.github/scripts/build.sh D`, and the examples' tests, `.github/scripts/test.sh`, which runs them with shuild's `--test`. Only Windows is left to the checks (DESIGN.md, section 19.3).
+- Run each test that a change needs once. Do not repeat a run to prove a flake, or polish a test beyond what the change needs.
 - The scripts print only problems. Read the logs they name only when they fail.
 
 ## Git
 
 - Commit each finished piece of work. Do not leave changes uncommitted.
 - Branches follow DESIGN.md, section 19.2: start yours from `dev`, and it reaches `dev` through a pull request. Never push to `dev` or `main`.
-- Merge your own pull requests into `dev`, with a merge commit, once their checks pass and no review thread is open.
+- The pull requests you open are part of the work: follow their checks, fix what fails, and merge them into `dev`, with a merge commit, once their checks pass and no review thread is open (the pull-requests skill).
 - Never merge into `main`, here or in OpenECS-std and OpenECS-examples. The owner reviews and merges every pull request into `main`, for major, minor and patch releases alike, and pushes the release tags. The three repositories are released together with the same version (DESIGN.md, section 19.4): open the pull requests from `dev` into `main` when a release is ready, and give the owner the commands to tag them.
 - Name the branch after the change: `feature/<feature>`, `fix/<bug>`, `refactor/<area>` or `docs/<area>`; never use a generated name.
-- Publish the branch at the start of the work, then push each commit to it.
+- Push each repository once a round: when the work is done and the checks pass here. A failed check is fixed and checked here before the next push, never by pushing to see.
 - Put small changes on the branch you work on; do not open a branch for each of them. Keep few branches at a time, each a whole piece of work, so they do not conflict.
 - Write a release's description once, when the release is ready, before the pull request from `dev` into `main`; not with each change.
 - The examples are the tests. A change that breaks an example changes the example in OpenECS-examples in the same piece of work, so every test passes (DESIGN.md, sections 17.5 and 17.6).
 - Commit messages have one line per change, starting with `-`. Details go on lines starting with `--`.
 - Shuild (`dependencies/shuild`) and shu (`dependencies/shu`) are the owner's; changes to them, in their style, go through pull requests into their `main`. They have no CI, so merge such a pull request with a merge commit once it is tested locally: shuild's examples, and OpenECS built from scratch with its checks. Then move the submodule in a pull request to OpenECS.
+
+## Working beside other agents
+
+- Several agents may work on these repositories at once, some in the main checkout. Do the work of a branch in a worktree of its own, such as `git worktree add ../OpenECS-<name> -b <branch> origin/dev`; stage files by name, and remove the worktree after the merge.
+- Follow, fix and merge only the pull requests you opened. Other agents' branches and pull requests are theirs, even when they look stalled.
+- When the agent can start subagents, give each small, independent piece to one, with a brief that stands alone and a worktree of its own. They push branches and open no pull requests. Combine their work into one branch and one pull request a repository, run every check, and look at their screenshots yourself.
 
 ## Writing documents
 
