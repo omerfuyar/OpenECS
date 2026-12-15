@@ -3,6 +3,9 @@
 # Mesa's Vulkan drivers, whose software one gives the tests a GPU device for GPU panels; and sway, a Wayland compositor that runs the tests headless.
 set -eu
 
+# GitHub's runners list Microsoft's packages, which nothing here needs, and whose server has refused the update; on another computer
+# nothing names it, so nothing is removed
+sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
 sudo apt-get update
 sudo apt-get install -y gcc-14 cmake ninja-build pkg-config \
     libasound2-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
