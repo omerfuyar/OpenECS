@@ -3139,6 +3139,7 @@ SHUResult ECSIWindow_Initialize(const char *title)
 
 void ECSIWindow_Terminate(void)
 {
+    ECSIWindow_ForgetPixels();
     SDL_RemoveEventWatch(ECSIWindow_WatchLiveResize, nullptr);
     ECSILayout_SetForget(nullptr);
     ECSIPopups_SetRelease(nullptr);
@@ -3573,12 +3574,35 @@ static bool ECSIWindow_ReadPopupPixel(usz number, f32 x, f32 y, Uint8 *retRed, U
     return false;
 }
 
+// the frame that test.pixel read last, kept while the test does nothing else, since drawing and reading a whole window for each
+// pixel makes a test that looks at many pixels take minutes
+static struct
+{
+    SDL_Surface *picture;
+    usz number;
+    f32 scale;
+} WINDOW_PIXELS;
+
+void ECSIWindow_ForgetPixels(void)
+{
+    SDL_DestroySurface(WINDOW_PIXELS.picture);
+    WINDOW_PIXELS.picture = nullptr;
+}
+
 SHUResult ECSIWindow_ReadPixel(usz number, f32 x, f32 y, ECSColor *retColor)
 {
     SDL_assert(retColor != nullptr);
 
-    f32 scale = 1.0f;
-    SDL_Surface *picture = ECSIWindow_ReadFrame(number, &scale);
+    if (WINDOW_PIXELS.picture == nullptr || WINDOW_PIXELS.number != number)
+    {
+        ECSIWindow_ForgetPixels();
+        WINDOW_PIXELS.picture = ECSIWindow_ReadFrame(number, &WINDOW_PIXELS.scale);
+        WINDOW_PIXELS.number = number;
+        ECSIWindow_Present();
+    }
+
+    f32 scale = WINDOW_PIXELS.scale;
+    SDL_Surface *picture = WINDOW_PIXELS.picture;
     Uint8 red = 0;
     Uint8 green = 0;
     Uint8 blue = 0;
@@ -3593,8 +3617,6 @@ SHUResult ECSIWindow_ReadPixel(usz number, f32 x, f32 y, ECSColor *retColor)
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot read the pixel at %g, %g of window %zu: %s", (double)x, (double)y, number, SDL_GetError());
     }
 
-    SDL_DestroySurface(picture);
-    ECSIWindow_Present();
     return read ? SHUResult_Ok : SHUResult_ErrBadData;
 }
 
