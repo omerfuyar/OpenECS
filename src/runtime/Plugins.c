@@ -105,6 +105,7 @@ static struct
         u64 value; // how often it happened
     } *errors;     // stb_ds hash map with copied keys
     ECSIPluginHooks hooks;
+    char *toolFolder; // the preset's own plugins folder, ending with a separator, or nullptr
     struct
     {
         SDL_SharedObject *library;
@@ -943,6 +944,7 @@ void ECSIPlugins_Unload(void)
     shfree(PLUGINS.plugins);
     shfree(PLUGINS.errors);
     arrfree(PLUGINS.loading);
+    SDL_free(PLUGINS.toolFolder);
     SDL_zero(PLUGINS);
 }
 
@@ -965,6 +967,40 @@ const char *ECSIPlugin_GetName(ECSPlugin plugin)
     SDL_assert(plugin != nullptr);
 
     return plugin->name;
+}
+
+void ECSIPlugins_SetToolFolder(const char *folder)
+{
+    SDL_free(PLUGINS.toolFolder);
+    PLUGINS.toolFolder = nullptr;
+
+    if (folder == nullptr || folder[0] == '\0')
+    {
+        return;
+    }
+
+    usz length = SDL_strlen(folder);
+    bool ended = ECSPath_IsSeparator(folder[length - 1]);
+
+    if (ended)
+    {
+        PLUGINS.toolFolder = SDL_strdup(folder);
+    }
+    else if (SDL_asprintf(&PLUGINS.toolFolder, "%s/", folder) < 0)
+    {
+        PLUGINS.toolFolder = nullptr;
+    }
+}
+
+bool ECSIPlugin_IsFromTool(ECSPlugin plugin)
+{
+    if (plugin == nullptr || plugin->folder == nullptr || PLUGINS.toolFolder == nullptr)
+    {
+        return false;
+    }
+
+    usz length = SDL_strlen(PLUGINS.toolFolder);
+    return SDL_strncmp(plugin->folder, PLUGINS.toolFolder, length) == 0;
 }
 
 const char *ECSIPlugin_FindByPath(const char *path, usz *retFolderLength)

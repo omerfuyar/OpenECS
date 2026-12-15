@@ -393,6 +393,9 @@ void ECSILayout_ClosePanel(ECSPanel panel);
 /// @return stb_ds array of the panels. Free it with arrfree.
 ECSPanel *ECSILayout_GetPanels(void);
 
+/// @brief Finds the first panel of a type in the current workspace, or nullptr.
+ECSPanel ECSILayout_FindByTypeInCurrent(const char *type);
+
 /// @brief Asks the user about the unsaved work of every panel of every workspace, as ECSIPanels_ConfirmClose does.
 /// @param quitting true when the program quits.
 /// @return true if the panels may close.

@@ -333,6 +333,7 @@ static void ECSIApp_LoadPlugins(const ECSIPresetInfo *preset)
     }
 
     // the folders are kept, as plugins are enabled later too
+    ECSIPlugins_SetToolFolder(preset->pluginsFolder);
     const char *const *folders = APP.pluginFolders;
     const char *candidates[] = {preset->pluginsFolder, APP.userPlugins, APP.firstPartyPlugins};
     const char *origins[] = {"tool", "user", "openecs"};

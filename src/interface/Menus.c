@@ -821,21 +821,74 @@ static ECSIMenuEntry *ECSIMenus_BuildTitleMenu(const char *menu, ECSPanel focus)
     return entries;
 }
 
-/// @brief Builds the core's item of the menu Panel: every panel type, in a submenu for each plugin of several (DESIGN 6.8).
+/// @brief Orders panel types by their title, for the tool's own entries in the menu Panel.
+static int SDLCALL ECSIMenus_ComparePanelTitles(const void *firstElement, const void *secondElement)
+{
+    const ECSIPanelType *first = *(const ECSIPanelType *const *)firstElement;
+    const ECSIPanelType *second = *(const ECSIPanelType *const *)secondElement;
+    int titles = SDL_strcmp(first->desc.title, second->desc.title);
+    return titles != 0 ? titles : SDL_strcmp(first->desc.name, second->desc.name);
+}
+
+/// @brief Builds the core's item of the menu Panel: the tool's own panel types at the top, then other plugins' types in a submenu for each
+/// plugin of several, each marked when open in the current workspace (DESIGN 6.8).
 static void ECSIMenus_BuildPanelTypes(ECSIMenuEntry **entries, ECSPanel panel)
 {
     (void)panel;
     usz count = 0;
     ECSIPanelType **types = ECSIPanels_ListTypes(&count);
+    ECSIPanelType **toolTypes = nullptr;
+
+    for (usz i = 0; i < count; i++)
+    {
+        if (ECSIPlugin_IsFromTool(types[i]->plugin))
+        {
+            arrput(toolTypes, types[i]);
+        }
+    }
+
+    if (arrlenu(toolTypes) > 0)
+    {
+        SDL_qsort(toolTypes, arrlenu(toolTypes), sizeof(ECSIPanelType *), ECSIMenus_ComparePanelTitles);
+
+        for (usz i = 0; i < arrlenu(toolTypes); i++)
+        {
+            ECSIMenuEntry *entry = ECSIMenus_Add(entries, toolTypes[i]->desc.title, nullptr, nullptr);
+            entry->panelType = SDL_strdup(toolTypes[i]->desc.name);
+            entry->checked = ECSILayout_FindByTypeInCurrent(toolTypes[i]->desc.name) != nullptr;
+        }
+    }
+
+    arrfree(toolTypes);
+    bool separated = false;
 
     for (usz i = 0; i < count;)
     {
         ECSPlugin plugin = types[i]->plugin;
+
+        if (ECSIPlugin_IsFromTool(plugin))
+        {
+            for (; i < count && types[i]->plugin == plugin; i++)
+            {
+            }
+
+            continue;
+        }
+
+        if (!separated && arrlenu(*entries) > 0)
+        {
+            ECSIMenuEntry line = {.line = true};
+            arrput(*entries, line);
+            separated = true;
+        }
+
         ECSIMenuEntry *submenu = nullptr;
 
         for (; i < count && types[i]->plugin == plugin; i++)
         {
-            ECSIMenus_Add(&submenu, types[i]->desc.title, nullptr, nullptr)->panelType = SDL_strdup(types[i]->desc.name);
+            ECSIMenuEntry *entry = ECSIMenus_Add(&submenu, types[i]->desc.title, nullptr, nullptr);
+            entry->panelType = SDL_strdup(types[i]->desc.name);
+            entry->checked = ECSILayout_FindByTypeInCurrent(types[i]->desc.name) != nullptr;
         }
 
         // a plugin of one panel type gives its entry alone, as Panel > console rather than Panel > console > Console
