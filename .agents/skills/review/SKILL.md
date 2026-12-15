@@ -9,8 +9,8 @@ A review finds what to improve and records it for the owner. It changes no code.
 
 ## 1. Read only what the area needs
 
-- AGENTS.md, DESIGN.md section 1 and OpenECS-std's DESIGN.md section 1, once.
-- The area's sections in areas.md, then its DESIGN.md sections. Not the whole documents.
+- AGENTS.md, `docs/DESIGN.md` section 1 (`docs/design/01-conventions-and-structure.md`) and OpenECS-std's `docs/DESIGN.md` section 1, once.
+- The area's sections in areas.md, then its `docs/design/` chapters. Not the whole documents.
 - Source by function, not whole files: `grep -n` for the function or the struct, then read that range. The large files (Services.c, Window.c, Bindings.c, Layout.c, ui's `init.lua`) never need reading whole.
 - Never `dependencies/`. Read a dependency's header only to check how the code uses it.
 - No build and no tests, unless a finding needs proof: prove a crash with the verify skill, and a claim about speed with the measure skill. Name the proof in the finding.
@@ -43,6 +43,6 @@ Each finding is one item:
 - One problem per item. Name the lines, so the owner can check it. No praise and no summaries of what the code does.
 - A recommendation that changes the plugin interface says so; it follows the interface-change skill when it is done.
 
-Write them in TODO.md, in a section `## Review`, under one bold line per area, P1 first. TODO.md's rules apply: when the owner decides an item, its decision goes into the design and the item leaves TODO.md. Commit it as AGENTS.md's Git section says.
+Write them in `docs/TODO.md`, in a section `## Review`, under one bold line per area, P1 first. `docs/TODO.md`'s rules apply: when the owner decides an item, its decision goes into the design and the item leaves `docs/TODO.md`. Commit it as AGENTS.md's Git section says.
 
 In the reply, give the P1 items and the questions that need the owner's decision, in one batch.
