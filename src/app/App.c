@@ -874,7 +874,13 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     ECSIApp_ExitOnFailure(ECSILayout_Initialize(), "declaring the layout settings", nullptr);
     ECSIApp_ExitOnFailure(ECSIWindow_Initialize(APP.preset.appName), "opening the window", nullptr);
     ECSIWindow_SetHint(ECSValue_GetString(ECSValue_GetTableField(APP.preset.file, "hint"), nullptr));
-    char *icon = ECSIDesktop_FindIcon(&APP.preset, APP.presetPath);
+    // the icon's path is relative to the file whose app table gave it: the preset, or a session's preset, else the session (DESIGN 13.2)
+    const char *iconSource = APP.presetPath;
+    if (APP.sessionPath != nullptr)
+    {
+        iconSource = APP.joinedPreset != nullptr ? APP.joinedPreset : APP.sessionPath;
+    }
+    char *icon = ECSIDesktop_FindIcon(&APP.preset, iconSource);
     ECSIWindow_SetIcon(icon);
     SDL_free(icon);
     ECSIApp_ExitOnFailure(ECSIKeys_Initialize(), "reading the keys", nullptr);

@@ -892,7 +892,8 @@ static int ECSITest_Tooltip(lua_State *state)
     return 1;
 }
 
-/// @brief test.dialog(): the message dialog that waits for an answer, or nil: its title, message and buttons, the chosen button, and each button's rectangle in its OS window.
+/// @brief test.dialog(): the message dialog that waits for an answer, or nil: its title, message and buttons, the chosen button, each button's
+/// rectangle in its OS window, and the message as it is shown, a word wider than the box broken into lines.
 static int ECSITest_Dialog(lua_State *state)
 {
     const ECSIDialogView *dialog = ECSIDialogs_Get();
@@ -903,11 +904,14 @@ static int ECSITest_Dialog(lua_State *state)
         return 1;
     }
 
-    lua_createtable(state, 0, 5);
+    lua_createtable(state, 0, 6);
     lua_pushstring(state, dialog->title);
     lua_setfield(state, -2, "title");
     lua_pushstring(state, dialog->message);
     lua_setfield(state, -2, "message");
+    const char *shown = ECSIWindow_DialogMessage();
+    lua_pushstring(state, shown != nullptr ? shown : dialog->message);
+    lua_setfield(state, -2, "shown");
     lua_pushinteger(state, (lua_Integer)dialog->selected + 1);
     lua_setfield(state, -2, "selected");
     lua_createtable(state, (int)dialog->count, 0);
