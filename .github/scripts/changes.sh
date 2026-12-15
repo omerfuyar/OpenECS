@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tells the checks, in GITHUB_OUTPUT, what the other jobs need first; the job changes runs it.
-# code: false when only documents changed, so the builds and tests are skipped. Documents are the .md files of the root, .claude/ and .github/;
+# code: false when only documents changed, so the builds and tests are skipped. Documents are the .md files of the root, .agents/ and .github/;
 # an .md file elsewhere, such as an example's, may be read by code. A run by hand, or an answer git cannot give, says true.
 # Each argument NAME=REPOSITORY, such as openecs=OpenECS, gives NAME: on a pull request, its branch's name when the owner's REPOSITORY has a
 # branch of the same name, so a change that spans repositories is checked with their branches; otherwise nothing.
@@ -18,7 +18,7 @@ esac
 code=true
 # shellcheck disable=SC2086
 if [ -n "$range" ] && files=$(git diff --name-only $range) && [ -n "$files" ]; then
-    echo "$files" | grep -q -v -E '^([^/]+|\.claude/.+|\.github/.+)\.md$' || code=false
+    echo "$files" | grep -q -v -E '^([^/]+|\.agents/.+|\.github/.+)\.md$' || code=false
 fi
 echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 

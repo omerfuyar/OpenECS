@@ -2,6 +2,7 @@
 # Formats OpenECS's C files with clang-format and checks them with clang-tidy (.clang-format, .clang-tidy), and checks its Lua files with the Lua
 # language server when it is installed, for agents before they commit.
 # With no files named, it takes the C files of src/ and include/ and the Lua files that differ from dev, committed or not.
+# CLANG_FORMAT names clang-format, as format.sh's does, clang-format if it is not set.
 # It prints only the problems, and fails when clang-tidy or the Lua language server finds one.
 # clang-tidy reads each file's compile command from the compilation database that shuild writes, so it needs a Debug build first (build.sh D).
 set -u
@@ -27,14 +28,13 @@ done
 
 failed=0
 
-# LuaLS checks one file only as part of its folder, so it checks the whole folder, as the check Lua (LuaLS) does, and the problems of the files named here are printed;
-# its lines name a problem's file first, such as plugins/ui/init.lua:2:11 [Warning] ..., and the two lines after show where
+# LuaLS checks the whole folder with .github/luarc.json, as the check Lua (LuaLS) does, and every problem is printed, since a change to one file
+# can break another; its lines name a problem's file first, such as plugins/ui/init.lua:2:11 [Warning] ..., and the lines after show where
 if [ -n "$lua" ] && command -v lua-language-server > /dev/null; then
     mkdir -p build
-    lua-language-server --check="$PWD" --checklevel=Warning --check_format=pretty --logpath=build/luals > build/luals.log 2>&1
-    if tr '\r' '\n' < build/luals.log | sed 's/\x1b\[[0-9;]*m//g' | awk -v files="$lua" '
-        BEGIN { split(files, list, " "); for (i in list) named[list[i]] = 1 }
-        /:[0-9]+:[0-9]+ \[/ { split($0, parts, ":"); show = parts[1] in named; if (show) { found = 1; print }; next }
+    lua-language-server --check="$PWD" --checklevel=Warning --check_format=pretty --configpath="$PWD/.github/luarc.json" --logpath=build/luals > build/luals.log 2>&1
+    if tr '\r' '\n' < build/luals.log | sed 's/\x1b\[[0-9;]*m//g' | awk '
+        /:[0-9]+:[0-9]+ \[/ { found = 1; show = 1; print; next }
         /^ +[^ ]/ && show { print; next }
         { show = 0 }
         END { exit !found }'; then
@@ -45,7 +45,7 @@ fi
 [ -z "$files" ] && exit $failed
 
 # shellcheck disable=SC2086
-clang-format -i $files || exit 2
+"${CLANG_FORMAT:-clang-format}" -i $files || exit 2
 
 # shuild writes the compile command of each C file into compile_commands.json; clang has no -fanalyzer, gcc's static analyzer, so clang-tidy reads a copy without it
 if [ ! -f compile_commands.json ]; then

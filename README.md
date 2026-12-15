@@ -21,7 +21,7 @@ See the [guide file](GUIDE.md) to learn more about how to use OpenECS editor.
 - [GUIDE.md](GUIDE.md): how to use a tool made with OpenECS.
 - [DESIGN.md](https://github.com/omerfuyar/OpenECS/blob/dev/DESIGN.md): what OpenECS is and how it is built.
 - [TODO.md](https://github.com/omerfuyar/OpenECS/blob/dev/TODO.md): open questions and pending work.
-- [CLAUDE.md](https://github.com/omerfuyar/OpenECS/blob/dev/CLAUDE.md): instructions for AI agents working in this repository.
+- [AGENTS.md](https://github.com/omerfuyar/OpenECS/blob/dev/AGENTS.md): instructions for AI agents working in this repository.
 
 ## Starting up
 

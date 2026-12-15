@@ -99,7 +99,7 @@ The examples of [OpenECS-examples](https://github.com/omerfuyar/OpenECS-examples
 
 [OpenECS-template](https://github.com/omerfuyar/OpenECS-template) follows OpenECS's `dev`. From the audit: its manifests name API 4, as `include/OpenECS.h:13` does, and its test passes with a Debug build of OpenECS `b6ddeb9`, but it shows none of the core's last week of features. Its README.md and GUIDE.md change only after the owner reviews the change.
 
-- **README and GUIDE send people to a release, which cannot run the template.** `README.md:5` "Unpack an OpenECS release" and `GUIDE.md:7` "Download the archive from OpenECS's releases"; the template follows `dev` (`CLAUDE.md:30`) and uses what 0.7.0 lacks, such as LuaJIT, whose syntax its `.luarc.json` names. Until 0.8.0, say to build OpenECS's `dev` (OpenECS's README, "Building").
+- **README and GUIDE send people to a release, which cannot run the template.** `README.md:5` "Unpack an OpenECS release" and `GUIDE.md:7` "Download the archive from OpenECS's releases"; the template follows `dev` (`AGENTS.md:30`) and uses what 0.7.0 lacks, such as LuaJIT, whose syntax its `.luarc.json` names. Until 0.8.0, say to build OpenECS's `dev` (OpenECS's README, "Building").
 - **Its text says only Debug builds run tests.** `GUIDE.md:137`, `test.lua:1` and `.github/workflows/checks.yml:43`; every build runs them, and Debug adds the sanitizers (`DESIGN.md:1496`). Fix the three.
 - **Its CI's cache key changes with std and examples.** `.github/workflows/checks.yml:57` and `:126` hash `git submodule status --recursive`; OpenECS's hashes `dependencies` only (its `.github/workflows/checks.yml:53`), so a move of std/ does not drop the built dependencies. Do the same.
 - **pulse_c fills with `background`, not `panel`.** `plugins/pulse_c/Pulse.c:69` and `:79`; a panel's view is drawn on `panel` (`DESIGN.md:1209`), as std's ui and the examples fill. Use `panel`, and name it in `GUIDE.md:86`.
@@ -111,15 +111,15 @@ The examples of [OpenECS-examples](https://github.com/omerfuyar/OpenECS-examples
 - **Reloading plugins is not taught.** Nothing in the template names `ecs.reloadPlugins` or the prefix, then Ctrl+R (DESIGN 9.11), the loop of a plugin's author. Add a paragraph to GUIDE.
 - **GUIDE's settings are behind.** `GUIDE.md:95` leaves out the type `path`, and `:96` the run layer and `ecs.setting.setForRun` (`DESIGN.md:1164`, 12.2). Add them.
 - **GUIDE's panel events are behind.** `GUIDE.md:73` lists pointer, key, text, focus and drop events, without the wheel, `Shown`, `Hidden` and `Resized` (DESIGN 8.1), and `:79` says `panel.unsaved` asks before closing, without the type's `save` that the answer calls (DESIGN 4.5). Add them.
-- **Its `.clang-tidy` lacks two checks.** OpenECS's, std's and the examples' have `readability-function-cognitive-complexity` and `readability-identifier-length` with their options (`examples/.clang-tidy:18-34`); the template's has neither. Copy them, and the row of `CLAUDE.md:22`.
-- **CLAUDE.md says the checks need a release.** `CLAUDE.md:33` "Both need OpenECS's release", and `.claude/notes.md` the same; they need a build of `dev`, whose `build/Debug/` has `include/`. Say so, with `./shuild -o` naming it.
-- **CLAUDE.md does not run the test before a push.** `CLAUDE.md:28-34` names only check.sh; OpenECS's runs the tests before pushing (its `CLAUDE.md:78`), and the template's CI runs `test.lua`. Add it.
-- **CLAUDE.md's reading list is thin.** `CLAUDE.md:26` reads DESIGN's Contents and the sections a task touches; OpenECS's adds section 0, and section 1 before code, and notes is built on ui (std DESIGN 1 and 5). Add them.
-- **CLAUDE.md does not say where open work goes.** It has no line on TODO.md; std's names OpenECS's TODO.md. Add it.
+- **Its `.clang-tidy` lacks two checks.** OpenECS's, std's and the examples' have `readability-function-cognitive-complexity` and `readability-identifier-length` with their options (`examples/.clang-tidy:18-34`); the template's has neither. Copy them, and the row of `AGENTS.md:22`.
+- **AGENTS.md says the checks need a release.** `AGENTS.md:33` "Both need OpenECS's release", and `.agents/notes.md` the same; they need a build of `dev`, whose `build/Debug/` has `include/`. Say so, with `./shuild -o` naming it.
+- **AGENTS.md does not run the test before a push.** `AGENTS.md:28-34` names only check.sh; OpenECS's runs the tests before pushing (its `AGENTS.md:78`), and the template's CI runs `test.lua`. Add it.
+- **AGENTS.md's reading list is thin.** `AGENTS.md:26` reads DESIGN's Contents and the sections a task touches; OpenECS's adds section 0, and section 1 before code, and notes is built on ui (std DESIGN 1 and 5). Add them.
+- **AGENTS.md does not say where open work goes.** It has no line on TODO.md; std's names OpenECS's TODO.md. Add it.
 
 ## Shuild
 
-[Shuild](https://github.com/omerfuyar/shuild) is the owner's; changes go to it as CLAUDE.md says.
+[Shuild](https://github.com/omerfuyar/shuild) is the owner's; changes go to it as AGENTS.md says.
 
 ## Reaching users
 

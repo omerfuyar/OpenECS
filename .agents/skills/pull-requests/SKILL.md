@@ -5,7 +5,7 @@ description: Open, follow and merge the pull requests of a change across OpenECS
 
 # Pull requests across the repositories
 
-CLAUDE.md, section Git, holds the rules: branches from `dev`, merge commits, never `main`. This is the order that makes every check pass, and how to wait for them cheaply.
+AGENTS.md, section Git, holds the rules: branches from `dev`, merge commits, never `main`. This is the order that makes every check pass, and how to wait for them cheaply.
 
 ## 1. The order
 
@@ -22,12 +22,12 @@ OpenECS's checks build `std/` and `examples/` at the commits its submodules name
 ## 2. Each pull request
 
 1. Verify first (the verify skill), push the branch, then open the pull request into `dev`. The description says what changed and why, and how it was verified. Name the related pull requests as `owner/repo#number`.
-2. The checks take 10 to 15 minutes; Windows is the slowest. A change of documents alone skips the builds and tests. Subscribe to the pull request's activity, which wakes the session when a check ends or a review comes. Do not poll, and do not wait idle: work on the next piece on another branch meanwhile.
+2. The checks take 10 to 15 minutes; Windows is the slowest. A change of documents alone skips the builds and tests. Follow them in the background with `gh pr checks <number> --repo omerfuyar/<repository> --watch --interval 60`, which ends when every check has ended, passed or failed, and read its result then. Do not wait on the pull request's state alone: a failed check does not change it. Do not wait idle: work on the next piece meanwhile.
 3. Merge when every check passed, the pull request is mergeable, and no review thread is open: a merge commit, with the expected head commit.
 4. A red check is work now: read its log, reproduce it, fix it, and push.
 
 ## 3. Pitfalls
 
 - `git submodule update` puts a submodule back on the commit OpenECS names. After checking out another commit in `std/` or `examples/`, update only their own submodules: `git -C std submodule update --init --recursive`.
-- README.md and the template's GUIDE.md change only after the owner reviews the change. Prepare the exact edits on copies, show the diff, and apply the same files after the owner's answer.
+- The template's GUIDE.md changes only after the owner reviews the change. Prepare the exact edits on a copy, show the diff, and apply the same file after the owner's answer.
 - After a restart of the session, read the pull requests' states with the GitHub tools; do not trust what the conversation remembers.
