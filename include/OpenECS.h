@@ -10,7 +10,7 @@
 #define OPENECS_VERSION "0.9.0-dev"
 
 /// @brief Version of this plugin interface. The core refuses a plugin whose manifest names another version.
-#define OPENECS_API_VERSION 6
+#define OPENECS_API_VERSION 7
 
 #if defined(_WIN32)
 #ifdef OPENECS_CORE
@@ -398,6 +398,7 @@ typedef struct ECSPanelTypeDesc
 {
     const char *name;            // the local name, such as "view"; the core names the type with the plugin's name, "canvas.view"
     const char *title;           // default title for tabs and menus
+    const char *category;        // the submenu of the menu Panel that lists the type within its plugins' folder, such as "Tiles"; nullptr: Other
     const char *open;            // a function that shows a panel of the type, which the menu Panel runs, such as one that opens it beside another; nullptr: the menu focuses one in the current workspace, or opens one
     u32 stateVersion;            // version of the saved state
     ECSSurfaceType surface;      // ECSSurfaceType_Pixels, or ECSSurfaceType_Gpu to draw with SDL's GPU API

@@ -821,88 +821,83 @@ static ECSIMenuEntry *ECSIMenus_BuildTitleMenu(const char *menu, ECSPanel focus)
     return entries;
 }
 
-/// @brief Orders panel types by their title, for the tool's own entries in the menu Panel.
-static int SDLCALL ECSIMenus_ComparePanelTitles(const void *firstElement, const void *secondElement)
+/// @brief A panel type of the menu Panel, with the place of its plugin's folder and its category (DESIGN 6.8).
+typedef struct ECSIMenuPanelType
 {
-    const ECSIPanelType *first = *(const ECSIPanelType *const *)firstElement;
-    const ECSIPanelType *second = *(const ECSIPanelType *const *)secondElement;
-    int titles = SDL_strcmp(first->desc.title, second->desc.title);
-    return titles != 0 ? titles : SDL_strcmp(first->desc.name, second->desc.name);
+    ECSIPanelType *type;
+    usz folder;           // the place of its plugin's folder, in the menu's order
+    const char *label;    // that folder's label, or nullptr for a plugin of none
+    const char *category; // its category, or nullptr for Other
+} ECSIMenuPanelType;
+
+/// @brief Orders the menu Panel's types: by their plugin's folder, then by category, Other last, then by title.
+static int SDLCALL ECSIMenus_ComparePanelTypes(const void *firstElement, const void *secondElement)
+{
+    const ECSIMenuPanelType *first = firstElement;
+    const ECSIMenuPanelType *second = secondElement;
+
+    if (first->folder != second->folder)
+    {
+        return first->folder < second->folder ? -1 : 1;
+    }
+
+    if ((first->category == nullptr) != (second->category == nullptr))
+    {
+        return first->category == nullptr ? 1 : -1;
+    }
+
+    int categories = first->category == nullptr ? 0 : SDL_strcmp(first->category, second->category);
+    int titles = SDL_strcmp(first->type->desc.title, second->type->desc.title);
+    return categories != 0 ? categories : titles != 0 ? titles
+                                                      : SDL_strcmp(first->type->desc.name, second->type->desc.name);
 }
 
-/// @brief Builds the core's item of the menu Panel: the tool's own panel types at the top, then other plugins' types in a submenu for each
-/// plugin of several, each marked when open in the current workspace (DESIGN 6.8).
+/// @brief Builds the core's item of the menu Panel: a submenu for each plugins' folder, the tool's, std and the user's, each with a
+/// submenu for each category, Other last, of the types by title, each marked when open in the current workspace (DESIGN 6.8).
 static void ECSIMenus_BuildPanelTypes(ECSIMenuEntry **entries, ECSPanel panel)
 {
     (void)panel;
     usz count = 0;
     ECSIPanelType **types = ECSIPanels_ListTypes(&count);
-    ECSIPanelType **toolTypes = nullptr;
+    ECSIMenuPanelType *listed = count == 0 ? nullptr : SDL_malloc(count * sizeof(ECSIMenuPanelType));
 
-    for (usz i = 0; i < count; i++)
+    for (usz i = 0; listed != nullptr && i < count; i++)
     {
-        if (ECSIPlugin_IsFromTool(types[i]->plugin))
-        {
-            arrput(toolTypes, types[i]);
-        }
+        listed[i] = (ECSIMenuPanelType){.type = types[i], .category = types[i]->desc.category};
+        listed[i].folder = ECSIPlugin_GetMenuFolder(types[i]->plugin, &listed[i].label);
     }
 
-    if (arrlenu(toolTypes) > 0)
+    if (listed != nullptr)
     {
-        SDL_qsort(toolTypes, arrlenu(toolTypes), sizeof(ECSIPanelType *), ECSIMenus_ComparePanelTitles);
-
-        for (usz i = 0; i < arrlenu(toolTypes); i++)
-        {
-            ECSIMenuEntry *entry = ECSIMenus_Add(entries, toolTypes[i]->desc.title, nullptr, nullptr);
-            entry->panelType = SDL_strdup(toolTypes[i]->desc.name);
-            entry->checked = ECSILayout_FindByTypeInCurrent(toolTypes[i]->desc.name) != nullptr;
-        }
+        SDL_qsort(listed, count, sizeof(ECSIMenuPanelType), ECSIMenus_ComparePanelTypes);
     }
 
-    arrfree(toolTypes);
-    bool separated = false;
-
-    for (usz i = 0; i < count;)
+    for (usz i = 0; listed != nullptr && i < count;)
     {
-        ECSPlugin plugin = types[i]->plugin;
+        usz folder = listed[i].folder;
+        // a plugin of no known folder, as one that a test loads from its own, is listed under other
+        const char *label = listed[i].label != nullptr ? listed[i].label : "other";
+        ECSIMenuEntry *categories = nullptr;
 
-        if (ECSIPlugin_IsFromTool(plugin))
+        while (i < count && listed[i].folder == folder)
         {
-            for (; i < count && types[i]->plugin == plugin; i++)
+            const char *category = listed[i].category;
+            ECSIMenuEntry *submenu = nullptr;
+
+            for (; i < count && listed[i].folder == folder && (listed[i].category == category || (listed[i].category != nullptr && category != nullptr && SDL_strcmp(listed[i].category, category) == 0)); i++)
             {
+                ECSIMenuEntry *entry = ECSIMenus_Add(&submenu, listed[i].type->desc.title, nullptr, nullptr);
+                entry->panelType = SDL_strdup(listed[i].type->desc.name);
+                entry->checked = ECSILayout_FindByTypeInCurrent(listed[i].type->desc.name) != nullptr;
             }
 
-            continue;
+            ECSIMenus_AddSubmenu(&categories, category != nullptr ? category : "Other", submenu);
         }
 
-        if (!separated && arrlenu(*entries) > 0)
-        {
-            ECSIMenuEntry line = {.line = true};
-            arrput(*entries, line);
-            separated = true;
-        }
-
-        ECSIMenuEntry *submenu = nullptr;
-
-        for (; i < count && types[i]->plugin == plugin; i++)
-        {
-            ECSIMenuEntry *entry = ECSIMenus_Add(&submenu, types[i]->desc.title, nullptr, nullptr);
-            entry->panelType = SDL_strdup(types[i]->desc.name);
-            entry->checked = ECSILayout_FindByTypeInCurrent(types[i]->desc.name) != nullptr;
-        }
-
-        // a plugin of one panel type gives its entry alone, as Panel > console rather than Panel > console > Console
-        if (arrlenu(submenu) == 1)
-        {
-            arrput(*entries, submenu[0]);
-            arrfree(submenu);
-        }
-        else
-        {
-            ECSIMenus_AddSubmenu(entries, ECSIPlugin_GetName(plugin), submenu);
-        }
+        ECSIMenus_AddSubmenu(entries, label, categories);
     }
 
+    SDL_free(listed);
     SDL_free(types);
 }
 

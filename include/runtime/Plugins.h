@@ -175,11 +175,15 @@ ECSPlugin ECSIPlugin_GetCalling(void);
 /// @brief Gets the number of a plugin's load: it grows each time the plugin's code is loaded or unloaded, so work that an earlier load sent is dropped.
 u32 ECSIPlugin_GetGeneration(ECSPlugin plugin);
 
-/// @brief Names the tool's own plugins folder so menus and lists can tell tool plugins apart from user and first-party plugins.
-void ECSIPlugins_SetToolFolder(const char *folder);
+/// @brief Names the plugins' folders in the order of the menu Panel, each with the label of its submenu (DESIGN 6.8): the tool's, as its
+/// preset names it, then OpenECS's own, std, then the user's.
+/// @param folders The folders, each ending with a separator or not; nullptr entries are skipped. They are copied.
+/// @param labels The label of each folder's submenu. They are copied.
+void ECSIPlugins_SetMenuFolders(const char *const *folders, const char *const *labels, usz count);
 
-/// @brief Tells whether a plugin loaded from the tool's own plugins folder.
-bool ECSIPlugin_IsFromTool(ECSPlugin plugin);
+/// @brief Gives the place, in the order of ECSIPlugins_SetMenuFolders, of the folder that holds a plugin, and its label.
+/// @param retLabel Receives the folder's label; nullptr, with the count of the folders as the place, for a plugin of none of them.
+usz ECSIPlugin_GetMenuFolder(ECSPlugin plugin, const char **retLabel);
 
 /// @brief Names the plugins that a session disabled, before ECSIPlugins_Load: they, and the plugins that depend on them, are recorded without loading their code.
 /// @param names The names; the caller keeps them while plugins load.
