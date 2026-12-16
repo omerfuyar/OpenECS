@@ -172,7 +172,6 @@ Recommendations from reviews of the code (updated 2026-12-15 at `60ae632` / `std
 
 **Core: interface**
 
-- **P2 · No `ecs.workspace.list()` forces tools to probe indices `1..10`.** `src/interface/Layout.c`, `src/app/Bindings.c` Probing out-of-range indices collides with making out-of-range `ECSWorkspace_GetName` a misuse (under [Tasks](#tasks)). Add `ecs.workspace.list()` (changes the plugin interface). Size: S.
 - **P3 · Each frame of an OS window declares its whole interface again.** `src/interface/Window.c:2042-2046` A panel that animates makes the title bar, tabs and hint again on each frame. Measured, with a panel that draws on each frame beside seven still ones: declaring the interface takes 21.8 µs of a frame of 2662 µs, and composing the frame in the software renderer 1434 µs; the frames of three runs spread over 25 µs. Keeping Clay's commands would gain at most the 21.8 µs, within that spread, so it was not done. Size: M.
 - **P3 · The title bar's close mark changes the shared font's size each frame.** `src/interface/Window.c:894` It draws at 1.4 times the font size, and `TTF_SetFontSize` is called on the one `WINDOW.font` (`:251`, `:1163`, `:2763`). Give the large size its own copy of the font. Not measured. Size: S.
 - **P3 · The list of drawn tabs is freed each frame.** `src/interface/Window.c:1295` `arrfree` then `arrput` (`:956`); `arrsetlen(tabs, 0)` keeps its room, as `ECSIWindow_Forget` does (`:481`). Size: S.

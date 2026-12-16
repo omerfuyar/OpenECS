@@ -616,7 +616,7 @@ function ecs.layout.reset() end
 ---@field menu fun() Shows the menu of workspaces, by number and name; an entry switches to its workspace. Keys can run it.
 ecs.workspace = {}
 
----Counts the workspaces.
+---Counts the workspaces. Their numbers may have gaps, as a workspace left without panels goes: ecs.workspace.list gives the numbers they have.
 ---@return integer count How many workspaces there are.
 function ecs.workspace.getCount() end
 
@@ -628,6 +628,15 @@ function ecs.workspace.getCurrent() end
 ---@param number integer From 1.
 ---@return string? name The workspace's name, or nil if there is no such workspace.
 function ecs.workspace.getName(number) end
+
+---A workspace, as ecs.workspace.list gives it.
+---@class ecs.WorkspaceEntry
+---@field number integer From 1.
+---@field name string
+
+---Lists the workspaces, so a plugin finds every workspace without asking each number.
+---@return ecs.WorkspaceEntry[] workspaces In the order of their numbers.
+function ecs.workspace.list() end
 
 ---Shows a workspace. Keys run it as ecs.workspace.switch1 to switch10.
 ---@param number integer From 1.

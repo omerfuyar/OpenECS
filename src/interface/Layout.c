@@ -2752,6 +2752,27 @@ const char *ECSWorkspace_GetName(usz number)
     return index == SIZE_MAX ? nullptr : LAYOUT.workspaces[index].name;
 }
 
+SHUResult ECSWorkspace_List(ECSValue *retList)
+{
+    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
+
+    ECSValue_SetTable(retList);
+
+    for (usz i = 0; i < arrlenu(LAYOUT.workspaces); i++)
+    {
+        ECSValue *entry = nullptr;
+        ECSValue *field = nullptr;
+        SHU_ReturnResult(ECSValue_AddListItem(retList, &entry));
+        ECSValue_SetTable(entry);
+        SHU_ReturnResult(ECSValue_SetTableField(entry, "number", &field));
+        ECSValue_SetInteger(field, (i64)LAYOUT.workspaces[i].number);
+        SHU_ReturnResult(ECSValue_SetTableField(entry, "name", &field));
+        SHU_ReturnResult(ECSValue_SetString(field, LAYOUT.workspaces[i].name));
+    }
+
+    return SHUResult_Ok;
+}
+
 void ECSWorkspace_Switch(usz number)
 {
     if (number == 0 || number > OPENECS_WORKSPACE_LIMIT || arrlenu(LAYOUT.workspaces) == 0)
