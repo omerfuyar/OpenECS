@@ -10,7 +10,7 @@
 #define OPENECS_VERSION "0.9.0-dev"
 
 /// @brief Version of this plugin interface. The core refuses a plugin whose manifest names another version.
-#define OPENECS_API_VERSION 8
+#define OPENECS_API_VERSION 9
 
 #if defined(_WIN32)
 #ifdef OPENECS_CORE
@@ -264,6 +264,12 @@ typedef void (*ECSPanelEventFunction)(void *state, const ECSPanelEvent *event);
 /// @return SHUResult_Ok, or an error.
 typedef SHUResult (*ECSPanelSaveStateFunction)(void *state, ECSValue *retSavedState);
 
+/// @brief Gives what a test reads of a panel, test.panel(id).test, such as its elements' rectangles, apart from what the session keeps. Only a test asks for it.
+/// @param state The panel's state.
+/// @param retTestState The value to fill; it starts as nil.
+/// @return SHUResult_Ok, or an error.
+typedef SHUResult (*ECSPanelTestStateFunction)(void *state, ECSValue *retTestState);
+
 /// @brief Saves a panel's unsaved work.
 /// @param state The panel's state.
 /// @return SHUResult_Ok, or an error, which cancels closing the panel.
@@ -415,6 +421,7 @@ typedef struct ECSPanelTypeDesc
     ECSPanelEventFunction Event;
     ECSPanelSaveStateFunction SaveState;
     ECSPanelSaveFunction Save;
+    ECSPanelTestStateFunction TestState;
 } ECSPanelTypeDesc;
 
 /// @brief Type of a setting's value.

@@ -601,6 +601,28 @@ SHUResult ECSIPanel_Save(ECSPanel panel, ECSValue *retSaved)
     return result;
 }
 
+SHUResult ECSIPanel_TestState(ECSPanel panel, ECSValue *retTestState)
+{
+    SDL_assert(panel != nullptr && retTestState != nullptr);
+
+    if (panel->fault != nullptr || panel->type == nullptr || panel->type->desc.TestState == nullptr)
+    {
+        return SHUResult_Ok;
+    }
+
+    ECSICallback callback;
+    ECSIPlugin_Enter(&callback, panel->type->plugin, panel, ECSICallbackType_Panel);
+    SHUResult result = panel->type->desc.TestState(panel->state, retTestState);
+    (void)ECSIPlugin_Leave(&callback);
+
+    if (result)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Panel type '%s' failed to give a panel's state for the test.", panel->typeName);
+    }
+
+    return result;
+}
+
 void ECSIPanel_SetRect(ECSPanel panel, f32 x, f32 y, f32 width, f32 height)
 {
     SDL_assert(panel != nullptr);
