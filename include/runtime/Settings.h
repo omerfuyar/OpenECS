@@ -22,17 +22,19 @@ typedef enum ECSISettingsLayer
 /// @brief Reads the settings layers: the core's settings file, the preset, and the user's files. Missing user files are fine.
 /// @param corePath Path of the core's settings file, which holds the value of every core setting.
 /// @param presetSettings The preset's settings table, or nullptr.
+/// @param presetThemes The preset's themes table, or nullptr.
 /// @param presetPath Path of the preset, named where its settings are explained.
 /// @param userFolder OpenECS's folder, which holds the user's settings for every tool, ending with a separator, or nullptr if there is none (DESIGN 16).
 /// @param toolFolder The tool's folder, which holds the user's settings for the tool, ending with a separator, or nullptr.
 /// @return SHUResult_Ok, SHUResult_ErrFile or SHUResult_ErrBadData if the core's settings file cannot be read, or SHUResult_ErrAllocation. A user file that cannot be read is reported and skipped.
-SHUWUR SHUResult ECSISettings_Initialize(const char *corePath, const ECSValue *presetSettings, const char *presetPath, const char *userFolder, const char *toolFolder);
+SHUWUR SHUResult ECSISettings_Initialize(const char *corePath, const ECSValue *presetSettings, const ECSValue *presetThemes, const char *presetPath, const char *userFolder, const char *toolFolder);
 
 /// @brief Replaces the preset layer, such as with the settings of the session that replaces the preset. Call it before settings are declared.
 /// @param presetSettings The new layer's settings table, or nullptr for none.
+/// @param presetThemes The new layer's themes table, or nullptr for none.
 /// @param presetPath The file they come from.
 /// @return SHUResult_Ok or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const char *presetPath);
+SHUWUR SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const ECSValue *presetThemes, const char *presetPath);
 
 /// @brief Adds the names of the themes that the settings files hold to an array, in the order of their names.
 /// @param names An stb_ds array of names, owned by the settings.

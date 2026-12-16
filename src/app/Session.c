@@ -39,6 +39,7 @@ static const ECSIFieldRule OPENECS_PRESET_RULES[] = {
     {"pluginsDir", ECSIFieldType_String, false},
     {"open", ECSIFieldType_String, false},
     {"settings", ECSIFieldType_Table, false},
+    {"themes", ECSIFieldType_Table, false},
     {"keys", ECSIFieldType_Table, false},
     {"menus", ECSIFieldType_Table, false},
     {"listed", ECSIFieldType_Bool, false},

@@ -420,11 +420,9 @@ static void ECSISettings_MergeKey(const char *name, const ECSValue *field, void 
     ECSISettings_CopyField(name, field, copier);
 }
 
-/// @brief Adds the themes a part of a settings file names to the themes: a theme of the same name gets its values, which win.
-static SHUResult ECSISettings_ReadThemes(const ECSValue *part)
+/// @brief Merges a table of themes into the themes: a theme of the same name gets its values, which win.
+static SHUResult ECSISettings_MergeThemes(const ECSValue *themes)
 {
-    const ECSValue *themes = ECSValue_GetTableField(part, "themes");
-
     if (SETTINGS.themes == nullptr)
     {
         SHU_ReturnResult(ECSValue_Create(&SETTINGS.themes));
@@ -434,6 +432,12 @@ static SHUResult ECSISettings_ReadThemes(const ECSValue *part)
     ECSISettingsCopier copier = {.target = SETTINGS.themes, .result = SHUResult_Ok};
     ECSIValue_TableForEachField(themes, ECSISettings_MergeKey, &copier);
     return copier.result;
+}
+
+/// @brief Adds the themes a part of a settings file names to the themes: a theme of the same name gets its values, which win.
+static SHUResult ECSISettings_ReadThemes(const ECSValue *part)
+{
+    return ECSISettings_MergeThemes(ECSValue_GetTableField(part, "themes"));
 }
 
 /// @brief Merges the keys table of a part of a settings file into a layer's keys.
@@ -519,7 +523,7 @@ static void ECSISettings_ReportField(const char *name, const ECSValue *field, vo
 
 #pragma endregion Source Only
 
-SHUResult ECSISettings_Initialize(const char *corePath, const ECSValue *presetSettings, const char *presetPath, const char *userFolder, const char *toolFolder)
+SHUResult ECSISettings_Initialize(const char *corePath, const ECSValue *presetSettings, const ECSValue *presetThemes, const char *presetPath, const char *userFolder, const char *toolFolder)
 {
     SDL_assert(corePath != nullptr);
     SDL_assert(presetPath != nullptr);
@@ -542,7 +546,7 @@ SHUResult ECSISettings_Initialize(const char *corePath, const ECSValue *presetSe
     result = result ? result : ECSISettings_ReadPart(ECSISettingsLayer_Core, coreFile);
     ECSValue_Destroy(&coreFile);
     SHU_ReturnResult(result);
-    SHU_ReturnResult(ECSISettings_SetPreset(presetSettings, presetPath));
+    SHU_ReturnResult(ECSISettings_SetPreset(presetSettings, presetThemes, presetPath));
 
     if (userFolder == nullptr)
     {
@@ -564,7 +568,7 @@ SHUResult ECSISettings_Initialize(const char *corePath, const ECSValue *presetSe
     return ECSISettings_ReadPart(ECSISettingsLayer_User, SETTINGS.toolFile);
 }
 
-SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const char *presetPath)
+SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const ECSValue *presetThemes, const char *presetPath)
 {
     SDL_assert(presetPath != nullptr);
     SDL_assert(shlenu(SETTINGS.settings) == 0);
@@ -575,6 +579,9 @@ SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const char *pre
 
     SHU_ReturnResult(ECSValue_Create(&SETTINGS.layers[ECSISettingsLayer_Preset]));
     SHU_ReturnResult(ECSValue_Copy(SETTINGS.layers[ECSISettingsLayer_Preset], presetSettings));
+    SHU_ReturnResult(ECSISettings_MergeThemes(presetThemes));
+    SHU_ReturnResult(SETTINGS.userFile == nullptr ? SHUResult_Ok : ECSISettings_ReadThemes(SETTINGS.userFile));
+    SHU_ReturnResult(SETTINGS.toolFile == nullptr ? SHUResult_Ok : ECSISettings_ReadThemes(SETTINGS.toolFile));
     return SETTINGS.paths[ECSISettingsLayer_Preset] == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
 }
 

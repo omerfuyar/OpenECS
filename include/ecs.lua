@@ -23,10 +23,11 @@
 ---| "selected" # ecs.colorSelected: the chosen item, menu entry or text
 ---| "frame" # ecs.colorFrame: the line around each group, menu and field
 ---| "panel" # ecs.colorPanel: what a panel's view is drawn on
+---| "card" # ecs.colorCard: raised cards and sections, such as a folding group of settings
 ---| "field" # ecs.colorField: fields, check boxes, and the tracks of sliders and scroll bars
 ---| "button" # ecs.colorButton: buttons and the other controls that are clicked
 ---| "buttonHover" # ecs.colorButtonHover: a button under the pointer
----| "hover" # ecs.colorHover: a row or menu entry under the pointer
+---| "hover" # ecs.colorHover: a row, item or menu entry under the pointer
 ---| "error" # ecs.colorError: errors, such as a line of the log or a value that is not valid
 ---| "warning" # ecs.colorWarning: warnings
 ---| "info" # ecs.colorInfo: information, such as a line of the log that tells what happened
@@ -1104,6 +1105,7 @@ function ecs.dialog.showMessage(title, message, buttons) end
 ---@field pluginsDir? string A folder looked in for plugins first, relative to the preset.
 ---@field open? string The function that files from the command line go to; its signature is void(string).
 ---@field settings? table<string, any> Values of settings, over the plugins' defaults.
+---@field themes? table<string, table<string, any>> Named themes of the tool, which add to the core's.
 ---@field keys? ecs.Keys Keys for the whole tool.
 ---@field menus? string[] The menus of the title bar, in order, such as { "File", "Edit", "Panel", "Window" }: the plugins add their items to them with ecs.menu.add, and a menu without items is left out. { "File", "Panel", "Window" } if missing.
 ---@field listed? boolean false leaves the preset out of the list of presets.
