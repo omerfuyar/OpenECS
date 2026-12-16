@@ -10,7 +10,7 @@
 #define OPENECS_VERSION "0.9.0-dev"
 
 /// @brief Version of this plugin interface. The core refuses a plugin whose manifest names another version.
-#define OPENECS_API_VERSION 7
+#define OPENECS_API_VERSION 8
 
 #if defined(_WIN32)
 #ifdef OPENECS_CORE
@@ -428,8 +428,9 @@ typedef enum ECSSettingType
     ECSSettingType_Key,    // a key combination, such as "Ctrl+Shift+P"
     ECSSettingType_List,   // a table with list items only
     ECSSettingType_Table,
-    ECSSettingType_Color, // "#RRGGBB" or "#RRGGBBAA"
-    ECSSettingType_Path,  // a text that names a file, which the settings window lets the user choose with a file dialog
+    ECSSettingType_Color,  // "#RRGGBB" or "#RRGGBBAA"
+    ECSSettingType_Path,   // a text that names a file, which the settings window lets the user choose with a file dialog
+    ECSSettingType_Folder, // a text that names a folder, which the settings window lets the user choose with a folder dialog
 } ECSSettingType;
 
 /// @brief Tells a setting's owner that the value in effect changed. It runs after the queued events, outside other callbacks.
@@ -442,11 +443,12 @@ typedef struct ECSSettingDesc
     const char *name; // the local name, such as "grid"; the core names the setting with the plugin's name, "canvas.grid"
     ECSSettingType type;
     const char *description; // one line, for the settings window
+    bool hidden;             // hidden from the settings window, such as internal run-only state
     // the default, in the field of the setting's type; a list or table setting starts empty
     bool defaultBool;
     i64 defaultInteger;
     f64 defaultNumber;
-    const char *defaultString;  // string, path, choice, key and color settings
+    const char *defaultString;  // string, path, folder, choice, key and color settings
     const char *const *choices; // choice settings: the allowed strings, ending with nullptr
 
     // optional, nullptr if unused
