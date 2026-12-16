@@ -97,7 +97,7 @@ static struct
 static const char *const OPENECS_BINDINGS_EVENT_TYPES[] = {"pointerDown", "pointerUp", "pointerMove", "wheel", "keyDown", "keyUp", "focused", "unfocused", "shown", "hidden", "resized", "drop", "text", "dragOver", "dragLeave", "pointerLeave"};
 
 /// @brief Names of the setting types in Lua, in the order of ECSSettingType.
-static const char *const OPENECS_BINDINGS_SETTING_TYPES[] = {"bool", "integer", "number", "string", "choice", "key", "list", "table", "color", "path", nullptr};
+static const char *const OPENECS_BINDINGS_SETTING_TYPES[] = {"bool", "integer", "number", "string", "choice", "key", "list", "table", "color", "path", "folder", nullptr};
 
 /// @brief Gets the plugin that owns the ecs table a function came from. Every function of a plugin's ecs table has the plugin as its upvalue.
 static ECSPlugin ECSIBindings_GetPlugin(lua_State *state)
@@ -200,6 +200,10 @@ static int ECSIBindings_SettingDeclare(lua_State *state)
         lua_pop(state, 1);
     }
 
+    lua_getfield(state, 1, "hidden");
+    bool hidden = lua_toboolean(state, -1) != 0;
+    lua_pop(state, 1);
+
     lua_getfield(state, 1, "name");
     lua_getfield(state, 1, "type");
     lua_getfield(state, 1, "description");
@@ -210,6 +214,7 @@ static int ECSIBindings_SettingDeclare(lua_State *state)
         .name = ECSILua_CheckString(state, -5),
         .type = (ECSSettingType)ECSILua_CheckOption(state, -4, nullptr, OPENECS_BINDINGS_SETTING_TYPES),
         .description = ECSILua_OptString(state, -3, ""),
+        .hidden = hidden,
         .Changed = listener == nullptr ? nullptr : ECSIBindings_SettingChanged,
         .data = listener,
     };

@@ -73,11 +73,12 @@ function ecs.check(condition, message) end
 
 -- Settings
 
----@alias ecs.SettingType "bool"|"integer"|"number"|"string"|"choice"|"key"|"list"|"table"|"color"|"path"
+---@alias ecs.SettingType "bool"|"integer"|"number"|"string"|"choice"|"key"|"list"|"table"|"color"|"path"|"folder"
 
 ---@class ecs.SettingDesc
 ---@field name string The local name, such as "grid"; the setting is "canvas.grid".
 ---@field type ecs.SettingType
+---@field hidden? boolean Hidden from the settings window, such as internal run-only state.
 ---@field description? string
 ---@field choices? string[] The texts a "choice" setting can have.
 ---@field default? any
@@ -120,6 +121,7 @@ function ecs.setting.list() end
 ---@class ecs.SettingExplanation: ecs.SettingDesc
 ---@field name string The full name, such as "canvas.grid".
 ---@field owner string The plugin that declared the setting.
+---@field hidden boolean
 ---@field value any The value in effect.
 ---@field layer "default"|"theme"|"preset"|"user"|"run" The layer the value comes from.
 ---@field file? string The file of that layer; missing for a plugin's default and for run.

@@ -24,6 +24,7 @@ static const char *const OPENECS_SETTING_TYPE_TEXTS[] = {
     [ECSSettingType_Table] = "a table",
     [ECSSettingType_Color] = "a colour, such as \"#18191C\" or \"#18191CFF\"",
     [ECSSettingType_Path] = "a text that names a file",
+    [ECSSettingType_Folder] = "a text that names a folder",
 };
 
 /// @brief A declared setting.
@@ -32,6 +33,7 @@ typedef struct ECSISetting
     char *name;
     char *description;
     ECSSettingType type;
+    bool hidden;
     ECSPlugin owner; // nullptr for the core
     ECSValue *defaultValue;
     char **choices;        // stb_ds array; choice settings only
@@ -49,7 +51,7 @@ static const char *const OPENECS_SETTINGS_LAYER_NAMES[ECSISettingsLayer_Count] =
 #define OPENECS_SETTINGS_DEFAULT_THEME "dark"
 
 /// @brief Names of the setting types, for explanations, in the order of ECSSettingType.
-static const char *const OPENECS_SETTING_TYPE_NAMES[] = {"bool", "integer", "number", "string", "choice", "key", "list", "table", "color", "path"};
+static const char *const OPENECS_SETTING_TYPE_NAMES[] = {"bool", "integer", "number", "string", "choice", "key", "list", "table", "color", "path", "folder"};
 
 /// @brief Copies fields of a table into another, while its fields are walked.
 typedef struct ECSISettingsCopier
@@ -113,6 +115,7 @@ static bool ECSISetting_Check(const ECSISetting *setting, const ECSValue *value)
         return type == ECSValueType_Integer || type == ECSValueType_Number;
     case ECSSettingType_String:
     case ECSSettingType_Path:
+    case ECSSettingType_Folder:
         return type == ECSValueType_String;
     case ECSSettingType_Key:
     {
@@ -230,6 +233,7 @@ static SHUResult ECSISetting_SetDefault(ECSISetting *setting, const ECSSettingDe
         return SHUResult_Ok;
     case ECSSettingType_String:
     case ECSSettingType_Path:
+    case ECSSettingType_Folder:
         return ECSValue_SetString(setting->defaultValue, desc->defaultString == nullptr ? "" : desc->defaultString);
     case ECSSettingType_Key:
     case ECSSettingType_Color:
@@ -279,7 +283,7 @@ static SHUResult ECSISetting_SetDefault(ECSISetting *setting, const ECSSettingDe
 /// @param defaultValue The default as a value, or nullptr to take it from the description.
 static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *desc, const ECSValue *defaultValue)
 {
-    if (desc->type > ECSSettingType_Path || (desc->type == ECSSettingType_Choice && (desc->choices == nullptr || desc->choices[0] == nullptr)))
+    if (desc->type > ECSSettingType_Folder || (desc->type == ECSSettingType_Choice && (desc->choices == nullptr || desc->choices[0] == nullptr)))
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s' has an invalid type or no choices.", desc->name);
         return SHUResult_ErrBadData;
@@ -301,6 +305,7 @@ static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *des
     setting->name = SDL_strdup(desc->name);
     setting->description = SDL_strdup(desc->description == nullptr ? "" : desc->description);
     setting->type = desc->type;
+    setting->hidden = desc->hidden;
     setting->owner = owner;
     setting->Changed = desc->Changed;
     setting->data = desc->data;
@@ -1328,6 +1333,9 @@ SHUResult ECSSetting_Explain(const char *name, ECSValue *retExplanation)
     SHU_ReturnResult(ECSISettings_ExplainText(retExplanation, "type", OPENECS_SETTING_TYPE_NAMES[setting->type]));
     SHU_ReturnResult(ECSISettings_ExplainText(retExplanation, "description", setting->description));
     SHU_ReturnResult(ECSISettings_ExplainText(retExplanation, "owner", setting->owner == nullptr ? "ecs" : ECSIPlugin_GetName(setting->owner)));
+    ECSValue *hiddenField = nullptr;
+    SHU_ReturnResult(ECSValue_SetTableField(retExplanation, "hidden", &hiddenField));
+    ECSValue_SetBool(hiddenField, setting->hidden);
     SHU_ReturnResult(ECSISettings_ExplainField(retExplanation, "value", setting->value));
     SHU_ReturnResult(ECSISettings_ExplainField(retExplanation, "default", setting->defaultValue));
     SHU_ReturnResult(ECSISettings_ExplainText(retExplanation, "layer", OPENECS_SETTINGS_LAYER_NAMES[setting->layer]));
