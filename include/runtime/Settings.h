@@ -47,7 +47,12 @@ void ECSISettings_ApplyTheme(void);
 /// @return The value, or fallback if no layer sets it.
 bool ECSISettings_PeekBool(const char *name, bool fallback);
 
-/// @brief Reads a key combination written as text, such as "Ctrl+Shift+P". Key names are SDL's.
+/// @brief Synthetic key code for the mouse back button (SDL_BUTTON_X1), matched by ECSISettings_ParseKey as "MouseBack".
+#define OPENECS_KEY_MOUSE_BACK 0x7F000001u
+/// @brief Synthetic key code for the mouse forward button (SDL_BUTTON_X2), matched by ECSISettings_ParseKey as "MouseForward".
+#define OPENECS_KEY_MOUSE_FORWARD 0x7F000002u
+
+/// @brief Reads a key combination written as text, such as "Ctrl+Shift+P". Key names are SDL's or "MouseBack" / "MouseForward".
 /// @param text The text.
 /// @param retKey The SDL key code.
 /// @param retModifiers The ECSModifier bits.

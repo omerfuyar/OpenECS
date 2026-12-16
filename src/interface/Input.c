@@ -35,6 +35,7 @@ static struct
     ECSValue *dragValue;    // the dragged data
     ECSPanel dragOverPanel; // the panel that accepts the dragged data and got DragOver last, until it gets DragLeave
     u32 dragOverPanelID;
+    bool externalDrag;   // another application is dragging files or text over the window
     char **droppedFiles; // stb_ds array of the files another application drops, until the drop completes
     char *droppedText;   // the text another application drops, until the drop completes, or nullptr
     bool swallowText;    // the last key press ran a binding or the core's keys, so the text it types is dropped
@@ -437,6 +438,58 @@ static void ECSIInput_MoveDataDrag(f32 x, f32 y)
     }
 }
 
+/// @brief Moves an external drop from another application over the window so accepting panels can mark where it would land.
+static void ECSIInput_MoveExternalDrag(f32 x, f32 y)
+{
+    ECSPanel over = ECSIWindow_PanelAt(x, y, &x, &y);
+    const char *type = nullptr;
+
+    if (over != nullptr)
+    {
+        if (ECSIPanel_Accepts(over, "file-list"))
+        {
+            type = "file-list";
+        }
+        else if (ECSIPanel_Accepts(over, "text"))
+        {
+            type = "text";
+        }
+    }
+
+    if (type == nullptr)
+    {
+        over = nullptr;
+    }
+
+    if (over != INPUT.dragOverPanel)
+    {
+        ECSIInput_LeaveDragOver();
+    }
+
+    if (over == nullptr)
+    {
+        return;
+    }
+
+    ECSValue *value = nullptr;
+
+    if (ECSValue_Create(&value) != SHUResult_Ok)
+    {
+        return;
+    }
+
+    SHUResult result = SDL_strcmp(type, "file-list") == 0 ? (ECSValue_SetTable(value), SHUResult_Ok) : ECSValue_SetString(value, "");
+
+    if (!result)
+    {
+        INPUT.dragOverPanel = over;
+        INPUT.dragOverPanelID = over->id;
+        ECSIPanel_PostDrop(over, ECSPanelEventType_DragOver, x - over->x, y - over->y, type, value, ECSIInput_ConvertModifiers(SDL_GetModState()));
+    }
+
+    ECSValue_Destroy(&value);
+}
+
 /// @brief Ends dragging data, with or without dropping it.
 static void ECSIInput_EndDataDrag(void)
 {
@@ -761,6 +814,24 @@ static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
     f32 y = 0.0f;
     ECSPanel panel = ECSIWindow_PanelAt(button->x, button->y, &x, &y);
 
+    if (button->button == SDL_BUTTON_X1 || button->button == SDL_BUTTON_X2)
+    {
+        if (panel != nullptr)
+        {
+            ECSILayout_SetFocus(panel);
+        }
+
+        ECSPanel target = panel != nullptr ? panel : ECSILayout_GetFocus();
+        u32 key = button->button == SDL_BUTTON_X1 ? OPENECS_KEY_MOUSE_BACK : OPENECS_KEY_MOUSE_FORWARD;
+        const char *function = ECSIKeys_Find(key, ECSIInput_ConvertModifiers(SDL_GetModState()), target);
+
+        if (function != nullptr)
+        {
+            ECSIServices_CallBound(function, target);
+            return;
+        }
+    }
+
     if (panel != nullptr)
     {
         ECSILayout_SetFocus(panel);
@@ -1019,6 +1090,11 @@ static bool ECSIInput_HandleEvent(const SDL_Event *event)
         break;
 
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        if (INPUT.externalDrag)
+        {
+            ECSIInput_LeaveDragOver();
+        }
+
         ECSIWindow_PointerLeave();
         break;
 
@@ -1044,7 +1120,13 @@ static bool ECSIInput_HandleEvent(const SDL_Event *event)
 
     // files and text dropped from other applications; SDL gives each file, then completes the drop
     case SDL_EVENT_DROP_BEGIN:
+        ECSIInput_LeaveDragOver();
         ECSIInput_ForgetDropped();
+        INPUT.externalDrag = true;
+        break;
+
+    case SDL_EVENT_DROP_POSITION:
+        ECSIInput_MoveExternalDrag(event->drop.x, event->drop.y);
         break;
 
     case SDL_EVENT_DROP_FILE:
@@ -1057,6 +1139,8 @@ static bool ECSIInput_HandleEvent(const SDL_Event *event)
         break;
 
     case SDL_EVENT_DROP_COMPLETE:
+        INPUT.externalDrag = false;
+        ECSIInput_LeaveDragOver();
         ECSIInput_CompleteDrop(event->drop.x, event->drop.y);
         break;
 
@@ -1088,6 +1172,7 @@ void ECSIInput_Terminate(void)
 {
     // no panel is left to tell that the drag ends
     INPUT.dragOverPanel = nullptr;
+    INPUT.externalDrag = false;
     ECSIInput_EndDataDrag();
     ECSIInput_ForgetDropped();
 
