@@ -36,12 +36,14 @@ typedef struct ECSPanelTypeDesc
     ECSPanelEventFunction Event;         // void (void *state, const ECSPanelEvent *event)
     ECSPanelSaveStateFunction SaveState; // SHUResult (void *state, ECSValue *retSavedState)
     ECSPanelSaveFunction Save;           // SHUResult (void *state): saves unsaved work
+    ECSPanelTestStateFunction TestState; // SHUResult (void *state, ECSValue *retTestState): what a test reads (17.5)
 } ECSPanelTypeDesc;
 ```
 
 - A Lua panel type is a table with the same fields, in Lua's naming: `create`, `draw`, `saveState` and so on. Its functions are the methods of the plugin's class, and its state an object of it (1.1).
 - `Draw` receives the time in seconds since the panel was last drawn, for animation.
 - `Event` returns nothing, because events never ask for permission (8.1).
+- `SaveState` gives only what the panel reads back when it opens again, such as its tab, folder or folds, so a session holds no more. `TestState` gives what a test reads of the panel, such as its elements' rectangles or the list it shows, as `test.panel(id).test` (17.5); only a test asks for it, and no session keeps it.
 - Registration: `ECSPanelType_Register(plugin, &desc)`, and in Lua `ecs.panel.registerType(desc)`.
 - `title` is the type's one name, which its tabs, the menu Panel (6.8) and a plugin's list of types show alike.
 - `category` names what the type is for among its folder's plugins, such as `Tiles` or `Debug`: the menu Panel lists the type in that submenu (6.8), and `ECSPanelType_List` gives it. Without one, the type is under Other. A category groups the types of every plugin of one folder, so a tool of several plugins puts each panel by what it is for, not by the plugin that registers it.

@@ -179,6 +179,12 @@ void ECSIPanel_SetID(ECSPanel panel, u32 id);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation. A type that fails to save its state is reported, and the last saved state is written.
 SHUWUR SHUResult ECSIPanel_Save(ECSPanel panel, ECSValue *retSaved);
 
+/// @brief Gives what a test reads of a working panel, through its type's TestState; nil when the type has none, or the panel stopped.
+/// @param panel The panel.
+/// @param retTestState The value to fill; it starts as nil.
+/// @return SHUResult_Ok, or the type's error, which is reported.
+SHUWUR SHUResult ECSIPanel_TestState(ECSPanel panel, ECSValue *retTestState);
+
 /// @brief Places a panel. The panel is drawn again if its size changes.
 /// @param panel Panel to place.
 /// @param x Left edge in layout units.

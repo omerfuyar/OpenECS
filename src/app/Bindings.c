@@ -1694,6 +1694,29 @@ static SHUResult ECSIBindings_PanelSaveState(void *data, ECSValue *retSavedState
     return result;
 }
 
+static SHUResult ECSIBindings_PanelTestState(void *data, ECSValue *retTestState)
+{
+    ECSILuaPanel *luaPanel = data;
+    lua_State *state = ECSILua_GetState();
+
+    if (!ECSIBindings_PushFunctionField(state, luaPanel->type->table, "testState"))
+    {
+        return SHUResult_ErrNotFound;
+    }
+
+    lua_rawgeti(state, LUA_REGISTRYINDEX, luaPanel->state);
+
+    if (ECSILua_Call(state, 1, 1))
+    {
+        ECSIBindings_PanelFailed(state, luaPanel);
+        return SHUResult_ErrBadData;
+    }
+
+    SHUResult result = ECSILua_GetValue(state, -1, retTestState);
+    lua_pop(state, 1);
+    return result;
+}
+
 static SHUResult ECSIBindings_PanelSave(void *data)
 {
     ECSILuaPanel *luaPanel = data;
@@ -1789,6 +1812,7 @@ static int ECSIBindings_PanelRegisterType(lua_State *state)
         .Event = ECSIBindings_HasFunction(state, 1, "event") ? ECSIBindings_PanelEvent : nullptr,
         .SaveState = ECSIBindings_HasFunction(state, 1, "saveState") ? ECSIBindings_PanelSaveState : nullptr,
         .Save = ECSIBindings_HasFunction(state, 1, "save") ? ECSIBindings_PanelSave : nullptr,
+        .TestState = ECSIBindings_HasFunction(state, 1, "testState") ? ECSIBindings_PanelTestState : nullptr,
     };
 
     ECSILuaPanelType *type = SDL_malloc(sizeof(ECSILuaPanelType));

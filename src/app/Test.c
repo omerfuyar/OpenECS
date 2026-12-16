@@ -792,7 +792,7 @@ static int ECSITest_Rect(lua_State *state)
     return 1;
 }
 
-/// @brief test.panel(id): a panel's title and type, whether it has unsaved work, its badge and the badge's colour, its saved state as the session would save it, and its fault: the error that stopped it, or why its type is missing.
+/// @brief test.panel(id): a panel's title and type, whether it has unsaved work, its badge and the badge's colour, its saved state as the session would save it, what its type's testState gives, and its fault: the error that stopped it, or why its type is missing.
 static int ECSITest_Panel(lua_State *state)
 {
     ECSPanel panel = ECSITest_FindPanel(state, 1);
@@ -802,14 +802,16 @@ static int ECSITest_Panel(lua_State *state)
         return luaL_error(state, "no panel has the id %d", (int)luaL_checkinteger(state, 1));
     }
     ECSValue *saved = nullptr;
+    ECSValue *tested = nullptr;
 
-    if (ECSValue_Create(&saved) || ECSIPanel_Save(panel, saved))
+    if (ECSValue_Create(&saved) || ECSIPanel_Save(panel, saved) || ECSValue_Create(&tested) || ECSIPanel_TestState(panel, tested))
     {
         ECSValue_Destroy(&saved);
-        return luaL_error(state, "the panel's state cannot be saved; see the log");
+        ECSValue_Destroy(&tested);
+        return luaL_error(state, "the panel's state cannot be saved or given for the test; see the log");
     }
 
-    lua_createtable(state, 0, 5);
+    lua_createtable(state, 0, 6);
     lua_pushstring(state, panel->title);
     lua_setfield(state, -2, "title");
     lua_pushstring(state, panel->typeName);
@@ -838,7 +840,11 @@ static int ECSITest_Panel(lua_State *state)
     ECSILua_PushValue(ECSILua_GetState(), ECSValue_GetTableField(saved, "state"));
     lua_xmove(ECSILua_GetState(), state, 1);
     lua_setfield(state, -2, "state");
+    ECSILua_PushValue(ECSILua_GetState(), tested);
+    lua_xmove(ECSILua_GetState(), state, 1);
+    lua_setfield(state, -2, "test");
     ECSValue_Destroy(&saved);
+    ECSValue_Destroy(&tested);
     return 1;
 }
 

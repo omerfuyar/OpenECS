@@ -463,7 +463,8 @@ function Popup:setItems(items) end
 ---@field destroy? fun(state: any)
 ---@field draw? fun(state: any, surface: ecs.Surface, seconds: number) Seconds since the panel was last drawn.
 ---@field event? fun(state: any, event: ecs.PanelEvent)
----@field saveState? fun(state: any): any Gives the state to save in the session.
+---@field saveState? fun(state: any): any Gives the state to save in the session: only what the panel reads back when it opens again.
+---@field testState? fun(state: any): any Gives what a test reads of the panel, test.panel(id).test, such as its elements' rectangles. Only a test asks for it, and the session never keeps it.
 ---@field save? fun(state: any): true|nil, string? Saves unsaved work: true, or nil and why not.
 
 ---@class ecs.panel
