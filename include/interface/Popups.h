@@ -31,6 +31,13 @@ typedef void (*ECSIPopupReleaseFunction)(ECSPopup popup);
 /// @param function The function, or nullptr.
 void ECSIPopups_SetRelease(ECSIPopupReleaseFunction function);
 
+/// @brief Function that runs as a popup closes, before its Closed function, such as one that hides the tooltip the popup showed.
+typedef void (*ECSIPopupCloseFunction)(ECSPopup popup);
+
+/// @brief Sets the function that runs as a popup closes.
+/// @param function The function, or nullptr.
+void ECSIPopups_SetClose(ECSIPopupCloseFunction function);
+
 /// @brief Closes every popup, runs the Closed functions that have not run, and frees the popups. Call it before the panels and the window are terminated.
 void ECSIPopups_Terminate(void);
 

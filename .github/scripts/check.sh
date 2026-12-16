@@ -3,7 +3,8 @@
 # language server when it is installed, for agents before they commit.
 # With no files named, it takes the C files of src/ and include/ and the Lua files that differ from dev, committed or not.
 # CLANG_FORMAT names clang-format, as format.sh's does, clang-format if it is not set.
-# It prints only the problems, and fails when clang-tidy or the Lua language server finds one.
+# It also checks that each module of the core includes only the modules before it in DESIGN.md, section 2.1.
+# It prints only the problems, and fails when clang-tidy, the Lua language server or the order of the includes finds one.
 # clang-tidy reads each file's compile command from the compilation database that shuild writes, so it needs a Debug build first (build.sh D).
 set -u
 cd "$(dirname "$0")/../.." || exit 2
@@ -40,6 +41,29 @@ if [ -n "$lua" ] && command -v lua-language-server > /dev/null; then
         END { exit !found }'; then
         failed=1
     fi
+fi
+
+# a module of the core includes only the modules before it in DESIGN.md's table of modules (section 2.1), so no two depend on each other in a cycle;
+# every include is checked, as a change to one file can break the order of another
+order=$(awk '/^### 2\.1 /{on=1; next} /^### /{on=0} on && /^\| *[a-z]* *\| *[A-Z][A-Za-z]* *\|/ {
+    split($0, cell, "|"); gsub(/ /, "", cell[2]); gsub(/ /, "", cell[3])
+    if (cell[2] != "") group = cell[2]
+    print group "/" cell[3] }' docs/design/01-conventions-and-structure.md)
+for file in include/*/*.h src/*/*.c; do
+    module=$(echo "$file" | sed -E 's#^(include|src)/##; s#\.[ch]$##')
+    grep -oE '^#include "(base|runtime|interface|app)/[A-Za-z]+\.h"' "$file" | sed -E 's/^#include "//; s/\.h"$//' | while read -r included; do
+        echo "$order" | awk -v file="$file" -v module="$module" -v included="$included" '
+            $0 == module { at = NR } $0 == included { other = NR }
+            END {
+                if (!at) print file ": " module " is not in the modules of DESIGN.md, 2.1"
+                else if (!other) print file ": " included " is not in the modules of DESIGN.md, 2.1"
+                else if (other > at && included != module) print file ": " module " includes " included ", which comes after it in DESIGN.md, 2.1"
+            }'
+    done
+done > build/includes.log
+if [ -s build/includes.log ]; then
+    cat build/includes.log
+    failed=1
 fi
 
 [ -z "$files" ] && exit $failed

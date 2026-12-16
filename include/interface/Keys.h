@@ -27,23 +27,11 @@ void ECSIKeys_Terminate(void);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIKeys_SetPreset(const ECSValue *keys);
 
-/// @brief Puts the keys table of a workspace at its position among the layout's workspaces, as ECSILayout_WorkspaceAdd gives it, so each table stays with its workspace.
-/// @param index The workspace's position, starting at 0.
-/// @param keys The keys table, or nullptr for none. The core copies it.
+/// @brief Gives a workspace its keys table (7.8), as ECSILayout_SetWorkspaceKeys does, after checking its keys, so the bindings are read again.
+/// @param index The workspace's position, starting at 0, as ECSILayout_WorkspaceAdd gives it.
+/// @param keys The keys table, or nullptr for none. The workspace keeps a copy.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSIKeys_InsertWorkspace(usz index, const ECSValue *keys);
-
-/// @brief Removes the keys table of a workspace that the layout removed, so the tables after it stay with their workspaces.
-/// @param index The workspace's position, starting at 0.
-void ECSIKeys_RemoveWorkspace(usz index);
-
-/// @brief Removes the keys tables of every workspace, so the workspaces can be added again.
-void ECSIKeys_ClearWorkspaces(void);
-
-/// @brief Gets a workspace's keys table, for saving the session.
-/// @param index Position of the workspace, starting at 0.
-/// @return The table, or nullptr if the workspace has none.
-const ECSValue *ECSIKeys_GetWorkspace(usz index);
+SHUWUR SHUResult ECSIKeys_SetWorkspace(usz index, const ECSValue *keys);
 
 /// @brief Reports the keys of every keys table that run a function its owner does not have, though the owner runs (ECSIPlugins_OwnerRuns), so a misspelt name is noticed. Call it once the session is built.
 void ECSIKeys_ReportUnknownFunctions(void);

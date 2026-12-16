@@ -31,8 +31,9 @@ const char *ECSIMenus_WhyNot(const char *function, ECSPanel panel);
 /// the main loop, after the popups of hidden panels close.
 void ECSIMenus_Update(void);
 
-/// @brief Gets how long until the tooltip of a menu's entry is due, so the main loop wakes for it.
-/// @return The milliseconds, 0 if it is due, or -1 if none waits.
+/// @brief Gets how long until the tooltip of a menu's entry is due, so the main loop wakes for it. Once it is due, it asks for a frame, which shows it.
+/// Call it before ECSIWindow_GetFrameWait, which then counts that frame.
+/// @return The milliseconds, or -1 if none waits or it is due.
 i32 ECSIMenus_GetWait(void);
 
 /// @brief Closes the menu of a panel of the plugin, as its entries run the plugin's code.

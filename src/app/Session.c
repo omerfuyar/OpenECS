@@ -538,7 +538,7 @@ static SHUResult ECSISession_ReadWorkspace(ECSISessionReader *reader, const ECSV
     SHU_ReturnResult(result);
 
     // the keys go with the workspace just added, at its position
-    return ECSIKeys_InsertWorkspace(index, ECSValue_GetTableField(saved, "keys"));
+    return ECSIKeys_SetWorkspace(index, ECSValue_GetTableField(saved, "keys"));
 }
 
 /// @brief Builds the workspaces of a checked preset or session.
@@ -583,7 +583,6 @@ static void ECSISession_ResetBound(void)
     SDL_free(preset);
 
     ECSILayout_Clear();
-    ECSIKeys_ClearWorkspaces();
 
     if (ECSISession_ReadWorkspaces(SESSION.origin, info.file))
     {
@@ -1459,19 +1458,6 @@ SHUResult ECSISession_Build(ECSValue *retSession)
     result = result ? result : ECSIPlugins_GetDisabled(field);
     result = result ? result : ECSValue_SetTableField(retSession, "workspaces", &field);
     result = result ? result : ECSILayout_Save(field, &current);
-
-    // the layout knows nothing of keys, so each workspace's keys are added to it
-    for (usz i = 0; !result && i < ECSValue_GetListCount(field); i++)
-    {
-        const ECSValue *keys = ECSIKeys_GetWorkspace(i);
-        ECSValue *copy = nullptr;
-
-        if (keys != nullptr)
-        {
-            result = ECSValue_SetTableField((ECSValue *)ECSValue_GetListItem(field, i), "keys", &copy);
-            result = result ? result : ECSValue_Copy(copy, keys);
-        }
-    }
 
     result = result ? result : ECSValue_SetTableField(retSession, "currentWorkspace", &field);
 

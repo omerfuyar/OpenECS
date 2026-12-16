@@ -77,14 +77,14 @@ static struct
 {
     u32 prefixKey;
     u32 prefixModifiers;
-    bool prefixDirty;                // ecs.prefix changed and is read again at the next key press
-    ECSIKeyBinding *prefixKeys;      // stb_ds array of the keys after the prefix, merged from every layer
-    ECSIParsedBinding *bindings;     // stb_ds array of the bindings of the keys tables in effect and of the plugins, parsed from their texts
-    bool tablesDirty;                // the keys tables or the plugins' bindings changed, so the keys after the prefix and the bindings are read again
-    usz tablesWorkspace;             // the workspace whose keys they include
-    ECSIPanelBinding *panelBindings; // stb_ds array of plugins' default keys for the whole tool, their panel types or all of them, and after the prefix with the scope "prefix"
-    ECSValue *presetKeys;            // the preset's keys table, or nullptr
-    ECSValue **workspaceKeys;        // stb_ds array of each workspace's keys table; nullptr for none
+    bool prefixDirty;                    // ecs.prefix changed and is read again at the next key press
+    ECSIKeyBinding *prefixKeys;          // stb_ds array of the keys after the prefix, merged from every layer
+    ECSIParsedBinding *bindings;         // stb_ds array of the bindings of the keys tables in effect and of the plugins, parsed from their texts
+    bool tablesDirty;                    // the keys tables or the plugins' bindings changed, so the keys after the prefix and the bindings are read again
+    usz tablesWorkspace;                 // the workspace whose keys they include
+    const ECSValue *tablesWorkspaceKeys; // and its keys table then; a table at a freed one's address comes from ECSIKeys_SetWorkspace, which sets tablesDirty
+    ECSIPanelBinding *panelBindings;     // stb_ds array of plugins' default keys for the whole tool, their panel types or all of them, and after the prefix with the scope "prefix"
+    ECSValue *presetKeys;                // the preset's keys table, or nullptr
 } KEYS = {0};
 
 /// @brief Reads the core prefix from the setting ecs.prefix if the setting changed. Its value is always a key combination, because key settings take nothing else.
@@ -180,7 +180,7 @@ static void ECSIKeys_GetTables(ECSIKeysTable retTables[OPENECS_KEYS_TABLE_COUNT]
     usz workspace = ECSILayout_GetCurrentIndex();
     retTables[0] = (ECSIKeysTable){ECSISettings_GetKeys(ECSISettingsLayer_Core), ECSIKeysLayer_Default, false};
     retTables[1] = (ECSIKeysTable){KEYS.presetKeys, ECSIKeysLayer_Preset, false};
-    retTables[2] = (ECSIKeysTable){workspace < arrlenu(KEYS.workspaceKeys) ? KEYS.workspaceKeys[workspace] : nullptr, ECSIKeysLayer_Preset, true};
+    retTables[2] = (ECSIKeysTable){ECSILayout_GetWorkspaceKeys(workspace), ECSIKeysLayer_Preset, true};
     retTables[3] = (ECSIKeysTable){ECSISettings_GetKeys(ECSISettingsLayer_User), ECSIKeysLayer_User, false};
 }
 
@@ -258,14 +258,17 @@ static void ECSIKeys_ReadField(const char *name, const ECSValue *field, void *us
 static void ECSIKeys_ReadTables(void)
 {
     usz workspace = ECSILayout_GetCurrentIndex();
+    const ECSValue *workspaceKeys = ECSILayout_GetWorkspaceKeys(workspace);
 
-    if (!KEYS.tablesDirty && workspace == KEYS.tablesWorkspace)
+    // a workspace that goes takes its table with it, so the current one's table may change though its position stays
+    if (!KEYS.tablesDirty && workspace == KEYS.tablesWorkspace && workspaceKeys == KEYS.tablesWorkspaceKeys)
     {
         return;
     }
 
     KEYS.tablesDirty = false;
     KEYS.tablesWorkspace = workspace;
+    KEYS.tablesWorkspaceKeys = workspaceKeys;
     ECSIKeys_FreeBindings(&KEYS.prefixKeys);
     arrfree(KEYS.bindings);
     ECSIKeysTable tables[OPENECS_KEYS_TABLE_COUNT];
@@ -605,55 +608,15 @@ SHUResult ECSIKeys_SetPreset(const ECSValue *keys)
     return ECSValue_Copy(KEYS.presetKeys, keys);
 }
 
-SHUResult ECSIKeys_InsertWorkspace(usz index, const ECSValue *keys)
+SHUResult ECSIKeys_SetWorkspace(usz index, const ECSValue *keys)
 {
-    ECSValue *copy = nullptr;
-
     if (keys != nullptr)
     {
         ECSIKeys_CheckKeys(keys, "a workspace");
-        SHU_ReturnResult(ECSValue_Create(&copy));
-        SHU_ReturnResult(ECSValue_Copy(copy, keys), ECSValue_Destroy(&copy););
-    }
-
-    // the workspaces before it that have no table get none, so the positions match
-    while (arrlenu(KEYS.workspaceKeys) < index)
-    {
-        arrput(KEYS.workspaceKeys, nullptr);
     }
 
     KEYS.tablesDirty = true;
-    // arrins of stb_ds does not compile cleanly with sign warnings, so the gap is opened by hand
-    arrput(KEYS.workspaceKeys, copy);
-    SDL_memmove(&KEYS.workspaceKeys[index + 1], &KEYS.workspaceKeys[index], (arrlenu(KEYS.workspaceKeys) - 1 - index) * sizeof(ECSValue *));
-    KEYS.workspaceKeys[index] = copy;
-    return SHUResult_Ok;
-}
-
-void ECSIKeys_RemoveWorkspace(usz index)
-{
-    if (index < arrlenu(KEYS.workspaceKeys))
-    {
-        ECSValue_Destroy(&KEYS.workspaceKeys[index]);
-        arrdel(KEYS.workspaceKeys, index);
-        KEYS.tablesDirty = true;
-    }
-}
-
-void ECSIKeys_ClearWorkspaces(void)
-{
-    for (usz i = 0; i < arrlenu(KEYS.workspaceKeys); i++)
-    {
-        ECSValue_Destroy(&KEYS.workspaceKeys[i]);
-    }
-
-    arrfree(KEYS.workspaceKeys);
-    KEYS.tablesDirty = true;
-}
-
-const ECSValue *ECSIKeys_GetWorkspace(usz index)
-{
-    return index < arrlenu(KEYS.workspaceKeys) ? KEYS.workspaceKeys[index] : nullptr;
+    return ECSILayout_SetWorkspaceKeys(index, keys);
 }
 
 void ECSIKeys_ReportUnknownFunctions(void)
@@ -662,9 +625,9 @@ void ECSIKeys_ReportUnknownFunctions(void)
     ECSIValue_TableForEachField(KEYS.presetKeys, ECSIKeys_ReportField, "the preset");
     ECSIValue_TableForEachField(ECSISettings_GetKeys(ECSISettingsLayer_User), ECSIKeys_ReportField, "the user's settings");
 
-    for (usz i = 0; i < arrlenu(KEYS.workspaceKeys); i++)
+    for (usz i = 0; i < ECSWorkspace_GetCount(); i++)
     {
-        ECSIValue_TableForEachField(KEYS.workspaceKeys[i], ECSIKeys_ReportField, "a workspace of the preset");
+        ECSIValue_TableForEachField(ECSILayout_GetWorkspaceKeys(i), ECSIKeys_ReportField, "a workspace of the preset");
     }
 }
 
@@ -693,13 +656,7 @@ void ECSIKeys_Terminate(void)
         ECSIKeys_FreePanelBinding(&KEYS.panelBindings[i]);
     }
 
-    for (usz i = 0; i < arrlenu(KEYS.workspaceKeys); i++)
-    {
-        ECSValue_Destroy(&KEYS.workspaceKeys[i]);
-    }
-
     arrfree(KEYS.panelBindings);
-    arrfree(KEYS.workspaceKeys);
     ECSValue_Destroy(&KEYS.presetKeys);
     SDL_zero(KEYS);
 }
