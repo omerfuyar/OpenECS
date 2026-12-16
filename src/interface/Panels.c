@@ -50,6 +50,7 @@ static void ECSIPanelType_Free(ECSIPanelType *type)
     SDL_free((char *)type->desc.name);
     SDL_free((char *)type->desc.title);
     SDL_free((char *)type->desc.open);
+    SDL_free((char *)type->desc.category);
     SDL_free(type);
 }
 
@@ -1274,6 +1275,7 @@ SHUResult ECSPanelType_List(ECSValue *retList)
         }
 
         result = result ? result : ECSIPanel_SetStringField(entry, "title", types[i]->desc.title);
+        result = result || types[i]->desc.category == nullptr ? result : ECSIPanel_SetStringField(entry, "category", types[i]->desc.category);
         result = result ? result : ECSIPanel_SetStringField(entry, "plugin", ECSIPlugin_GetName(types[i]->plugin));
         result = result ? result : ECSIPanel_SetStringField(entry, "description", ECSIPlugin_GetDescription(types[i]->plugin));
     }
@@ -1365,6 +1367,7 @@ SHUResult ECSIPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc,
     ECSIPanelType *type = SDL_calloc(1, sizeof(ECSIPanelType));
     char *title = SDL_strdup(desc->title == nullptr ? fullName : desc->title);
     char *open = desc->open == nullptr ? nullptr : SDL_strdup(desc->open);
+    char *category = desc->category == nullptr || desc->category[0] == '\0' ? nullptr : SDL_strdup(desc->category);
 
     for (usz i = 0; type != nullptr && i < desc->redrawOnCount; i++)
     {
@@ -1376,13 +1379,15 @@ SHUResult ECSIPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc,
         }
     }
 
-    if (type == nullptr || title == nullptr || (desc->open != nullptr && open == nullptr) || arrlenu(type->redrawOn) != desc->redrawOnCount)
+    if (type == nullptr || title == nullptr || (desc->open != nullptr && open == nullptr) || (desc->category != nullptr && desc->category[0] != '\0' && category == nullptr) ||
+        arrlenu(type->redrawOn) != desc->redrawOnCount)
     {
         if (type != nullptr)
         {
             type->desc.name = fullName;
             type->desc.title = title;
             type->desc.open = open;
+            type->desc.category = category;
             ECSIPanelType_Free(type);
         }
         else
@@ -1390,6 +1395,7 @@ SHUResult ECSIPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc,
             SDL_free(fullName);
             SDL_free(title);
             SDL_free(open);
+            SDL_free(category);
         }
 
         return SHUResult_ErrAllocation;
@@ -1400,6 +1406,7 @@ SHUResult ECSIPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc,
     type->desc.name = fullName;
     type->desc.title = title;
     type->desc.open = open;
+    type->desc.category = category;
     type->desc.redrawOn = (const char *const *)redrawOn;
     shput(PANELS.types, fullName, type);
 

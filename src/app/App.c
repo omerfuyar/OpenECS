@@ -333,7 +333,10 @@ static void ECSIApp_LoadPlugins(const ECSIPresetInfo *preset)
     }
 
     // the folders are kept, as plugins are enabled later too
-    ECSIPlugins_SetToolFolder(preset->pluginsFolder);
+    // the menu Panel lists the plugins by folder: the tool's, named as its preset is, then OpenECS's own, then the user's (DESIGN 6.8)
+    const char *menuFolders[] = {preset->pluginsFolder, APP.firstPartyPlugins, APP.userPlugins};
+    const char *menuLabels[] = {preset->name != nullptr ? preset->name : "tool", "std", "user"};
+    ECSIPlugins_SetMenuFolders(menuFolders, menuLabels, SDL_arraysize(menuFolders));
     const char *const *folders = APP.pluginFolders;
     const char *candidates[] = {preset->pluginsFolder, APP.userPlugins, APP.firstPartyPlugins};
     const char *origins[] = {"tool", "user", "openecs"};

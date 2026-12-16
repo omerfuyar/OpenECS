@@ -1733,6 +1733,7 @@ static int ECSIBindings_PanelRegisterType(lua_State *state)
     lua_getfield(state, 1, "stateVersion");
     lua_getfield(state, 1, "continuous");
     lua_getfield(state, 1, "open");
+    lua_getfield(state, 1, "category");
 
     // the event names stay alive in their table while the type is registered, which copies them
     const char **redrawOn = nullptr;
@@ -1762,12 +1763,13 @@ static int ECSIBindings_PanelRegisterType(lua_State *state)
     lua_pop(state, 1);
 
     ECSPanelTypeDesc desc = {
-        .name = ECSILua_CheckString(state, -6),
-        .title = ECSILua_OptString(state, -5, nullptr),
-        .open = ECSILua_OptString(state, -1, nullptr),
-        .surface = SDL_strcmp(ECSILua_OptString(state, -4, "pixels"), "gpu") == 0 ? ECSSurfaceType_Gpu : ECSSurfaceType_Pixels,
-        .stateVersion = (u32)ECSILua_OptInteger(state, -3, 0),
-        .continuous = lua_toboolean(state, -2),
+        .name = ECSILua_CheckString(state, -7),
+        .title = ECSILua_OptString(state, -6, nullptr),
+        .category = ECSILua_OptString(state, -1, nullptr),
+        .open = ECSILua_OptString(state, -2, nullptr),
+        .surface = SDL_strcmp(ECSILua_OptString(state, -5, "pixels"), "gpu") == 0 ? ECSSurfaceType_Gpu : ECSSurfaceType_Pixels,
+        .stateVersion = (u32)ECSILua_OptInteger(state, -4, 0),
+        .continuous = lua_toboolean(state, -3),
         .redrawOn = redrawOn,
         .redrawOnCount = arrlenu(redrawOn),
         .Create = ECSIBindings_PanelCreate,

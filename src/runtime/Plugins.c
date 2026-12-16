@@ -105,7 +105,11 @@ static struct
         u64 value; // how often it happened
     } *errors;     // stb_ds hash map with copied keys
     ECSIPluginHooks hooks;
-    char *toolFolder; // the preset's own plugins folder, ending with a separator, or nullptr
+    struct
+    {
+        char *folder; // ends with a separator
+        char *label;
+    } *menuFolders; // stb_ds array, in the order of the menu Panel (DESIGN 6.8)
     struct
     {
         SDL_SharedObject *library;
@@ -944,7 +948,7 @@ void ECSIPlugins_Unload(void)
     shfree(PLUGINS.plugins);
     shfree(PLUGINS.errors);
     arrfree(PLUGINS.loading);
-    SDL_free(PLUGINS.toolFolder);
+    ECSIPlugins_SetMenuFolders(nullptr, nullptr, 0);
     SDL_zero(PLUGINS);
 }
 
@@ -969,38 +973,58 @@ const char *ECSIPlugin_GetName(ECSPlugin plugin)
     return plugin->name;
 }
 
-void ECSIPlugins_SetToolFolder(const char *folder)
+void ECSIPlugins_SetMenuFolders(const char *const *folders, const char *const *labels, usz count)
 {
-    SDL_free(PLUGINS.toolFolder);
-    PLUGINS.toolFolder = nullptr;
-
-    if (folder == nullptr || folder[0] == '\0')
+    for (usz i = 0; i < arrlenu(PLUGINS.menuFolders); i++)
     {
-        return;
+        SDL_free(PLUGINS.menuFolders[i].folder);
+        SDL_free(PLUGINS.menuFolders[i].label);
     }
 
-    usz length = SDL_strlen(folder);
-    bool ended = ECSPath_IsSeparator(folder[length - 1]);
+    arrfree(PLUGINS.menuFolders);
 
-    if (ended)
+    for (usz i = 0; i < count; i++)
     {
-        PLUGINS.toolFolder = SDL_strdup(folder);
-    }
-    else if (SDL_asprintf(&PLUGINS.toolFolder, "%s/", folder) < 0)
-    {
-        PLUGINS.toolFolder = nullptr;
+        if (folders[i] == nullptr || folders[i][0] == '\0')
+        {
+            continue;
+        }
+
+        usz length = SDL_strlen(folders[i]);
+        char *folder = nullptr;
+
+        if (ECSPath_IsSeparator(folders[i][length - 1]) ? (folder = SDL_strdup(folders[i])) == nullptr : SDL_asprintf(&folder, "%s/", folders[i]) < 0)
+        {
+            continue;
+        }
+
+        char *label = SDL_strdup(labels[i]);
+
+        if (label == nullptr)
+        {
+            SDL_free(folder);
+            continue;
+        }
+
+        arrput(PLUGINS.menuFolders, ((typeof(*PLUGINS.menuFolders)){.folder = folder, .label = label}));
     }
 }
 
-bool ECSIPlugin_IsFromTool(ECSPlugin plugin)
+usz ECSIPlugin_GetMenuFolder(ECSPlugin plugin, const char **retLabel)
 {
-    if (plugin == nullptr || plugin->folder == nullptr || PLUGINS.toolFolder == nullptr)
+    SDL_assert(retLabel != nullptr);
+    *retLabel = nullptr;
+
+    for (usz i = 0; plugin != nullptr && plugin->folder != nullptr && i < arrlenu(PLUGINS.menuFolders); i++)
     {
-        return false;
+        if (SDL_strncmp(plugin->folder, PLUGINS.menuFolders[i].folder, SDL_strlen(PLUGINS.menuFolders[i].folder)) == 0)
+        {
+            *retLabel = PLUGINS.menuFolders[i].label;
+            return i;
+        }
     }
 
-    usz length = SDL_strlen(PLUGINS.toolFolder);
-    return SDL_strncmp(plugin->folder, PLUGINS.toolFolder, length) == 0;
+    return arrlenu(PLUGINS.menuFolders);
 }
 
 const char *ECSIPlugin_FindByPath(const char *path, usz *retFolderLength)

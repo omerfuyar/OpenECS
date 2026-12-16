@@ -451,6 +451,7 @@ function Popup:setItems(items) end
 ---@class ecs.PanelTypeDesc
 ---@field name string The local name, such as "view"; the type is "canvas.view".
 ---@field title? string The default title of tabs and menus.
+---@field category? string The submenu of the menu Panel that lists the type within its plugins' folder, such as "Tiles". Missing: Other.
 ---@field open? string A function that shows a panel of the type, which the menu Panel runs, such as one that opens it beside another. Missing: the menu focuses one in the current workspace, or opens one.
 ---@field surface? "pixels"|"gpu" "pixels" if missing; "gpu" gives draw a GPU texture, which the gpu standard plugin draws into.
 ---@field stateVersion? integer The version of the saved state.
@@ -477,6 +478,7 @@ function ecs.panel.registerType(desc) end
 ---@field title string Its default title.
 ---@field plugin string The name of the plugin that registered it.
 ---@field description string That plugin's description, from its manifest.
+---@field category? string The submenu of the menu Panel that it names, if any.
 
 ---Lists the registered panel types, so a plugin can offer to open them.
 ---@return ecs.PanelTypeEntry[] types Sorted by plugin, then by title.
