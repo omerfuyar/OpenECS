@@ -4302,7 +4302,7 @@ SHUResult ECSIServices_DeclareSettings(void)
     ECSSettingDesc desc = {
         .name = OPENECS_LOG_SERVICE_ERRORS,
         .type = ECSSettingType_Bool,
-        .description = "Log the failures that services give their callers, such as a file that cannot be read",
+        .description = "Log service call errors (such as missing files or invalid arguments)",
         .Changed = ECSIServices_LogErrorsChanged,
     };
     SHU_ReturnResult(ECSISettings_DeclareCore(&desc));

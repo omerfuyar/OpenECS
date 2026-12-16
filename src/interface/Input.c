@@ -1153,7 +1153,7 @@ SHUResult ECSIInput_Initialize(void)
     ECSSettingDesc focus = {
         .name = "ecs.focus",
         .type = ECSSettingType_Choice,
-        .description = "How focus follows the pointer: click or hover",
+        .description = "How panel focus follows the pointer (click or hover)",
         .choices = OPENECS_FOCUS_CHOICES,
     };
 

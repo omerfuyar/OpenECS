@@ -585,7 +585,7 @@ SHUResult ECSIKeys_Initialize(void)
     ECSSettingDesc prefix = {
         .name = "ecs.prefix",
         .type = ECSSettingType_Key,
-        .description = "The key combination before a core action",
+        .description = "Prefix key chord pressed before core key bindings",
         .Changed = ECSIKeys_PrefixChanged,
     };
 
