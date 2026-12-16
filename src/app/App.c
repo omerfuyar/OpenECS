@@ -841,14 +841,14 @@ void ECSIApp_Start(const ECSIArguments *arguments)
 
     char *coreSettingsPath = nullptr;
     ECSIApp_ExitOnFailure(SDL_asprintf(&coreSettingsPath, "%s%s", SDL_GetBasePath(), OPENECS_CORE_SETTINGS_FILE) < 0 ? SHUResult_ErrAllocation : SHUResult_Ok, "finding the core's settings", nullptr);
-    ECSIApp_ExitOnFailure(ECSISettings_Initialize(coreSettingsPath, ECSValue_GetTableField(APP.preset.file, "settings"), ECSIApp_GetPresetSource(), APP.folder, APP.toolFolder), "reading the settings", nullptr);
+    ECSIApp_ExitOnFailure(ECSISettings_Initialize(coreSettingsPath, ECSValue_GetTableField(APP.preset.file, "settings"), ECSValue_GetTableField(APP.preset.file, "themes"), ECSIApp_GetPresetSource(), APP.folder, APP.toolFolder), "reading the settings", nullptr);
     SDL_free(coreSettingsPath);
 
     // with ecs.keepSession, the tool's last session replaces the preset; a fresh run's folder has none
     if (APP.sessionPath == nullptr && ECSISettings_PeekBool(OPENECS_KEEP_SESSION, false) && APP.lastSession != nullptr && SDL_GetPathInfo(APP.lastSession, nullptr) && ECSIApp_CheckLastSession())
     {
         ECSIApp_UseSession(APP.lastSession);
-        ECSIApp_ExitOnFailure(ECSISettings_SetPreset(ECSValue_GetTableField(APP.preset.file, "settings"), ECSIApp_GetPresetSource()), "reading the session's settings", APP.sessionPath);
+        ECSIApp_ExitOnFailure(ECSISettings_SetPreset(ECSValue_GetTableField(APP.preset.file, "settings"), ECSValue_GetTableField(APP.preset.file, "themes"), ECSIApp_GetPresetSource()), "reading the session's settings", APP.sessionPath);
     }
 
     ECSSettingDesc keepSession = {.name = OPENECS_KEEP_SESSION, .type = ECSSettingType_Bool, .description = "Save the tool's session when it quits, and start from it the next time"};

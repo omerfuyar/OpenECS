@@ -45,7 +45,7 @@ return {
 
 ### 12.4 Themes
 
-- A theme is a named set of settings, usually the core's colours. The core's settings file holds these, in its `themes` table; the user's settings file can add to them, or add themes:
+- A theme is a named set of settings, usually the core's colours. The core's settings file holds these, in its `themes` table; a preset and the user's settings file can add to them, or add themes:
 
   | Theme               | Is                                                                                       |
   | ------------------- | ---------------------------------------------------------------------------------------- |
@@ -73,7 +73,7 @@ return {
   | `panel`                      | What a panel's view is drawn on.                                                                     |
   | `card`                       | Raised cards and sections, such as a folding group of settings, a subtle step from `panel` in both dark and light themes. |
   | `field`                      | What the user types into or sets: fields, check boxes, and the tracks of sliders and scroll bars.    |
-  | `button`, `buttonHover`      | Buttons and the other controls that are clicked, and one under the pointer.                          |
+  | `button`, `buttonHover`      | Buttons and the other controls that are clicked, and one under the pointer, a shade of `accent`.  |
   | `hover`                      | A row, item or menu entry under the pointer, a shade of `accent` distinct from `card`.               |
   | `selected`                   | The chosen item, menu entry or text.                                                                 |
   | `accent`                     | The focus, links, keys, headings and what is on, such as a pressed button.                           |
@@ -121,6 +121,7 @@ return {
   pluginsDir = "plugins",                    -- optional extra plugin directory
   open = "canvas.open",                      -- receives files from the command line
   settings = { ["canvas.grid"] = true },
+  themes = { canvas = { ["ecs.colorAccent"] = "#4C8BF5" } }, -- named themes added by the tool (12.4)
   keys = { ["Ctrl+N"] = "canvas.new" },      -- keys for the whole tool (7.8)
   menus = { "File", "Edit", "Panel", "Window" }, -- the title bar's menus, in order (6.11)
   workspaces = {
@@ -137,7 +138,7 @@ return {
 }
 ```
 
-- `format`, `name`, `version`, `app` with its `id` and `name`, `depends` and `workspaces` are required. Every field is checked when the file is read: a missing or wrong field, or one the format does not know, stops the start with an error that names its path (9.3).
+- `format`, `name`, `version`, `app` with its `id` and `name`, `depends` and `workspaces` are required. Every field is checked when the file is read: a missing or wrong field, or one the format does not know, stops the start with an error that names its path (9.3). A preset may also declare `themes` (12.4), which merges into `ecs.theme`'s choices before user overrides.
 - A layout node is a split (`split` plus its children) or a group (`panels`, and optionally `shown` and `locked`). A split's child has a fixed `size` in layout units or a `share`.
 - A workspace can have its own `keys`, a keys table (7.8).
 - A panel's saved state is its `state` field, and the state's version is `stateVersion`.
