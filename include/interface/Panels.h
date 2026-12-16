@@ -223,6 +223,10 @@ void ECSIPanel_PostEvent(ECSPanel panel, const ECSPanelEvent *event);
 /// @param panel The panel, or nullptr.
 void ECSIPanels_SetPointer(ECSPanel panel);
 
+/// @brief Sets the pointer's shape, if it changed: a panel's, or the core's own, such as over a divider.
+/// @param cursor The shape.
+void ECSIPanels_ShowCursor(ECSCursor cursor);
+
 /// @brief Checks whether a panel accepts dropped data of a type. A faulted or closed panel accepts nothing.
 /// @param panel The panel.
 /// @param type The data's type.

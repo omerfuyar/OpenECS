@@ -170,7 +170,7 @@ void ECSILayout_GroupSetLocked(ECSINode *group, bool locked);
 void ECSILayout_NodeDestroy(ECSINode **node);
 
 /// @brief Adds a workspace, among the others in the order of their numbers. Its trees are tidied, and a pop-out root without panels is left out. The shown workspace
-/// stays shown. Its keys table goes in with ECSIKeys_InsertWorkspace, at the position it gets.
+/// stays shown. It has no keys table until ECSIKeys_SetWorkspace gives it one.
 /// @param name Name of the workspace.
 /// @param number Its number, from 1; 0, or a number that another has, gives the lowest free one.
 /// @param roots The main window's root, then one for each pop-out window. The workspace owns their trees from now on, also when it fails.
@@ -204,6 +204,17 @@ SHUWUR SHUResult ECSILayout_Save(ECSValue *retWorkspaces, usz *retCurrent);
 /// @brief Gets the current workspace.
 /// @return Its position, starting at 0.
 usz ECSILayout_GetCurrentIndex(void);
+
+/// @brief Gives a workspace its keys table (7.8), in place of the one it had; the workspace keeps a copy, and frees it when it goes.
+/// @param index The workspace's position, from 0.
+/// @param keys The keys table, or nullptr for none.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSILayout_SetWorkspaceKeys(usz index, const ECSValue *keys);
+
+/// @brief Gets a workspace's keys table (7.8).
+/// @param index The workspace's position, from 0.
+/// @return The table, or nullptr if the workspace has none or there is no such workspace. Valid until the workspace goes or gets another table.
+const ECSValue *ECSILayout_GetWorkspaceKeys(usz index);
 
 /// @brief Gets the roots of the current workspace: the main window's, then the pop-out windows', in the order they were made.
 /// @param retCount Gets the number of roots; 0 if there is no workspace.

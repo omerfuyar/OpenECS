@@ -78,6 +78,12 @@ static SHUResult ECSITooltips_Show(ECSPanel panel, ECSPopup from, f32 x, f32 y, 
 
 #pragma endregion Source Only
 
+void ECSITooltips_Initialize(void)
+{
+    // a popup that closes hides the tooltip it showed, which Popups cannot call itself
+    ECSIPopups_SetClose(ECSITooltips_PopupClosed);
+}
+
 void ECSITooltips_ShowCore(ECSPanel panel, f32 x, f32 y, f32 height, const char *text, const char *keys)
 {
     SDL_assert(panel != nullptr);
@@ -114,6 +120,7 @@ bool ECSITooltips_Get(const char **retText, const char **retKeys)
 void ECSITooltips_Terminate(void)
 {
     ECSITooltips_Hide();
+    ECSIPopups_SetClose(nullptr);
     SDL_free(TOOLTIPS.text);
     SDL_free(TOOLTIPS.keys);
     SDL_zero(TOOLTIPS);

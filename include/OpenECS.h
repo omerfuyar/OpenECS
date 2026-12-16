@@ -1070,7 +1070,7 @@ OPENECS_EXPORT ECSPanel ECSLayout_FindPanel(u32 id);
 /// @lua ecs.layout.findByType
 OPENECS_EXPORT ECSPanel ECSLayout_FindByType(const char *type);
 
-/// @brief Counts the workspaces. Their numbers may have gaps, as a workspace left without panels goes: ECSWorkspace_GetName tells which numbers have one. Main thread only.
+/// @brief Counts the workspaces. Their numbers may have gaps, as a workspace left without panels goes: ECSWorkspace_List gives the numbers they have. Main thread only.
 /// @return Number of workspaces.
 /// @lua ecs.workspace.getCount
 OPENECS_EXPORT usz ECSWorkspace_GetCount(void);
@@ -1085,6 +1085,12 @@ OPENECS_EXPORT usz ECSWorkspace_GetCurrent(void);
 /// @return The name, or nullptr if there is no such workspace. Valid until the workspace goes away.
 /// @lua ecs.workspace.getName
 OPENECS_EXPORT const char *ECSWorkspace_GetName(usz number);
+
+/// @brief Lists the workspaces, in the order of their numbers, so a plugin finds every workspace without asking each number. Main thread only.
+/// @param retList The value to set to a list. Each entry is a table: number, from 1, and name.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+/// @lua ecs.workspace.list
+OPENECS_EXPORT SHUWUR SHUResult ECSWorkspace_List(ECSValue *retList);
 
 /// @brief Switches to a workspace. Main thread only.
 /// @param number Number of the workspace, from 1 to 10: ECSWorkspace_Switch(10) switches to workspace 10. A number that no workspace has makes an empty one, which goes

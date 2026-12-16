@@ -1,6 +1,4 @@
 #include "interface/Window.h"
-#include "interface/Menus.h"
-#include "interface/Tooltips.h"
 
 #include "base/Log.h"
 #include "base/Profile.h"
@@ -231,8 +229,11 @@ static struct
     ECSIOSWindow **windows;    // stb_ds array: the main window, then the pop-out windows
     ECSIGpu gpu;               // kept from ECSIWindow_Terminate to ECSIWindow_DestroyDevice
     ECSIOSWindow *eventWindow; // the OS window of the pointer event being handled; positions are in its layout units
-    ECSPopup eventPopup;       // the popup whose SDL popup window has the pointer event being handled, or nullptr
-    bool noPopupWindows;       // the video driver has no popup windows, so popups are drawn inside the OS windows
+    f32 pointerX;              // the pointer's last position in the OS window of its event, in layout units
+    f32 pointerY;
+    bool pointerKnown;   // the pointer moved or pressed over a window of the tool
+    ECSPopup eventPopup; // the popup whose SDL popup window has the pointer event being handled, or nullptr
+    bool noPopupWindows; // the video driver has no popup windows, so popups are drawn inside the OS windows
     ECSIOSWindow *gripWindow;
     ECSIOSWindow *dropWindow; // the OS window where the dragged panel lands, or nullptr for a pop-out
     ECSIOSWindow *menuWindow; // the OS window that shows the menus
@@ -282,9 +283,6 @@ static struct
         ECSIDrop drop;      // where it lands if no other OS window takes it: a pop-out, or nowhere when it is alone in its OS window already
         u64 until;          // when it lands there
     } pending;
-
-    SDL_Cursor *cursors[SDL_SYSTEM_CURSOR_COUNT]; // made when first used
-    SDL_SystemCursor cursor;                      // the pointer's shape now
 
     ECSIMenuView *menus; // stb_ds array of the open menus: the first menu, then its submenus, as deep as they go
 
@@ -943,47 +941,6 @@ static void ECSIWindow_ArmDrag(ECSPanel panel, f32 x, f32 y)
     WINDOW.dragPanel = panel;
     WINDOW.dragStartX = x;
     WINDOW.dragStartY = y;
-}
-
-/// @brief Sets the pointer's shape, if it changed.
-/// @brief Gives the system's shape of the pointer for a panel's.
-static SDL_SystemCursor ECSIWindow_SystemCursorOf(ECSCursor cursor)
-{
-    static const SDL_SystemCursor SHAPES[ECSCursor_Count] = {
-        SDL_SYSTEM_CURSOR_DEFAULT,
-        SDL_SYSTEM_CURSOR_TEXT,
-        SDL_SYSTEM_CURSOR_POINTER,
-        SDL_SYSTEM_CURSOR_MOVE,
-        SDL_SYSTEM_CURSOR_EW_RESIZE,
-        SDL_SYSTEM_CURSOR_NS_RESIZE,
-        SDL_SYSTEM_CURSOR_CROSSHAIR,
-        SDL_SYSTEM_CURSOR_NOT_ALLOWED,
-    };
-
-    return cursor >= ECSCursor_Default && cursor < ECSCursor_Count ? SHAPES[cursor] : SDL_SYSTEM_CURSOR_DEFAULT;
-}
-
-static void ECSIWindow_SetCursor(SDL_SystemCursor cursor)
-{
-    if (cursor == WINDOW.cursor)
-    {
-        return;
-    }
-
-    if (WINDOW.cursors[cursor] == nullptr)
-    {
-        WINDOW.cursors[cursor] = SDL_CreateSystemCursor(cursor);
-    }
-
-    if (WINDOW.cursors[cursor] != nullptr && SDL_SetCursor(WINDOW.cursors[cursor]))
-    {
-        WINDOW.cursor = cursor;
-    }
-}
-
-void ECSIWindow_ShowCursor(ECSCursor cursor)
-{
-    ECSIWindow_SetCursor(ECSIWindow_SystemCursorOf(cursor));
 }
 
 #pragma endregion Dragging
@@ -3161,11 +3118,6 @@ void ECSIWindow_Terminate(void)
 
     arrfree(WINDOW.menus);
 
-    for (usz i = 0; i < SDL_arraysize(WINDOW.cursors); i++)
-    {
-        SDL_DestroyCursor(WINDOW.cursors[i]);
-    }
-
     if (WINDOW.font != nullptr)
     {
         for (usz i = 0; i < arrlenu(WINDOW.sizedFonts); i++)
@@ -3334,6 +3286,22 @@ void ECSIWindow_EventToWindow(f32 *x, f32 *y)
     }
 }
 
+void ECSIWindow_SetPointer(f32 x, f32 y)
+{
+    WINDOW.pointerX = x;
+    WINDOW.pointerY = y;
+    WINDOW.pointerKnown = true;
+}
+
+bool ECSIWindow_GetPointer(f32 *retX, f32 *retY)
+{
+    SDL_assert(retX != nullptr && retY != nullptr);
+
+    *retX = WINDOW.pointerX;
+    *retY = WINDOW.pointerY;
+    return WINDOW.pointerKnown;
+}
+
 ECSPopup ECSIWindow_PopupAt(f32 x, f32 y, f32 *retX, f32 *retY)
 {
     SDL_assert(retX != nullptr);
@@ -3452,18 +3420,6 @@ i32 ECSIWindow_GetFrameWait(void)
     if (WINDOW.pending.panel != nullptr)
     {
         return ECSIWindow_MillisecondsUntil(WINDOW.pending.until);
-    }
-
-    // a menu's entry's tooltip shows once the pointer rested on it
-    i32 menuWait = ECSIMenus_GetWait();
-
-    if (menuWait == 0)
-    {
-        ECSILayout_RequestFrame();
-    }
-    else if (menuWait > 0 && !ECSILayout_WantsFrame() && !ECSIPopups_WantsFrame())
-    {
-        return menuWait;
     }
 
     // a tooltip shows once the pointer stayed on its part of the title bar
@@ -3727,21 +3683,23 @@ static ECSPanel ECSIWindow_ShownPanelOf(ECSIOSWindow *osWindow)
     return panel;
 }
 
-void ECSIWindow_SetTooltip(const char *text, const char *keys)
+bool ECSIWindow_GetTooltipPlace(ECSPanel *retPanel, f32 *retX, f32 *retY, f32 *retHeight)
 {
-    ECSIOSWindow *osWindow = WINDOW.hover.window;
-    ECSPanel panel = ECSIWindow_ShownPanelOf(osWindow);
+    SDL_assert(retPanel != nullptr && retX != nullptr && retY != nullptr && retHeight != nullptr);
 
-    // it shows below its part of the title bar, a little apart
-    if (text != nullptr && panel != nullptr && WINDOW.hover.item >= 0 && (usz)WINDOW.hover.item < arrlenu(osWindow->titleItems))
+    ECSIDrawnTitleItem item = {0};
+    ECSPanel panel = ECSIWindow_GetDueTooltip(&item) ? ECSIWindow_ShownPanelOf(WINDOW.hover.window) : nullptr;
+
+    if (panel == nullptr)
     {
-        SDL_FRect rect = osWindow->titleItems[WINDOW.hover.item].rect;
-        ECSITooltips_ShowCore(panel, rect.x - panel->x, rect.y - panel->y, rect.h + ECSIWindow_Px(2.0f), text, keys);
+        return false;
     }
-    else
-    {
-        ECSITooltips_HideCore();
-    }
+
+    *retPanel = panel;
+    *retX = item.rect.x - panel->x;
+    *retY = item.rect.y - panel->y;
+    *retHeight = item.rect.h + ECSIWindow_Px(2.0f);
+    return true;
 }
 
 void ECSIWindow_MeasureTooltip(const char *text, const char *keys, f32 *retWidth, f32 *retHeight)
@@ -3930,7 +3888,6 @@ static bool ECSIWindow_PressTitle(ECSIOSWindow *osWindow, f32 x, f32 y)
 {
     ECSIDrawnTitleItem item = {0};
     WINDOW.hover.hidden = true;
-    ECSITooltips_HideCore();
     ECSILayout_RequestFrame();
 
     // Menus handles the parts of the title bar
@@ -4092,7 +4049,6 @@ static void ECSIWindow_HoverTitle(f32 x, f32 y)
         WINDOW.hover.since = SDL_GetTicksNS();
         WINDOW.hover.due = false;
         WINDOW.hover.hidden = false;
-        ECSIWindow_SetTooltip(nullptr, nullptr);
     }
 }
 
@@ -4136,11 +4092,11 @@ static bool ECSIWindow_MoveOverDividers(f32 x, f32 y)
 
     // elsewhere, the panel under the pointer chooses its shape (ECSPanel_SetCursor)
     ECSPanel under = count == 0 && !WINDOW.dragging ? ECSILayout_PanelAt(ECSIWindow_RootOf(WINDOW.eventWindow), x, y) : nullptr;
-    ECSIWindow_SetCursor(count == 2         ? SDL_SYSTEM_CURSOR_MOVE
-                         : count == 1       ? (dividers[0].split->vertical ? SDL_SYSTEM_CURSOR_NS_RESIZE : SDL_SYSTEM_CURSOR_EW_RESIZE)
-                         : WINDOW.dragging  ? SDL_SYSTEM_CURSOR_MOVE
-                         : under != nullptr ? ECSIWindow_SystemCursorOf(under->cursor)
-                                            : SDL_SYSTEM_CURSOR_DEFAULT);
+    ECSIPanels_ShowCursor(count == 2         ? ECSCursor_Move
+                          : count == 1       ? (dividers[0].split->vertical ? ECSCursor_ResizeY : ECSCursor_ResizeX)
+                          : WINDOW.dragging  ? ECSCursor_Move
+                          : under != nullptr ? under->cursor
+                                             : ECSCursor_Default);
 
     // the dividers under the pointer, or dragged, are highlighted
     if (count != WINDOW.hoverDividerCount || WINDOW.hoverWindow != WINDOW.eventWindow || SDL_memcmp(dividers, WINDOW.hoverDividers, count * sizeof(ECSIDivider)) != 0)
@@ -4232,7 +4188,7 @@ void ECSIWindow_PointerUp(void)
 
     ECSIWindow_CancelDrag();
     WINDOW.dragDividerCount = 0;
-    ECSIWindow_SetCursor(SDL_SYSTEM_CURSOR_DEFAULT);
+    ECSIPanels_ShowCursor(ECSCursor_Default);
 }
 
 bool ECSIWindow_CancelDrag(void)

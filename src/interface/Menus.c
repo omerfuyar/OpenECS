@@ -3,7 +3,6 @@
 #include "base/Log.h"
 #include "interface/Keys.h"
 #include "interface/Layout.h"
-#include "interface/Input.h"
 #include "interface/Panels.h"
 #include "interface/Tooltips.h"
 #include "interface/Window.h"
@@ -931,9 +930,14 @@ static void ECSIMenus_MakeTooltip(void)
 {
     ECSIDrawnTitleItem item = {0};
 
-    // no tooltip covers an open menu
+    // no tooltip covers an open menu; the one made hides once its part of the title bar is pressed or the pointer leaves it
     if (arrlenu(MENUS.levels) > 0 || !ECSIWindow_GetDueTooltip(&item))
     {
+        if (MENUS.tooltipMade)
+        {
+            ECSITooltips_HideCore();
+        }
+
         MENUS.tooltipMade = false;
         return;
     }
@@ -956,16 +960,22 @@ static void ECSIMenus_MakeTooltip(void)
         function = MENUS.titleButtons[MENUS.titleSources[item.index]]->function;
     }
 
-    if (function == nullptr || ECSIServices_GetDescription(function) == nullptr)
+    ECSPanel focus = ECSILayout_GetFocus();
+    const char *label = function != nullptr && ECSIServices_GetDescription(function) != nullptr ? ECSIMenus_LabelOf(function, focus) : nullptr;
+    ECSPanel panel = nullptr;
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 height = 0.0f;
+
+    if (label == nullptr || !ECSIWindow_GetTooltipPlace(&panel, &x, &y, &height))
     {
-        ECSIWindow_SetTooltip(nullptr, nullptr);
+        ECSITooltips_HideCore();
         return;
     }
 
     // the keys after the prefix, or the key bound for the focused panel's type
-    ECSPanel focus = ECSILayout_GetFocus();
     char *keys = ECSIMenus_KeysOf(function, focus);
-    ECSIWindow_SetTooltip(ECSIMenus_LabelOf(function, focus), keys);
+    ECSITooltips_ShowCore(panel, x, y, height, label, keys);
     SDL_free(keys);
 }
 
@@ -2278,7 +2288,14 @@ i32 ECSIMenus_GetWait(void)
 
     u64 due = MENUS.tipSince + OPENECS_MENU_TOOLTIP_DELAY;
     u64 now = SDL_GetTicksNS();
-    return now >= due ? 0 : (i32)((due - now + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS);
+
+    if (now >= due)
+    {
+        ECSILayout_RequestFrame();
+        return -1;
+    }
+
+    return (i32)((due - now + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS);
 }
 
 static SHUResult ECSIMenus_CopyEntries(ECSIMenuEntry **retEntries, const ECSMenuEntry *entries, usz count, ECSPanel panel);
@@ -2382,7 +2399,7 @@ static SHUResult ECSIMenus_OpenForPanel(ECSPanel panel, const ECSMenuEntry *entr
         x = panel->x + placeX;
         y = panel->y + placeY;
     }
-    else if (ECSIInput_GetPointer(&pointerX, &pointerY) && ECSIWindow_PanelAt(pointerX, pointerY, &pointerX, &pointerY) == panel)
+    else if (ECSIWindow_GetPointer(&pointerX, &pointerY) && ECSIWindow_PanelAt(pointerX, pointerY, &pointerX, &pointerY) == panel)
     {
         x = pointerX;
         y = pointerY;

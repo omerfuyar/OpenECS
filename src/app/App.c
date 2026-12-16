@@ -421,6 +421,13 @@ static i32 ECSIApp_ShorterWait(i32 first, i32 second)
     return first < 0 || (second >= 0 && second < first) ? second : first;
 }
 
+/// @brief Gets how long the loop may wait before the window is drawn again, or a menu's entry's tooltip is due, which asks for the frame that shows it.
+static i32 ECSIApp_GetFrameWait(void)
+{
+    i32 menuWait = ECSIMenus_GetWait();
+    return ECSIApp_ShorterWait(menuWait, ECSIWindow_GetFrameWait());
+}
+
 /// @brief Starts from a session in place of the preset: the session's identity wins, so it may name another tool. A session that names its preset takes the
 /// preset's fields from it again, such as its settings and keys, and keeps what the user made (DESIGN 13.5).
 static void ECSIApp_UseSession(const char *path)
@@ -887,6 +894,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     char *icon = ECSIDesktop_FindIcon(&APP.preset, iconSource);
     ECSIWindow_SetIcon(icon);
     SDL_free(icon);
+    ECSITooltips_Initialize();
     ECSIApp_ExitOnFailure(ECSIKeys_Initialize(), "reading the keys", nullptr);
     ECSIApp_ExitOnFailure(ECSIMenus_Initialize(), "registering the core's functions", nullptr);
     ECSIApp_ExitOnFailure(ECSIInput_Initialize(), "declaring the input settings", nullptr);
@@ -1465,7 +1473,7 @@ int ECSIApp_Run(void)
     while (running)
     {
         SDL_Event event;
-        i32 wait = ECSIApp_ShorterWait(ECSIEvents_GetWait(), ECSIWindow_GetFrameWait());
+        i32 wait = ECSIApp_ShorterWait(ECSIEvents_GetWait(), ECSIApp_GetFrameWait());
         wait = ECSIApp_ShorterWait(wait, ECSITest_GetWait());
         wait = ECSIApp_ShorterWait(wait, ECSIApp_GetWatchWait());
         wait = ECSIApp_ShorterWait(wait, ECSITasks_GetWait());
@@ -1524,7 +1532,7 @@ int ECSIApp_Run(void)
         ECSIMenus_UpdateTitleBar();
 
         // while a test runs, frames are not paced, so each step of the test sees a drawn window
-        i32 frameWait = ECSIWindow_GetFrameWait();
+        i32 frameWait = ECSIApp_GetFrameWait();
 
         if (frameWait == 0 || (frameWait > 0 && ECSITest_IsRunning()))
         {

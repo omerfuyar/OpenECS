@@ -39,6 +39,7 @@ static struct
     SDL_Keymod held;            // modifiers held during the pointer events being sent
     usz nextEvent;              // index of the next event to send
     u64 resumeTicks;            // when the test goes on after test.wait, in nanoseconds
+    u64 untilTicks;             // while test.waitUntil waits, when it gives up, in nanoseconds; the test goes on after every pass until then. 0 otherwise
     usz window;                 // the OS window that input events go to, as ECSIWindow_Get counts them; 0 before test.window chooses one, which is the main window
     f32 pointerX;               // the pointer's last position
     f32 pointerY;
@@ -67,7 +68,7 @@ static struct
 /// @brief The functions of the test table that are written in Lua, which the chunk adds to the table it is given:
 /// test.match compares by contents and names the path of the first difference; test.choose runs a menu's entry with the keys, as the user does.
 static const char OPENECS_TEST_LUA[] =
-    "local test = ...\n"
+    "local test, clock, pass = ...\n"
     "local format = string.format\n"
     "local function show(value)\n"
     "  if type(value) == 'string' then return format('%q', value) end\n"
@@ -121,6 +122,21 @@ static const char OPENECS_TEST_LUA[] =
     "    if index == nil then error(format('the entry %q went away', label), 2) end\n"
     "  end\n"
     "  error(format('Down does not reach the entry %q', label), 2)\n"
+    "end\n"
+    "function test.waitUntil(done, seconds, message)\n"
+    "  if type(done) ~= 'function' then error('test.waitUntil takes a function', 2) end\n"
+    "  seconds = seconds or 10\n"
+    "  if type(seconds) ~= 'number' or seconds < 0 then error('test.waitUntil takes seconds that are not negative', 2) end\n"
+    "  local deadline = clock() + seconds\n"
+    "  local value = done()\n"
+    "  while not value do\n"
+    "    if clock() >= deadline then\n"
+    "      error(format('%swaited %g seconds in vain', message and message .. ': ' or '', seconds), 2)\n"
+    "    end\n"
+    "    pass(deadline)\n"
+    "    value = done()\n"
+    "  end\n"
+    "  return value\n"
     "end\n";
 
 /// @brief Makes an event of the type with every other field zero: a union's initializer sets only the member it names, so a field such as a key's repeat would be what the stack held.
@@ -694,6 +710,23 @@ static int ECSITest_Wait(lua_State *state)
 
     TEST.resumeTicks = SDL_GetTicksNS() + (u64)(seconds * (lua_Number)SDL_NS_PER_SECOND);
     TEST.clock += (f64)seconds;
+    return lua_yield(state, 0);
+}
+
+/// @brief clock(), for test.waitUntil: the seconds since SDL started, as the loop counts them.
+static int ECSITest_Clock(lua_State *state)
+{
+    lua_pushnumber(state, (lua_Number)SDL_GetTicksNS() / (lua_Number)SDL_NS_PER_SECOND);
+    return 1;
+}
+
+/// @brief pass(deadline), for test.waitUntil: lets the program run one pass of the loop, which runs when something happens, such as input, a
+/// timer or finished background work, or at the deadline, a time of clock().
+static int ECSITest_Pass(lua_State *state)
+{
+    lua_Number deadline = luaL_checknumber(state, 1);
+    // never 0, which means that the test does not wait until something
+    TEST.untilTicks = SDL_max((u64)(deadline * (lua_Number)SDL_NS_PER_SECOND), (u64)1);
     return lua_yield(state, 0);
 }
 
@@ -1371,8 +1404,10 @@ static SHUResult ECSITest_PushTable(lua_State *state)
     }
 
     lua_pushvalue(state, -2);
+    lua_pushcfunction(state, ECSITest_Clock);
+    lua_pushcfunction(state, ECSITest_Pass);
 
-    if (ECSILua_Call(state, 1, 0))
+    if (ECSILua_Call(state, 3, 0))
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The test's Lua functions do not load: %s", lua_tostring(state, -1));
         lua_pop(state, 2);
@@ -1595,8 +1630,10 @@ i32 ECSITest_GetWait(void)
         return -1;
     }
 
+    // test.waitUntil goes on after each pass, so the loop waits for something to happen, or for the time it gives up
+    u64 until = TEST.untilTicks != 0 ? TEST.untilTicks : TEST.resumeTicks;
     u64 now = SDL_GetTicksNS();
-    return now >= TEST.resumeTicks ? 0 : (i32)((TEST.resumeTicks - now + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS);
+    return now >= until ? 0 : (i32)((until - now + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS);
 }
 
 bool ECSITest_Step(void)
@@ -1606,7 +1643,7 @@ bool ECSITest_Step(void)
         return false;
     }
 
-    if (TEST.thread == nullptr || SDL_GetTicksNS() < TEST.resumeTicks)
+    if (TEST.thread == nullptr || (TEST.untilTicks == 0 && SDL_GetTicksNS() < TEST.resumeTicks))
     {
         return true;
     }
@@ -1633,6 +1670,7 @@ bool ECSITest_Step(void)
     lua_State *state = ECSILua_GetState();
     // frames were drawn while the test waited, so its next pixel is read from a new one
     ECSIWindow_ForgetPixels();
+    TEST.untilTicks = 0;
     TEST.resuming = true;
     int status = lua_resume(TEST.thread, state, TEST.started ? TEST.yielded : 1);
     TEST.resuming = false;

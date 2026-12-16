@@ -1,5 +1,4 @@
 #include "interface/Panels.h"
-#include "interface/Window.h"
 
 #include "base/Log.h"
 #include "base/Profile.h"
@@ -37,7 +36,27 @@ static struct
     u32 look;            // grows each time the settings change, so every panel draws again whole
     bool tabsChanged;    // a tab's title or unsaved mark changed, which a frame of the interface shows
     ECSPanel pointer;    // the panel the pointer is over, which gets PointerLeave when it leaves, or nullptr
+
+    SDL_Cursor *cursors[ECSCursor_Count]; // the system's pointer shapes, made when first used
+    ECSCursor cursor;                     // the pointer's shape now
 } PANELS = {.scale = 1.0f};
+
+/// @brief Gives the system's shape of the pointer for a panel's.
+static SDL_SystemCursor ECSIPanels_SystemCursorOf(ECSCursor cursor)
+{
+    static const SDL_SystemCursor SHAPES[ECSCursor_Count] = {
+        SDL_SYSTEM_CURSOR_DEFAULT,
+        SDL_SYSTEM_CURSOR_TEXT,
+        SDL_SYSTEM_CURSOR_POINTER,
+        SDL_SYSTEM_CURSOR_MOVE,
+        SDL_SYSTEM_CURSOR_EW_RESIZE,
+        SDL_SYSTEM_CURSOR_NS_RESIZE,
+        SDL_SYSTEM_CURSOR_CROSSHAIR,
+        SDL_SYSTEM_CURSOR_NOT_ALLOWED,
+    };
+
+    return SHAPES[cursor];
+}
 
 static void ECSIPanelType_Free(ECSIPanelType *type)
 {
@@ -360,7 +379,33 @@ void ECSIPanels_Terminate(void)
     }
 
     shfree(PANELS.types);
+
+    for (usz i = 0; i < SDL_arraysize(PANELS.cursors); i++)
+    {
+        SDL_DestroyCursor(PANELS.cursors[i]);
+    }
+
     SDL_zero(PANELS);
+}
+
+void ECSIPanels_ShowCursor(ECSCursor cursor)
+{
+    SDL_assert(cursor >= ECSCursor_Default && cursor < ECSCursor_Count);
+
+    if (cursor == PANELS.cursor)
+    {
+        return;
+    }
+
+    if (PANELS.cursors[cursor] == nullptr)
+    {
+        PANELS.cursors[cursor] = SDL_CreateSystemCursor(ECSIPanels_SystemCursorOf(cursor));
+    }
+
+    if (PANELS.cursors[cursor] != nullptr && SDL_SetCursor(PANELS.cursors[cursor]))
+    {
+        PANELS.cursor = cursor;
+    }
 }
 
 SHUResult ECSIPanel_Create(ECSPanel *retPanel, const char *typeName, const ECSValue *savedState, u32 stateVersion)
@@ -872,7 +917,7 @@ void ECSIPanels_SetPointer(ECSPanel panel)
     // the pointer takes the shape of the panel that has it now; with none, as over a divider or a tab, the core has chosen it
     if (panel != nullptr)
     {
-        ECSIWindow_ShowCursor(panel->cursor);
+        ECSIPanels_ShowCursor(panel->cursor);
     }
 }
 
@@ -1301,6 +1346,50 @@ SHUResult ECSPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc)
     return ECSIPanelType_Register(plugin, desc, nullptr);
 }
 
+/// @brief Checks a panel type's description, with its full name: its surface type, its name, which no type has yet, and the events it redraws on.
+/// @return true if it is valid; else a misuse was reported.
+static bool ECSIPanelType_IsValid(ECSPlugin plugin, const ECSPanelTypeDesc *desc)
+{
+    if (desc->surface != ECSSurfaceType_Pixels && desc->surface != ECSSurfaceType_Gpu)
+    {
+        (void)ECS_Check(nullptr, false, "Panel type '%s' asks for an unknown surface type.", desc->name);
+        return false;
+    }
+
+    if (ECSIPanelType_Find(desc->name) != nullptr)
+    {
+        (void)ECS_Check(nullptr, false, "Panel type '%s' is already registered.", desc->name);
+        return false;
+    }
+
+    if (desc->redrawOnCount > 0 && desc->redrawOn == nullptr)
+    {
+        (void)ECS_Check(nullptr, false, "Panel type '%s' gives %zu events to redraw on, but no list of them.", desc->name, (size_t)desc->redrawOnCount);
+        return false;
+    }
+
+    // an event is matched by its name when it is emitted, so it may be declared later; one declared now must be one the plugin hears
+    for (usz i = 0; i < desc->redrawOnCount; i++)
+    {
+        ECSPlugin owner = nullptr;
+        const char *event = desc->redrawOn[i];
+
+        if (event == nullptr)
+        {
+            (void)ECS_Check(nullptr, false, "Panel type '%s' redraws on an event without a name.", desc->name);
+            return false;
+        }
+
+        if (ECSIEvents_FindOwner(event, &owner) && !ECSIPanels_CanHear(plugin, owner))
+        {
+            (void)ECS_Check(nullptr, false, "Panel type '%s' redraws on '%s', but its plugin's manifest does not depend on '%s'.", desc->name, event, ECSIPlugin_GetName(owner));
+            return false;
+        }
+    }
+
+    return true;
+}
+
 SHUResult ECSIPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc, void *typeData)
 {
     SDL_assert(plugin != nullptr);
@@ -1322,46 +1411,10 @@ SHUResult ECSIPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc,
     named.name = fullName;
     desc = &named;
 
-    if (desc->surface != ECSSurfaceType_Pixels && desc->surface != ECSSurfaceType_Gpu)
+    if (!ECSIPanelType_IsValid(plugin, desc))
     {
-        (void)ECS_Check(nullptr, false, "Panel type '%s' asks for an unknown surface type.", desc->name);
         SDL_free(fullName);
         return SHUResult_ErrAssertion;
-    }
-
-    if (ECSIPanelType_Find(desc->name) != nullptr)
-    {
-        (void)ECS_Check(nullptr, false, "Panel type '%s' is already registered.", desc->name);
-        SDL_free(fullName);
-        return SHUResult_ErrAssertion;
-    }
-
-    if (desc->redrawOnCount > 0 && desc->redrawOn == nullptr)
-    {
-        (void)ECS_Check(nullptr, false, "Panel type '%s' gives %zu events to redraw on, but no list of them.", desc->name, (size_t)desc->redrawOnCount);
-        SDL_free(fullName);
-        return SHUResult_ErrAssertion;
-    }
-
-    // an event is matched by its name when it is emitted, so it may be declared later; one declared now must be one the plugin hears
-    for (usz i = 0; i < desc->redrawOnCount; i++)
-    {
-        ECSPlugin owner = nullptr;
-        const char *event = desc->redrawOn[i];
-
-        if (event == nullptr)
-        {
-            (void)ECS_Check(nullptr, false, "Panel type '%s' redraws on an event without a name.", desc->name);
-            SDL_free(fullName);
-            return SHUResult_ErrAssertion;
-        }
-
-        if (ECSIEvents_FindOwner(event, &owner) && !ECSIPanels_CanHear(plugin, owner))
-        {
-            (void)ECS_Check(nullptr, false, "Panel type '%s' redraws on '%s', but its plugin's manifest does not depend on '%s'.", desc->name, event, ECSIPlugin_GetName(owner));
-            SDL_free(fullName);
-            return SHUResult_ErrAssertion;
-        }
     }
 
     ECSIPanelType *type = SDL_calloc(1, sizeof(ECSIPanelType));
@@ -1423,7 +1476,7 @@ void ECSPanel_SetCursor(ECSPanel panel, ECSCursor cursor)
     // the panel that has the pointer shows it at once, such as when a drag starts on a press
     if (PANELS.pointer == panel)
     {
-        ECSIWindow_ShowCursor(cursor);
+        ECSIPanels_ShowCursor(cursor);
     }
 }
 

@@ -923,6 +923,11 @@ static int ECSIBindings_WorkspaceGetName(lua_State *state)
     return 1;
 }
 
+static int ECSIBindings_WorkspaceList(lua_State *state)
+{
+    return ECSIBindings_PushFilled(state, ECSWorkspace_List);
+}
+
 static int ECSIBindings_WorkspaceSwitch(lua_State *state)
 {
     lua_Integer number = ECSILua_CheckInteger(state, 1);
@@ -939,6 +944,7 @@ static const luaL_Reg OPENECS_BINDINGS_WORKSPACE[] = {
     {"getCount", ECSIBindings_WorkspaceGetCount},
     {"getCurrent", ECSIBindings_WorkspaceGetCurrent},
     {"getName", ECSIBindings_WorkspaceGetName},
+    {"list", ECSIBindings_WorkspaceList},
     {"switch", ECSIBindings_WorkspaceSwitch},
     {nullptr, nullptr},
 };

@@ -28,9 +28,6 @@ static struct
     u32 pointerButtons;    // SDL's mask of the buttons whose press the panel got and that are still held
     ECSPopup pointerPopup; // popup that got the press; it gets pointer events until the release
     u32 pointerPopupID;
-    f32 pointerX; // the pointer's last position in the OS window, in layout units
-    f32 pointerY;
-    bool pointerKnown;      // the pointer moved or pressed over a window of the tool
     char *dragType;         // type of the data a panel drags, or nullptr
     ECSValue *dragValue;    // the dragged data
     ECSPanel dragOverPanel; // the panel that accepts the dragged data and got DragOver last, until it gets DragLeave
@@ -329,8 +326,7 @@ static bool ECSIInput_DragFromPopup(const SDL_Event *event)
         f32 x = event->motion.x;
         f32 y = event->motion.y;
         ECSIWindow_EventToWindow(&x, &y);
-        INPUT.pointerX = x;
-        INPUT.pointerY = y;
+        ECSIWindow_SetPointer(x, y);
         ECSIInput_MoveDataDrag(x, y);
         return true;
     }
@@ -776,9 +772,7 @@ static bool ECSIInput_PressTab(const SDL_MouseButtonEvent *button)
 /// @brief Handles a press of a mouse button: on a tab, a divider or a grip, or else on the panel under the pointer, which gets the focus.
 static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
 {
-    INPUT.pointerX = button->x;
-    INPUT.pointerY = button->y;
-    INPUT.pointerKnown = true;
+    ECSIWindow_SetPointer(button->x, button->y);
 
     if (INPUT.prefixActive)
     {
@@ -846,9 +840,7 @@ static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
 /// @brief Handles a move of the pointer: it moves dragged data, moves what the window drags, or goes to a panel.
 static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
 {
-    INPUT.pointerX = motion->x;
-    INPUT.pointerY = motion->y;
-    INPUT.pointerKnown = true;
+    ECSIWindow_SetPointer(motion->x, motion->y);
 
     if (INPUT.dragType != nullptr)
     {
@@ -1381,7 +1373,10 @@ static SHUResult ECSIInput_StartDataDrag(const char *type, const ECSValue *value
         return result;
     }
 
-    ECSIInput_MoveDataDrag(INPUT.pointerX, INPUT.pointerY);
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    (void)ECSIWindow_GetPointer(&x, &y);
+    ECSIInput_MoveDataDrag(x, y);
     return SHUResult_Ok;
 }
 
@@ -1399,13 +1394,4 @@ SHUResult ECSPopup_StartDrag(ECSPopup popup, const char *type, const ECSValue *v
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
 
     return ECSIInput_PointerPopup() != popup ? SHUResult_Err : ECSIInput_StartDataDrag(type, value);
-}
-
-bool ECSIInput_GetPointer(f32 *retX, f32 *retY)
-{
-    SDL_assert(retX != nullptr && retY != nullptr);
-
-    *retX = INPUT.pointerX;
-    *retY = INPUT.pointerY;
-    return INPUT.pointerKnown;
 }

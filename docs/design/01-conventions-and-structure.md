@@ -88,7 +88,8 @@ Every function, of the core or of a plugin, in C or in Lua, fails in one of two 
 - `include/OpenECS.h` is the one header that plugins include, with `shu.h`, which it includes. It holds every public type and function, with documentation. The build copies these two and `include/ecs.lua` (9.6) to the build's `include/` folder, beside the plugins' definition files (10.10), and plugins are built against that folder alone, so they never see the core's headers or its dependencies'.
 - Each module (2.1) is a pair of files in its group's folder: `include/<group>/<Module>.h` with the module's declarations and their documentation, and `src/<group>/<Module>.c` with the definitions. Includes name the folder: `#include "base/Values.h"`.
 - `src/main.c` only reads the command line and runs the App module.
-- A module includes only the modules listed before it in 2.1, so modules never depend on each other in a cycle. So a group includes only its own folder and the groups before it.
+- A module includes only the modules listed before it in 2.1, so modules never depend on each other in a cycle. So a group includes only its own folder and the groups before it. `.github/scripts/check.sh` checks every include of the core against that order.
+- When a module must call a later one, the later one gives it the function when it starts, and takes it back when it stops: Tooltips gives Popups the function that hides the tooltip of a popup that closes, and Dialogs gives Panels the one that asks about unsaved work.
 - A source file includes its own header first, then the core's other headers sorted by path, then the dependencies' headers.
 - Headers hold declarations only: types, function declarations and macros. Function and variable definitions, including `static inline` functions, are in source files.
 - Headers start with `#pragma once` and group their contents with `#pragma region`. A source file keeps its internal elements in a `Source Only` region.
@@ -129,14 +130,15 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 |           | Timers     | Functions that run on the main thread after a time, once or again and again (3.2).                                                                             |
 |           | Profile    | Where the main thread's time goes, by step of the loop, by plugin and by panel (3.5).                                                                          |
 | runtime   | Plugins    | Finding, ordering and loading plugins. Logging for plugins.                                                                                                    |
-|           | Settings   | Declarations, layers, explanations.                                                                                                                            |
 |           | Events     | Core and plugin events, the event queue, the plugins' timers on base/Timers.                                                                                   |
+|           | Settings   | Declarations, layers, explanations.                                                                                                                            |
 |           | Tasks      | Work on worker threads, and functions that other threads send to the main thread (3.3).                                                                        |
 |           | Services   | Function registry, signatures, calls between C and Lua, definition files (10.10). The only module that calls libffi.                                           |
-| interface | Panels     | Panel types, panels, and the pixels each panel draws.                                                                                                          |
-|           | Layout     | Workspaces and their layout trees: operations, tidying, sizes, focus, closed panels and saving.                                                                |
+| interface | Panels     | Panel types, panels, the pixels each panel draws, and the pointer's shape.                                                                                     |
+|           | Layout     | Workspaces and their layout trees: operations, tidying, sizes, focus, closed panels and saving. Each workspace keeps its keys table (7.8).                     |
 |           | Popups     | Popups, the pixels each popup draws, and its events (4.6).                                                                                                     |
 |           | Window     | OS windows and their renderers, frame pacing, and the core's own interface: tab rows, grips, menus, dragging and hit testing. The only module that calls Clay. |
+|           | Tooltips   | The tool's one tooltip, which the core draws for its own parts and for the plugins (4.7).                                                                      |
 |           | Clipboard  | Texts and typed data on the system's clipboard.                                                                                                                |
 |           | Dialogs    | The system's file dialogs, and the message dialogs that the core draws (7.7).                                                                                  |
 |           | Keys       | Key combinations, the core prefix and the keys after it, and every key binding (7.3 to 7.5, 7.8).                                                              |

@@ -68,6 +68,17 @@ void ECSIWindow_SetEventWindow(SDL_WindowID id);
 /// @param y The point's y, which it changes.
 void ECSIWindow_EventToWindow(f32 *x, f32 *y);
 
+/// @brief Keeps where the pointer is at a move or a press, in the OS window of that event, for ECSIWindow_GetPointer.
+/// @param x Its horizontal position, in layout units.
+/// @param y Its vertical position.
+void ECSIWindow_SetPointer(f32 x, f32 y);
+
+/// @brief Gets where the pointer was at its last move or press, in the OS window of that event.
+/// @param retX Gets its horizontal position, in layout units.
+/// @param retY Gets its vertical position.
+/// @return false before the pointer moved over a window of the tool.
+bool ECSIWindow_GetPointer(f32 *retX, f32 *retY);
+
 /// @brief Finds the popup under a point of the event window: the popup whose SDL popup window it is, or the newest popup drawn inside it that holds the
 /// point, other than a tooltip.
 /// @param x Horizontal position in layout units.
@@ -111,10 +122,6 @@ SDL_Window *ECSIWindow_PopupWindowAt(SDL_Window *window, f32 x, f32 y, SDL_FRect
 /// @param retY Gets the point's position in the OS window of the panel.
 /// @return The panel, or nullptr.
 ECSPanel ECSIWindow_PanelAt(f32 x, f32 y, f32 *retX, f32 *retY);
-
-/// @brief Shows a shape of the pointer, the system's own, which stays until another is shown.
-/// @param cursor The shape.
-void ECSIWindow_ShowCursor(ECSCursor cursor);
 
 /// @brief Gets how long the main loop may wait before the window is drawn again.
 /// @return -1 if no frame is needed or the window cannot be seen, 0 if a frame is due, or the milliseconds until the frame limit allows the next frame.
@@ -304,10 +311,13 @@ bool ECSIWindow_TitleItemAt(f32 x, f32 y, ECSIDrawnTitleItem *retItem);
 /// @return true if a tooltip is due.
 bool ECSIWindow_GetDueTooltip(ECSIDrawnTitleItem *retItem);
 
-/// @brief Shows the due tooltip below its part of the title bar, or hides it. The texts are copied.
-/// @param text What the part does, or nullptr for no tooltip.
-/// @param keys The keys that run it, or nullptr.
-void ECSIWindow_SetTooltip(const char *text, const char *keys);
+/// @brief Gets where the due tooltip shows: below its part of the title bar, a little apart, with a shown panel of its OS window, which it goes with.
+/// @param retPanel Gets the panel: the focused one, or the first group's.
+/// @param retX Gets the part's left edge, in the panel's surface pixels.
+/// @param retY Gets its top.
+/// @param retHeight Gets its height, and the gap below it.
+/// @return true if a tooltip is due and its OS window shows a panel.
+bool ECSIWindow_GetTooltipPlace(ECSPanel *retPanel, f32 *retX, f32 *retY, f32 *retHeight);
 
 /// @brief Measures the tooltip of a text and keys, as ECSIWindow_DrawTooltip draws it.
 /// @param retWidth Gets its width, in layout units.

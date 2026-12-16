@@ -1,7 +1,5 @@
 #include "interface/Layout.h"
 
-#include "interface/Keys.h"
-
 #include "base/Log.h"
 #include "interface/Panels.h"
 #include "runtime/Events.h"
@@ -32,6 +30,7 @@ typedef struct ECSIWorkspace
     usz number;       // from 1, which keys and menus name it by; the numbers may have gaps, as a workspace left without panels goes (6.5)
     ECSIRoot **roots; // stb_ds array: the main window's root, which is always there, then the pop-out windows'
     ECSPanel focus;
+    ECSValue *keys; // the workspace's keys table (7.8), or nullptr
 } ECSIWorkspace;
 
 /// @brief A closed panel that ecs.layout.reopen can open again.
@@ -475,6 +474,7 @@ static void ECSILayout_FreeWorkspaces(ECSILayoutTreeFunction FreeTree)
 
         arrfree(LAYOUT.workspaces[i].roots);
         SDL_free(LAYOUT.workspaces[i].name);
+        ECSValue_Destroy(&LAYOUT.workspaces[i].keys);
     }
 
     arrfree(LAYOUT.workspaces);
@@ -1578,8 +1578,8 @@ static void ECSILayout_RemoveEmptyWorkspaces(void)
 
         arrfree(workspace->roots);
         SDL_free(workspace->name);
+        ECSValue_Destroy(&workspace->keys);
         arrdel(LAYOUT.workspaces, i);
-        ECSIKeys_RemoveWorkspace(i);
         LAYOUT.current -= LAYOUT.current > i ? 1 : 0;
         ECSILayout_Forget();
         LAYOUT.frameNeeded = true;
@@ -1639,6 +1639,28 @@ void ECSILayout_ShowFirst(usz index)
 usz ECSILayout_GetCurrentIndex(void)
 {
     return LAYOUT.current;
+}
+
+SHUResult ECSILayout_SetWorkspaceKeys(usz index, const ECSValue *keys)
+{
+    SDL_assert(index < arrlenu(LAYOUT.workspaces));
+
+    ECSValue *copy = nullptr;
+
+    if (keys != nullptr)
+    {
+        SHU_ReturnResult(ECSValue_Create(&copy));
+        SHU_ReturnResult(ECSValue_Copy(copy, keys), ECSValue_Destroy(&copy););
+    }
+
+    ECSValue_Destroy(&LAYOUT.workspaces[index].keys);
+    LAYOUT.workspaces[index].keys = copy;
+    return SHUResult_Ok;
+}
+
+const ECSValue *ECSILayout_GetWorkspaceKeys(usz index)
+{
+    return index < arrlenu(LAYOUT.workspaces) ? LAYOUT.workspaces[index].keys : nullptr;
 }
 
 void ECSILayout_RequestFrame(void)
@@ -2346,7 +2368,7 @@ void ECSILayout_MoveToWorkspace(usz number)
     {
         ECSIRootDesc root = {0};
 
-        if (ECSILayout_WorkspaceAdd(panel->title, number, &root, 1, nullptr, &index) || ECSIKeys_InsertWorkspace(index, nullptr))
+        if (ECSILayout_WorkspaceAdd(panel->title, number, &root, 1, nullptr, &index))
         {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Out of memory while making a workspace for '%s'; it stays.", panel->title);
             ECSILayout_RemoveEmptyWorkspaces();
@@ -2459,6 +2481,12 @@ SHUResult ECSILayout_Save(ECSValue *retWorkspaces, usz *retCurrent)
                 SHU_ReturnResult(ECSValue_SetTableField(field, "height", &size));
                 ECSValue_SetNumber(size, root->height);
             }
+        }
+
+        if (workspace->keys != nullptr)
+        {
+            SHU_ReturnResult(ECSValue_SetTableField(saved, "keys", &field));
+            SHU_ReturnResult(ECSValue_Copy(field, workspace->keys));
         }
     }
 
@@ -2724,6 +2752,27 @@ const char *ECSWorkspace_GetName(usz number)
     return index == SIZE_MAX ? nullptr : LAYOUT.workspaces[index].name;
 }
 
+SHUResult ECSWorkspace_List(ECSValue *retList)
+{
+    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
+
+    ECSValue_SetTable(retList);
+
+    for (usz i = 0; i < arrlenu(LAYOUT.workspaces); i++)
+    {
+        ECSValue *entry = nullptr;
+        ECSValue *field = nullptr;
+        SHU_ReturnResult(ECSValue_AddListItem(retList, &entry));
+        ECSValue_SetTable(entry);
+        SHU_ReturnResult(ECSValue_SetTableField(entry, "number", &field));
+        ECSValue_SetInteger(field, (i64)LAYOUT.workspaces[i].number);
+        SHU_ReturnResult(ECSValue_SetTableField(entry, "name", &field));
+        SHU_ReturnResult(ECSValue_SetString(field, LAYOUT.workspaces[i].name));
+    }
+
+    return SHUResult_Ok;
+}
+
 void ECSWorkspace_Switch(usz number)
 {
     if (number == 0 || number > OPENECS_WORKSPACE_LIMIT || arrlenu(LAYOUT.workspaces) == 0)
@@ -2740,7 +2789,7 @@ void ECSWorkspace_Switch(usz number)
         SDL_snprintf(name, sizeof(name), "Workspace %zu", number);
         ECSIRootDesc root = {0};
 
-        if (ECSILayout_WorkspaceAdd(name, number, &root, 1, nullptr, &index) || ECSIKeys_InsertWorkspace(index, nullptr))
+        if (ECSILayout_WorkspaceAdd(name, number, &root, 1, nullptr, &index))
         {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Out of memory while making workspace %zu.", number);
             return;
