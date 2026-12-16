@@ -92,7 +92,7 @@ Every function, of the core or of a plugin, in C or in Lua, fails in one of two 
 - When a module must call a later one, the later one gives it the function when it starts, and takes it back when it stops: Tooltips gives Popups the function that hides the tooltip of a popup that closes, and Dialogs gives Panels the one that asks about unsaved work.
 - A source file includes its own header first, then the core's other headers sorted by path, then the dependencies' headers.
 - Headers hold declarations only: types, function declarations and macros. Function and variable definitions, including `static inline` functions, are in source files.
-- Headers start with `#pragma once` and group their contents with `#pragma region`. A source file keeps its internal elements in a `Source Only` region.
+- Headers start with `#pragma once` and group their contents with `#pragma region`. A source file keeps its internal elements in a `Source Only` region. Each repository's `shuild.c` groups its parts in regions too, such as `Setup`, `Main` and `Tests`.
 - Functions used by only one source file are `static`.
 - First-party plugins and presets are in OpenECS-std, in `std/` (17.7).
 - Examples are in OpenECS-examples, in `examples/` (17.6). They are the tests too (17.5).
