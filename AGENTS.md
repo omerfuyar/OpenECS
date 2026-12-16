@@ -50,6 +50,7 @@ The implementation has started. Build it in small milestones, and keep `docs/DES
 11. **Ask nothing that is settled.** Before you ask, search DESIGN.md for the topic and look at how the neighbouring feature works, and follow it. Ask only about the owner's taste or the scope.
 12. **Fix the cause.** When the owner reports a problem, find its cause and every place that shares it. When the cause is foundational, say so and propose the larger change, rather than a fix in one place.
 13. **Go on once a plan is agreed.** Go from one agreed milestone to the next without asking whether to start. Ask only about the choices that are still open.
+14. **Think of feedback generically.** When the owner points to a specific file or example, search the entire codebase (and companion repositories) for the same pattern and apply or record it consistently everywhere.
 
 ## Boundaries
 
@@ -118,3 +119,11 @@ The implementation has started. Build it in small milestones, and keep `docs/DES
 - Use short sentences and plain words:
   - Good: "A group with one panel shows no tab row."
   - Bad: "It should be noted that, in cases where a group contains only a single panel, the tab row is not displayed."
+
+## Writing user-facing text
+
+- Keep tooltips, setting descriptions, notices, placeholders, and public `---` doc comments plain, concise, and natural. Write directly for the user who is reading that control.
+- Avoid AI-looking filler, archaic phrasing, or colon-riddle definitions (such as "The X: how...", "Empty: ...", "Without, ...", or "is told").
+- Omit out-of-context details: do not cite internal library/LÖVE function names, unrelated sibling methods, or implementation internals in tooltips or setting descriptions unless the user needs them.
+- Match phrasing across sibling controls (for example `left`/`top`, `column`/`row`, `width`/`height`).
+- Keep `---` doc summaries to one short sentence and put parameter/return specifics in `---@param` and `---@return`.

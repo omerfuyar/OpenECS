@@ -861,15 +861,15 @@ void ECSIApp_Start(const ECSIArguments *arguments)
         ECSIApp_ExitOnFailure(ECSISettings_SetPreset(ECSValue_GetTableField(APP.preset.file, "settings"), ECSValue_GetTableField(APP.preset.file, "themes"), ECSIApp_GetPresetSource()), "reading the session's settings", APP.sessionPath);
     }
 
-    ECSSettingDesc keepSession = {.name = OPENECS_KEEP_SESSION, .type = ECSSettingType_Bool, .description = "Save the tool's session when it quits, and start from it the next time"};
+    ECSSettingDesc keepSession = {.name = OPENECS_KEEP_SESSION, .type = ECSSettingType_Bool, .description = "Restore the previous session layout and panel state on startup"};
     ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&keepSession), "declaring the session settings", nullptr);
     ECSIApp_ExitOnFailure(ECSIServices_DeclareSettings(), "declaring the services' settings", nullptr);
-    ECSSettingDesc reloadPlugins = {.name = OPENECS_RELOAD_PLUGINS, .type = ECSSettingType_Bool, .description = "Reload a plugin when its files change, so its author sees a change without a restart", .Changed = ECSIApp_ReadReloadSettings};
-    ECSSettingDesc reloadInterval = {.name = OPENECS_RELOAD_INTERVAL, .type = ECSSettingType_Number, .description = "How often, in seconds, the files of plugins are checked for changes while ecs.reloadPlugins is on", .Changed = ECSIApp_ReadReloadSettings};
+    ECSSettingDesc reloadPlugins = {.name = OPENECS_RELOAD_PLUGINS, .type = ECSSettingType_Bool, .description = "Automatically reload a plugin when its files change on disk", .Changed = ECSIApp_ReadReloadSettings};
+    ECSSettingDesc reloadInterval = {.name = OPENECS_RELOAD_INTERVAL, .type = ECSSettingType_Number, .description = "Interval in seconds to poll plugin files when ecs.reloadPlugins is enabled", .Changed = ECSIApp_ReadReloadSettings};
     ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&reloadPlugins), "declaring the reload settings", nullptr);
     ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&reloadInterval), "declaring the reload settings", nullptr);
     ECSIApp_ReadReloadSettings(nullptr);
-    ECSSettingDesc profile = {.name = OPENECS_PROFILE, .type = ECSSettingType_Bool, .description = "Measure where the time goes, by step of each frame, by plugin and by panel, for a profiler to show", .Changed = ECSIApp_ReadProfileSetting};
+    ECSSettingDesc profile = {.name = OPENECS_PROFILE, .type = ECSSettingType_Bool, .description = "Collect frame, plugin, panel, and Lua profiling timings", .Changed = ECSIApp_ReadProfileSetting};
     ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&profile), "declaring the profile setting", nullptr);
     ECSIProfile_SetPluginFinder(ECSIPlugin_FindByPath);
     ECSIApp_ReadProfileSetting(nullptr);

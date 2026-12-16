@@ -1330,9 +1330,9 @@ static void ECSILayout_ReadSettings(void *data)
 SHUResult ECSILayout_Initialize(void)
 {
     const ECSSettingDesc settings[] = {
-        {.name = "ecs.tabRowHeight", .type = ECSSettingType_Number, .description = "Height of a tab row, in layout units", .Changed = ECSILayout_ReadSettings},
-        {.name = "ecs.dividerSize", .type = ECSSettingType_Number, .description = "Gap between the children of a split, which dragging resizes them, and at the OS window's edges, in layout units", .Changed = ECSILayout_ReadSettings},
-        {.name = "ecs.reopenLimit", .type = ECSSettingType_Integer, .description = "How many closed panels ecs.layout.reopen remembers", .Changed = ECSILayout_ReadSettings},
+        {.name = "ecs.tabRowHeight", .type = ECSSettingType_Number, .description = "Height of panel tab rows (in layout units)", .Changed = ECSILayout_ReadSettings},
+        {.name = "ecs.dividerSize", .type = ECSSettingType_Number, .description = "Gap between split panels and at window edges (in layout units)", .Changed = ECSILayout_ReadSettings},
+        {.name = "ecs.reopenLimit", .type = ECSSettingType_Integer, .description = "Maximum number of closed panels kept for Reopen closed", .Changed = ECSILayout_ReadSettings},
     };
 
     for (usz i = 0; i < SDL_arraysize(settings); i++)
