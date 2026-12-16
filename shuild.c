@@ -112,6 +112,8 @@ static const SHUFlag FLAGS[] = {
 
 #pragma endregion Setup
 
+#pragma region Declarations
+
 static void CheckArguments(void);
 static void Configure(void);
 static void SetBuildFlags(bool ownCode);
@@ -129,6 +131,10 @@ static void Shuild_Plugins(void);
 static void Shuild_other(void);
 static void Shuild_Definitions(void);
 static void RunTests(void);
+
+#pragma endregion Declarations
+
+#pragma region Main
 
 int main(int argc, char **argv)
 {
@@ -192,6 +198,10 @@ int main(int argc, char **argv)
 
     return 0;
 }
+
+#pragma endregion Main
+
+#pragma region Arguments
 
 /// @brief Checks what the flags cannot check alone: the examples that -t names, the number of jobs and the output folder.
 static void CheckArguments(void)
@@ -340,6 +350,10 @@ static void SetBuildFlags(bool ownCode)
         break;
     }
 }
+
+#pragma endregion Arguments
+
+#pragma region Dependencies
 
 static bool IsBuilt(const char *library, bool shared)
 {
@@ -641,7 +655,25 @@ static void MakeFfiHeader(const char *target, const char *path)
     int minor = 0;
     int micro = 0;
 
-    if (init == NULL || sscanf(init, "AC_INIT([libffi],[%31[^]]", version) != 1 || sscanf(version, "%d.%d.%d", &major, &minor, &micro) < 2)
+    // the version is major.minor, and .micro when it has one; strtol tells where each number ends, which sscanf's %d does not
+    char *end = version;
+    bool found = init != NULL && sscanf(init, "AC_INIT([libffi],[%31[^]]", version) == 1;
+
+    if (found)
+    {
+        major = (int)strtol(version, &end, 10);
+        found = end != version && *end == '.';
+    }
+
+    if (found)
+    {
+        const char *start = end + 1;
+        minor = (int)strtol(start, &end, 10);
+        found = end != start;
+        micro = *end == '.' ? (int)strtol(end + 1, &end, 10) : 0;
+    }
+
+    if (!found)
     {
         SHU_UtilFail("libffi's version is not in its " SHUM_LOG_PATH("configure.ac") ".");
     }
@@ -760,6 +792,10 @@ static void Shuild_libffi(void)
         SHU_ModuleAddIncludeDirectories("../other/libffi/", "include/", "src/", targetDirectory, headersFromRoot);
     }
 }
+
+#pragma endregion Dependencies
+
+#pragma region OpenECS
 
 /// @brief Writes the source file that puts the plugin interface into the executable: the bytes of OpenECS.h, shu.h and ecs.lua, which
 /// OpenECS --definitions writes for plugin authors, so they always match the program (DESIGN 10.10). A file whose bytes did not change keeps its time,
@@ -906,6 +942,10 @@ static void Shuild_OpenECS(void)
     SHU_UtilCopyFile("dependencies/shu/shu.h", includeDir);
 }
 
+#pragma endregion OpenECS
+
+#pragma region Plugins
+
 /// @brief A path of this folder as seen from a folder in it, such as ../build/Debug/ from std/: one level up for each of its folders.
 static char *PathFromFolder(const char *folder, const char *path)
 {
@@ -978,6 +1018,10 @@ static void Shuild_other(void)
     CopyLuaJitModules();
 }
 
+#pragma endregion Plugins
+
+#pragma region Definitions
+
 /// @brief Writes a .luarc.json file that points LuaLS at the build's include/, with ecs.lua and the definition files, so editors complete what Lua code uses,
 /// and reads it as LuaJIT with its extensions, which plugins run on (DESIGN 9.6).
 /// @param ignore Files LuaLS leaves out of the workspace, in .gitignore's grammar: the plugins' types.lua, whose classes the definition files hold already,
@@ -1044,6 +1088,10 @@ static void Shuild_Definitions(void)
     WriteLuaConfig("examples/", up, "");
 }
 
+#pragma endregion Definitions
+
+#pragma region Tests
+
 /// @brief Adds a file of an example to the tests, if it is a test: a Lua file whose name starts with test (DESIGN 17.5).
 static void FindTest(const char *path, SHUFileType type, void *data)
 {
@@ -1070,8 +1118,9 @@ static void FindTest(const char *path, SHUFileType type, void *data)
     if (CONFIG.TESTS.count == CONFIG.TESTS.capacity)
     {
         CONFIG.TESTS.capacity = CONFIG.TESTS.capacity == 0 ? 64 : CONFIG.TESTS.capacity * 2;
-        CONFIG.TESTS.list = realloc(CONFIG.TESTS.list, sizeof(Test) * (usz)CONFIG.TESTS.capacity);
-        SHU_AssertNullPointer(CONFIG.TESTS.list);
+        Test *list = realloc(CONFIG.TESTS.list, sizeof(Test) * (usz)CONFIG.TESTS.capacity);
+        SHU_AssertNullPointer(list);
+        CONFIG.TESTS.list = list;
     }
 
     // each test writes its own log, named after its example and its file, such as tests/c3_ui/test_c.log
@@ -1270,7 +1319,7 @@ static int WaitForTest(int *retCode)
         if (pid == 0)
         {
             StopLateTests();
-            nanosleep(&(struct timespec){.tv_nsec = 50 * 1000 * 1000}, NULL);
+            nanosleep(&(struct timespec){.tv_nsec = 50L * 1000 * 1000}, NULL);
             continue;
         }
 
@@ -1373,3 +1422,5 @@ static void RunTests(void)
 
     SHU_UtilLog("all %d tests passed.", CONFIG.TESTS.count);
 }
+
+#pragma endregion Tests
