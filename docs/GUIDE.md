@@ -100,22 +100,22 @@ What you set wins over the tool's preset and over the defaults, and a tool's fil
 
 Everything of yours is in one folder, **OpenECS's folder**: `~/.local/share/OpenECS/` on Linux, which `XDG_DATA_HOME` moves as for other Linux programs, and `%APPDATA%\OpenECS\` on Windows. In it:
 
-| What                         | Where                            |
-| ---------------------------- | -------------------------------- |
-| Your settings for every tool | `settings.lua`                   |
-| Your presets                 | `presets/`                       |
-| Your plugins                 | `plugins/`                       |
-| The log                      | `OpenECS.log`                    |
-| A tool's folder              | `tools/<tool id>/`               |
-| Your settings for the tool   | `tools/<tool id>/settings.lua`   |
-| The tool's last session      | `tools/<tool id>/session.lua`    |
-| What the tool keeps          | `tools/<tool id>/data/`          |
+| What                         | Where                          |
+| ---------------------------- | ------------------------------ |
+| Your settings for every tool | `settings.lua`                 |
+| Your presets                 | `presets/`                     |
+| Your plugins                 | `plugins/`                     |
+| The log                      | `OpenECS.log`                  |
+| A tool's folder              | `tools/<tool id>/`             |
+| Your settings for the tool   | `tools/<tool id>/settings.lua` |
+| The tool's last session      | `tools/<tool id>/session.lua`  |
+| What the tool keeps          | `tools/<tool id>/data/`        |
 
 A tool's entry in the system's application menu is outside it, where the system looks:
 
-| System  | A tool's entry                                                                                     |
-| ------- | -------------------------------------------------------------------------------------------------- |
-| Linux   | `~/.local/share/applications/<tool id>.desktop`                                                    |
+| System  | A tool's entry                                                                                          |
+| ------- | ------------------------------------------------------------------------------------------------------- |
+| Linux   | `~/.local/share/applications/<tool id>.desktop`                                                         |
 | Windows | the Start menu's programs, `<tool name>.lnk`, and its icon `%LOCALAPPDATA%\OpenECS\icons\<tool id>.ico` |
 
 Next to the program, on every system:

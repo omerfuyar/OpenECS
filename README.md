@@ -1,27 +1,29 @@
 # OpenECS
 
-OpenECS (Editor Composition System, started it as an Entity Component System engine and somehow got here) is the empty shell of an editor style application, written in C. It may also be considered as an application development platform since it carries a lot of features.
+OpenECS (Editor Composition System, started it as an Entity Component System engine and somehow got here) is the empty shell of an editor style application, written in C. It may also be considered as an application development platform since it carries a lot of such features.
 
-It provides panels that can be split, grouped into tabs, docked, maximized, pop out to their own windows and workspaces that hold them. It also provides plugins in C and Lua, keybindings, settings, saving and restoring sessions, and operating-system features such as the clipboard, drag and drop, notifications, dialogs etc. It builds and runs on Linux & Windows, I don't have a Mac, so MacOS support will not be soon for sure.
+It provides the infrastructure where panels can be split, grouped into tabs, maximized, pop out to their own windows and workspaces that hold them. It also provides plugins in C and Lua, keybindings, settings, saving and restoring sessions, and operating-system features such as the clipboard, drag and drop, notifications, dialogs etc. It builds and runs on Linux & Windows, I don't have a Mac, so MacOS support will not be soon probably.
 
 OpenECS does nothing domain specific. `Plugins` decide what each panel shows and does. A `preset` names plugins to be used and arrangement of panels to define a tool. So the same executable becomes a text editor, a paint program, a log viewer etc.
 
-Anyone who needs a frontend for their backend application (like a game engine) or wants to build cross platform tools (like a media player, 3D modeller or something) can use OpenECS.
+Anyone who needs a frontend for their backend application (like a game engine) or wants to build cross platform tools (like a video editor, 3D modeller or something) can use OpenECS.
 
-The [standard plugins repo](https://github.com/omerfuyar/OpenECS-std) give plugins for UI, networking, maths, etc. So a preset starts with more than just a frame buffer.
+The [standard plugins repo](https://github.com/omerfuyar/OpenECS-std) give plugins for UI, networking, maths, etc. So an app developer, a preset starts with more than just a frame buffer.
 
 The [examples repo](https://github.com/omerfuyar/OpenECS-examples) shows capabilities of OpenECS and its std plugins one by one while explaining how to use them as well.
 
 The [template repo](https://github.com/omerfuyar/OpenECS-template) provides a blank preset + a guide to build your own application on top of OpenECS.
 
-See the [guide file](docs/GUIDE.md) to learn more about how to use OpenECS editor (shipped as `GUIDE.md` at the root of release archives).
+See the [guide file](docs/GUIDE.md) to learn more about how to use a generic OpenECS editor.
+
+See [ONLR](https://github.com/ONLR), a Love2D engine and editor made with OpenECS.
 
 ## Documents
 
 - [docs/GUIDE.md](docs/GUIDE.md): how to use a tool made with OpenECS.
-- [docs/DESIGN.md](https://github.com/omerfuyar/OpenECS/blob/dev/docs/DESIGN.md): what OpenECS is and how it is built.
-- [docs/TODO.md](https://github.com/omerfuyar/OpenECS/blob/dev/docs/TODO.md): open questions and pending work.
-- [AGENTS.md](https://github.com/omerfuyar/OpenECS/blob/dev/AGENTS.md): instructions for AI agents working in this repository.
+- [docs/DESIGN.md](docs/DESIGN.md) + [docs/design/](docs/design/): what OpenECS is and how it is built.
+- [docs/TODO.md](docs/TODO.md): open questions and pending work.
+- [AGENTS.md](AGENTS.md): instructions for AI agents working in this repository.
 
 ## Starting up
 
@@ -30,6 +32,7 @@ Download the archive for your system from [Releases](https://github.com/omerfuya
 ### Command line
 
 ``` text
+❯ ./OpenECS -h
 Usage: OpenECS [OPTION...] [FILE...]
 
 Starts the launcher, which lists the presets of the presets folders,
@@ -51,11 +54,13 @@ Options:
 
 ### Writing plugins
 
-The archive holds `include/`, all the interface + information needed to write a plugin, and formats needed to define one, like ecs.Manifest and ecs.Preset. These files are just interface files and do not carry any source:
+The archive holds `include/`, which have all interface and development files needed to write a plugin. These files are just interface files and do not carry any source:
 
 Core gives `OpenECS.h` for plugins in C and `ecs.lua` for Lua. Which provides core's own functionalities.
 
-Core generates interface files of plugins because plugins offer functions to each other as well. Both `plugin.h` and `plugin.lua` is generated from registered items automatically in a plugin. But you need to define it in your plugin's manifest under `depends`.
+They also hold data definitions like ecs.Manifest and ecs.Preset, which helps writing .lua data files used by core.
+
+Core generates interface files of plugins because plugins offer functions to each other as well. Both `<plugin>.h` and `<plugin>.lua` are  automatically generated by core with registered items in a plugin. But you need to define it in your plugin's manifest under `depends`.
 
 So this folder is regeneratable like this:
 
@@ -66,6 +71,8 @@ So this folder is regeneratable like this:
 ## Development
 
 ### Dependencies
+
+There are a lot of development dependencies to build OpenECS, I honestly dont really like it but we compile our dependencies as well. So what can I do..
 
 #### Linux
 
@@ -78,7 +85,11 @@ sudo apt-get update
 sudo apt-get install build-essential git make pkg-config cmake ninja-build gnome-desktop-testing libasound2-dev libpulse-dev libaudio-dev libfribidi-dev libjack-dev libsndio-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev libthai-dev libusb-1.0-0-dev
 ```
 
-Ubuntu 22.04+ can also add libpipewire-0.3-dev libwayland-dev libdecor-0-dev liburing-dev to that command line.
+For Ubuntu 22.04+, additionally:
+
+``` shell
+sudo apt-get install libpipewire-0.3-dev libwayland-dev libdecor-0-dev liburing-dev
+```
 
 ##### dnf
 
@@ -88,11 +99,17 @@ Fedora 35, all available features enabled:
 sudo dnf install gcc git-core make cmake alsa-lib-devel fribidi-devel pulseaudio-libs-devel pipewire-devel libX11-devel libXext-devel libXrandr-devel libXcursor-devel libXfixes-devel libXi-devel libXScrnSaver-devel libXtst-devel dbus-devel ibus-devel systemd-devel mesa-libGL-devel libxkbcommon-devel mesa-libGLES-devel mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libdrm-devel mesa-libgbm-devel libusb1-devel libdecor-devel pipewire-jack-audio-connection-kit-devel libthai-devel
 ```
 
-Fedora 39+ can also add liburing-devel to that command line.
+For Fedora 39+, additionally:
 
-Fedora 40+ needs zlib-ng-compat-static to be added to that command line.
+``` shell
+sudo dnf install liburing-devel
+```
 
-The sndio audio target is unavailable on Fedora (but probably not what you should want to use anyhow).
+For Fedora 40+, additionally:
+
+``` shell
+sudo dnf install zlib-ng-compat-static
+```
 
 ##### zypper
 
@@ -108,6 +125,8 @@ sudo pacman -S git alsa-lib cmake hidapi ibus jack libdecor libthai fribidi libg
 
 #### Windows
 
+Open a new terminal afterwards, so the tools are on its PATH. Debug builds have no static analyzer or sanitizers on Windows since we use MinGW:
+
 ``` shell
 winget install --exact --id Git.Git
 winget install --exact --id MartinStorsjo.LLVM-MinGW.UCRT
@@ -115,9 +134,9 @@ winget install --exact --id Kitware.CMake
 winget install --exact --id Ninja-build.Ninja
 ```
 
-Open a new terminal afterwards, so the tools are on its PATH. Debug builds have no static analyzer or sanitizers on Windows, as MinGW has neither.
-
 ### Cloning
+
+OpenECS use submodules for almost all dependencies:
 
 ``` shell
 git clone --recurse-submodules https://github.com/omerfuyar/OpenECS
@@ -134,7 +153,7 @@ cd OpenECS/
 
 ### Building
 
-[Shuild](https://github.com/omerfuyar/shuild) builds the program. Compile the build script and rest will be handled by it on every platform:
+[Shuild](https://github.com/omerfuyar/shuild) builds the program. Compile the build script and rest will be handled by it on any platform:
 
 ``` shell
 gcc shuild.c -o shuild.exe -O3
@@ -142,6 +161,7 @@ gcc shuild.c -o shuild.exe -O3
 ```
 
 ``` text
+❯ ./shuild.exe -h
 Usage: ./shuild.exe [FLAG...]
 
 Flags:
@@ -164,13 +184,11 @@ Flags:
   -h, --help               Show this help
 ```
 
-So we can build the program in release mode together with examples like this:
+So we can build the program in release mode together with examples and then run it like this:
 
 ``` shell
-./shuild.exe -e -b release
+./shuild.exe -e -b release && ./build/Release/bin/OpenECS -f -p examples/c12_sketch
 ```
-
-After that, build output files are written in `build/Release/bin/`. And interface files are in `build/Release/include/`.
 
 Shuild builds dependencies only once. And compiles again only the files that changed in its source code. Everything is recompiled when the flags in `shuild.c` or the compiler change. To compile everything anyway, delete `.shu/` which holds all cache files.
 
