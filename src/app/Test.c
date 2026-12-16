@@ -54,6 +54,7 @@ static struct
     f32 grabX;                      // where that window shows in the event's own, so positions move into it
     f32 grabY;
     SDL_Point *sizes;        // stb_ds array of each OS window's size when the test last went on
+    bool externalDrag;       // true while test.dropOver is active before test.dropLeave/dropFiles/dropText
     char **files;            // stb_ds array of the paths that the test's files field names
     char **keptTexts;        // stb_ds array of the files and texts the test drops or types, kept until it ends because their events point to them
     char *presets;           // the folder that the test's presets field names, ending with a separator, or nullptr
@@ -158,6 +159,7 @@ static void ECSITest_Send(SDL_Event event)
         event.text.windowID = id;
         break;
     case SDL_EVENT_DROP_BEGIN:
+    case SDL_EVENT_DROP_POSITION:
     case SDL_EVENT_DROP_FILE:
     case SDL_EVENT_DROP_TEXT:
     case SDL_EVENT_DROP_COMPLETE:
@@ -354,11 +356,11 @@ static void ECSITest_CheckPosition(lua_State *state, int index, f32 *retX, f32 *
     *retY = (f32)luaL_checknumber(state, index + 1);
 }
 
-/// @brief Reads a button from an optional Lua argument: 1 left, 2 middle, 3 right.
+/// @brief Reads a button from an optional Lua argument: 1 left, 2 middle, 3 right, 4 back (X1), 5 forward (X2).
 static u8 ECSITest_CheckButton(lua_State *state, int index)
 {
     lua_Integer button = luaL_optinteger(state, index, SDL_BUTTON_LEFT);
-    luaL_argcheck(state, button >= SDL_BUTTON_LEFT && button <= SDL_BUTTON_RIGHT, index, "1 (left), 2 (middle) or 3 (right) expected");
+    luaL_argcheck(state, button >= SDL_BUTTON_LEFT && button <= SDL_BUTTON_X2, index, "1 (left), 2 (middle), 3 (right), 4 (back) or 5 (forward) expected");
     return (u8)button;
 }
 
@@ -379,6 +381,17 @@ static int ECSITest_Key(lua_State *state)
     sdlModifiers |= (modifiers & (u32)ECSModifier_Ctrl) ? SDL_KMOD_LCTRL : 0;
     sdlModifiers |= (modifiers & (u32)ECSModifier_Alt) ? SDL_KMOD_LALT : 0;
     sdlModifiers |= (modifiers & (u32)ECSModifier_Super) ? SDL_KMOD_LGUI : 0;
+
+    if (key == OPENECS_KEY_MOUSE_BACK || key == OPENECS_KEY_MOUSE_FORWARD)
+    {
+        u8 button = key == OPENECS_KEY_MOUSE_BACK ? SDL_BUTTON_X1 : SDL_BUTTON_X2;
+        SDL_Keymod previous = TEST.held;
+        TEST.held = sdlModifiers;
+        ECSITest_SendButton(TEST.pointerX, TEST.pointerY, button, true);
+        ECSITest_SendButton(TEST.pointerX, TEST.pointerY, button, false);
+        TEST.held = previous;
+        return lua_yield(state, 0);
+    }
 
     SDL_Event event = ECSITest_Event(SDL_EVENT_KEY_DOWN);
     event.key.key = key;
@@ -582,6 +595,7 @@ static int ECSITest_DropFiles(lua_State *state)
     }
 
     lua_pop(state, 1);
+    TEST.externalDrag = false;
     ECSITest_SendDrop(x, y, SDL_EVENT_DROP_FILE, paths, arrlenu(paths));
     arrfree(paths);
     return lua_yield(state, 0);
@@ -594,7 +608,46 @@ static int ECSITest_DropText(lua_State *state)
     f32 y = 0.0f;
     ECSITest_CheckPosition(state, 1, &x, &y);
     const char *text = luaL_checkstring(state, 3);
+    TEST.externalDrag = false;
     ECSITest_SendDrop(x, y, SDL_EVENT_DROP_TEXT, &text, 1);
+    return lua_yield(state, 0);
+}
+
+/// @brief test.dropOver(x, y): simulates hovering an external file/text drag from another application over a position.
+static int ECSITest_DropOver(lua_State *state)
+{
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    ECSITest_CheckPosition(state, 1, &x, &y);
+
+    if (!TEST.externalDrag)
+    {
+        SDL_Event begin = ECSITest_Event(SDL_EVENT_DROP_BEGIN);
+        ECSITest_Send(begin);
+        TEST.externalDrag = true;
+    }
+
+    SDL_Event pos = ECSITest_Event(SDL_EVENT_DROP_POSITION);
+    pos.drop.x = x;
+    pos.drop.y = y;
+    ECSITest_Send(pos);
+    TEST.pointerX = x;
+    TEST.pointerY = y;
+    return lua_yield(state, 0);
+}
+
+/// @brief test.dropLeave(): ends an external hover simulated by test.dropOver without dropping.
+static int ECSITest_DropLeave(lua_State *state)
+{
+    if (TEST.externalDrag)
+    {
+        SDL_Event complete = ECSITest_Event(SDL_EVENT_DROP_COMPLETE);
+        complete.drop.x = TEST.pointerX;
+        complete.drop.y = TEST.pointerY;
+        ECSITest_Send(complete);
+        TEST.externalDrag = false;
+    }
+
     return lua_yield(state, 0);
 }
 
@@ -1256,6 +1309,8 @@ static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
     {"text", ECSITest_Text},
     {"dropFiles", ECSITest_DropFiles},
     {"dropText", ECSITest_DropText},
+    {"dropOver", ECSITest_DropOver},
+    {"dropLeave", ECSITest_DropLeave},
     {"call", ECSITest_Call},
     {"wait", ECSITest_Wait},
     {"session", ECSITest_Session},

@@ -620,6 +620,18 @@ SHUResult ECSISettings_ParseKey(const char *text, u32 *retKey, u32 *retModifiers
     }
 
     // a word before a + that is not a modifier, as in "Ctlr+A", names no key, so the text is not valid
+    if (SDL_strcasecmp(key, "MouseBack") == 0)
+    {
+        *retKey = OPENECS_KEY_MOUSE_BACK;
+        return SHUResult_Ok;
+    }
+
+    if (SDL_strcasecmp(key, "MouseForward") == 0)
+    {
+        *retKey = OPENECS_KEY_MOUSE_FORWARD;
+        return SHUResult_Ok;
+    }
+
     *retKey = SDL_GetKeyFromName(key);
 
     return *retKey == SDLK_UNKNOWN ? SHUResult_ErrBadData : SHUResult_Ok;
@@ -629,9 +641,13 @@ void ECSISettings_FormatKey(u32 key, u32 modifiers, SHUSlice retText)
 {
     SDL_assert(retText.data != nullptr);
 
+    const char *name = key == OPENECS_KEY_MOUSE_BACK      ? "MouseBack"
+                       : key == OPENECS_KEY_MOUSE_FORWARD ? "MouseForward"
+                                                          : SDL_GetKeyName(key);
+
     // the modifiers in the order that the keys' texts use, as in "Ctrl+Shift+P"
     SDL_snprintf(retText.data, retText.size, "%s%s%s%s%s", (modifiers & ECSModifier_Ctrl) != 0 ? "Ctrl+" : "", (modifiers & ECSModifier_Shift) != 0 ? "Shift+" : "",
-                 (modifiers & ECSModifier_Alt) != 0 ? "Alt+" : "", (modifiers & ECSModifier_Super) != 0 ? "Super+" : "", SDL_GetKeyName(key));
+                 (modifiers & ECSModifier_Alt) != 0 ? "Alt+" : "", (modifiers & ECSModifier_Super) != 0 ? "Super+" : "", name);
 }
 
 bool ECSIColor_ParseHex(const char *text, u32 *retColor)
