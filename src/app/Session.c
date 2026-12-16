@@ -4,10 +4,10 @@
 #include "base/Lua.h"
 #include "base/Paths.h"
 #include "base/Values.h"
-#include "interface/Dialogs.h"
 #include "interface/Input.h"
 #include "interface/Keys.h"
 #include "interface/Layout.h"
+#include "interface/Menus.h"
 #include "interface/Panels.h"
 #include "runtime/Services.h"
 #include "runtime/Settings.h"
@@ -18,7 +18,7 @@
 #pragma region Source Only
 
 /// @brief Version of the preset and session format that this core writes.
-#define OPENECS_SESSION_FORMAT 4
+#define OPENECS_SESSION_FORMAT 5
 
 /// @brief Longest path to a part of a file that a problem report names.
 #define OPENECS_SESSION_PATH_SIZE 256
@@ -26,7 +26,7 @@
 /// @brief Size of a pop-out window whose session gives none, in layout units.
 #define OPENECS_SESSION_POP_OUT_SIZE 400.0f
 
-/// @brief A tool's last session, in its folder in the state folder.
+/// @brief A tool's last session, in the tool's folder of OpenECS's folder (DESIGN 16).
 #define OPENECS_LAST_SESSION_FILE "session.lua"
 
 /// @brief What the fields of a preset or a session must be; a session is a preset that OpenECS wrote, with the state it was saved in.
@@ -39,7 +39,9 @@ static const ECSIFieldRule OPENECS_PRESET_RULES[] = {
     {"pluginsDir", ECSIFieldType_String, false},
     {"open", ECSIFieldType_String, false},
     {"settings", ECSIFieldType_Table, false},
+    {"themes", ECSIFieldType_Table, false},
     {"keys", ECSIFieldType_Table, false},
+    {"menus", ECSIFieldType_Table, false},
     {"listed", ECSIFieldType_Bool, false},
     {"hint", ECSIFieldType_String, false},
     {"workspaces", ECSIFieldType_Table, true},
@@ -48,6 +50,7 @@ static const ECSIFieldRule OPENECS_PRESET_RULES[] = {
     {"enabled", ECSIFieldType_Table, false},
     {"disabled", ECSIFieldType_Table, false},
     {"preset", ECSIFieldType_String, false},
+    {"presetPanels", ECSIFieldType_Table, false},
 };
 
 /// @brief The fields that a session keeps when its preset gives the others again: what the user made, and the name of the preset (DESIGN 13.5).
@@ -65,6 +68,7 @@ static const ECSIFieldRule OPENECS_APP_RULES[] = {
 /// @brief What the fields of a workspace must be.
 static const ECSIFieldRule OPENECS_WORKSPACE_RULES[] = {
     {"name", ECSIFieldType_String, true},
+    {"number", ECSIFieldType_Integer, false},
     {"windows", ECSIFieldType_Table, true},
     {"keys", ECSIFieldType_Table, false},
     {"focus", ECSIFieldType_Integer, false},
@@ -95,8 +99,7 @@ static struct
 {
     const ECSIPresetInfo *info; // the preset or session in use, which saved sessions are written from
     char *presets;              // the user's presets, or nullptr
-    char *sessions;             // the saved sessions, where the dialogs that ask for session files start, or nullptr
-    char *state;                // the state folder, or nullptr
+    char *tools;                // the folder of the tools' folders, which hold their last sessions, or nullptr
     char *origin;               // the preset, or the session the command line named, that ecs.layout.reset builds the layout from
     char *preset;               // how a saved session names its preset, or nullptr when the session does not know it
     bool canOpen;               // false during a test
@@ -104,7 +107,7 @@ static struct
     bool nextIsPreset;          // true when next is a preset
 } SESSION = {0};
 
-/// @brief A file of a list of presets or sessions, before it is read.
+/// @brief A file of the list of presets, before it is read.
 typedef struct ECSISessionFile
 {
     char *name; // without .lua
@@ -354,6 +357,11 @@ static bool ECSISession_Check(const char *path, const ECSValue *file)
         return false;
     }
 
+    if (!ECSISession_CheckTexts(&reader, file, "menus"))
+    {
+        return false;
+    }
+
     usz length = ECSISession_Enter(&reader, "app", 0);
     const ECSValue *app = ECSValue_GetTableField(file, "app");
     reader.valid = ECSISession_CheckFields(&reader, app, OPENECS_APP_RULES, SDL_arraysize(OPENECS_APP_RULES));
@@ -483,6 +491,7 @@ static SHUResult ECSISession_ReadWorkspace(ECSISessionReader *reader, const ECSV
     usz count = SDL_max(1, ECSValue_GetListCount(windows));
     ECSIRootDesc *roots = SDL_calloc(count, sizeof(ECSIRootDesc));
     SHUResult result = roots == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
+    usz index = 0;
 
     reader->focusID = ECSValue_GetInteger(ECSValue_GetTableField(saved, "focus"), 0);
     reader->focus = nullptr;
@@ -509,7 +518,10 @@ static SHUResult ECSISession_ReadWorkspace(ECSISessionReader *reader, const ECSV
     // the workspace takes the trees, also when it fails
     if (!result)
     {
-        result = ECSILayout_WorkspaceAdd(ECSValue_GetString(ECSValue_GetTableField(saved, "name"), "workspace"), roots, count, reader->focus);
+        // a workspace without a number, as a preset's, takes the lowest free one
+        i64 number = ECSValue_GetInteger(ECSValue_GetTableField(saved, "number"), 0);
+        result = ECSILayout_WorkspaceAdd(ECSValue_GetString(ECSValue_GetTableField(saved, "name"), "workspace"), number > 0 && number <= OPENECS_WORKSPACE_LIMIT ? (usz)number : 0,
+                                         roots, count, reader->focus, &index);
     }
     else
     {
@@ -525,8 +537,8 @@ static SHUResult ECSISession_ReadWorkspace(ECSISessionReader *reader, const ECSV
     SDL_free(roots);
     SHU_ReturnResult(result);
 
-    // the keys go with the workspace just added, so their positions match
-    return ECSIKeys_AddWorkspace(ECSValue_GetTableField(saved, "keys"));
+    // the keys go with the workspace just added, at its position
+    return ECSIKeys_SetWorkspace(index, ECSValue_GetTableField(saved, "keys"));
 }
 
 /// @brief Builds the workspaces of a checked preset or session.
@@ -571,7 +583,6 @@ static void ECSISession_ResetBound(void)
     SDL_free(preset);
 
     ECSILayout_Clear();
-    ECSIKeys_ClearWorkspaces();
 
     if (ECSISession_ReadWorkspaces(SESSION.origin, info.file))
     {
@@ -580,42 +591,7 @@ static void ECSISession_ResetBound(void)
 
     ECSILayout_ShowFirst(ECSISession_GetCurrentWorkspace(info.file));
     ECSISession_FreeInfo(&info);
-    SDL_Log("The layout is built again from '%s'.", SESSION.origin);
-}
-
-/// @brief Saves the session to the file the user chose, adding ".lua" if the name has no such ending; a cancelled dialog gives no file.
-static void ECSISession_SaveChosen(void *data, const char *const *files, usz count)
-{
-    (void)data;
-    usz length = count > 0 ? SDL_strlen(files[0]) : 0;
-    char *path = nullptr;
-
-    if (count == 0 || SDL_asprintf(&path, "%s%s", files[0], length >= 4 && SDL_strcmp(files[0] + length - 4, ".lua") == 0 ? "" : ".lua") < 0)
-    {
-        return;
-    }
-
-    if (ECSSession_Save(path) == SHUResult_Ok)
-    {
-        SDL_Log("Session saved to '%s'.", path);
-    }
-    else
-    {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot save the session to '%s'.", path);
-    }
-
-    SDL_free(path);
-}
-
-/// @brief Opens the session the user chose; a cancelled dialog gives no file. ECSSession_Open reports the other reasons a file is not opened.
-static void ECSISession_OpenChosen(void *data, const char *const *files, usz count)
-{
-    (void)data;
-
-    if (count > 0 && ECSSession_Open(files[0]) == SHUResult_ErrAllocation)
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot open the session '%s': out of memory.", files[0]);
-    }
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "The layout is built again from '%s'.", SESSION.origin);
 }
 
 /// @brief Refuses to open a session or a preset during a test, which cannot restart.
@@ -627,46 +603,6 @@ static bool ECSISession_CanOpen(void)
     }
 
     return SESSION.canOpen;
-}
-
-/// @brief Shows a dialog of saved sessions, which starts in the sessions folder. A save dialog suggests a file named after the preset, so a new file is made by pressing Save.
-static SHUResult ECSISession_ShowDialog(ECSDialogType type, ECSDialogDoneFunction Done)
-{
-    if (SESSION.sessions != nullptr && !SDL_CreateDirectory(SESSION.sessions))
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot make the sessions folder '%s': %s", SESSION.sessions, SDL_GetError());
-    }
-
-    char *location = nullptr;
-
-    if (type == ECSDialogType_SaveFile && SESSION.sessions != nullptr && SDL_asprintf(&location, "%s%s.lua", SESSION.sessions, SESSION.info->name != nullptr ? SESSION.info->name : "session") < 0)
-    {
-        location = nullptr;
-    }
-
-    ECSDialogFilter filter = {"OpenECS sessions", "lua"};
-    ECSDialogDesc desc = {.type = type, .filters = &filter, .filterCount = 1, .location = location != nullptr ? location : SESSION.sessions, .Done = Done};
-    SHUResult result = ECSIDialogs_Show(nullptr, &desc);
-    SDL_free(location);
-    return result;
-}
-
-/// @brief What keys and menus run as ecs.session.save: it asks for the file with a save dialog.
-static void ECSISession_SaveBound(void)
-{
-    if (ECSISession_ShowDialog(ECSDialogType_SaveFile, ECSISession_SaveChosen))
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot ask where to save the session.");
-    }
-}
-
-/// @brief What keys and menus run as ecs.session.open: it asks for the file with an open dialog. ECSSession_Open reports why it refuses the file.
-static void ECSISession_OpenBound(void)
-{
-    if (ECSISession_CanOpen() && ECSISession_ShowDialog(ECSDialogType_OpenFile, ECSISession_OpenChosen))
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot ask which session to open.");
-    }
 }
 
 /// @brief Adds the .lua files of a folder to a list, unless the list has a file of the same name. A folder that does not exist adds nothing.
@@ -738,22 +674,7 @@ static SHUResult ECSISession_SetFileTimeField(ECSValue *entry, const char *name,
     return SHUResult_Ok;
 }
 
-/// @brief Adds a file's entry to a list of presets or sessions, which says when it was last used or saved.
-typedef SHUResult (*ECSISessionAddEntryFunction)(ECSValue *list, const ECSISessionFile *file, const ECSIPresetInfo *info);
-
-/// @brief Adds the entry of a file to a list: its name, path, appID and appName.
-/// @param retEntry The new entry, for the fields that follow.
-static SHUResult ECSISession_AddEntry(ECSValue *list, const ECSISessionFile *file, const ECSIPresetInfo *info, ECSValue **retEntry)
-{
-    SHU_ReturnResult(ECSValue_AddListItem(list, retEntry));
-    ECSValue_SetTable(*retEntry);
-    SHU_ReturnResult(ECSISession_SetStringField(*retEntry, "name", file->name));
-    SHU_ReturnResult(ECSISession_SetStringField(*retEntry, "path", file->path));
-    SHU_ReturnResult(ECSISession_SetStringField(*retEntry, "appID", info->appID));
-    return ECSISession_SetStringField(*retEntry, "appName", info->appName);
-}
-
-/// @brief Adds a preset to the list of presets, with when its tool's last session was written, unless it says listed = false.
+/// @brief Adds a preset to the list of presets: its name, path, appID and appName, and when its tool's last session was written; unless it says listed = false.
 static SHUResult ECSISession_AddPresetEntry(ECSValue *list, const ECSISessionFile *file, const ECSIPresetInfo *info)
 {
     if (!ECSValue_GetBool(ECSValue_GetTableField(info->file, "listed"), true))
@@ -762,24 +683,20 @@ static SHUResult ECSISession_AddPresetEntry(ECSValue *list, const ECSISessionFil
     }
 
     ECSValue *entry = nullptr;
-    SHU_ReturnResult(ECSISession_AddEntry(list, file, info, &entry));
-    char *lastSession = ECSISession_GetLastPath(SESSION.state, info->appID);
+    SHU_ReturnResult(ECSValue_AddListItem(list, &entry));
+    ECSValue_SetTable(entry);
+    SHU_ReturnResult(ECSISession_SetStringField(entry, "name", file->name));
+    SHU_ReturnResult(ECSISession_SetStringField(entry, "path", file->path));
+    SHU_ReturnResult(ECSISession_SetStringField(entry, "appID", info->appID));
+    SHU_ReturnResult(ECSISession_SetStringField(entry, "appName", info->appName));
+    char *lastSession = ECSISession_GetLastPath(SESSION.tools, info->appID);
     SHUResult result = ECSISession_SetFileTimeField(entry, "lastUsed", lastSession);
     SDL_free(lastSession);
     return result;
 }
 
-/// @brief Adds a session to the list of sessions, with when it was saved.
-static SHUResult ECSISession_AddSessionEntry(ECSValue *list, const ECSISessionFile *file, const ECSIPresetInfo *info)
-{
-    ECSValue *entry = nullptr;
-    SHU_ReturnResult(ECSISession_AddEntry(list, file, info, &entry));
-    return ECSISession_SetFileTimeField(entry, "saved", file->path);
-}
-
-/// @brief Reads a list's files, sorted by name, and adds an entry for each to the list. A file that cannot be read is reported and left out.
-/// @param what "presets" or "sessions", for reports.
-static SHUResult ECSISession_FillList(ECSValue *retList, ECSISessionFile *files, const char *what, ECSISessionAddEntryFunction AddEntry)
+/// @brief Reads the presets' files, sorted by name, and adds an entry for each to the list. A file that cannot be read is reported and left out.
+static SHUResult ECSISession_FillList(ECSValue *retList, ECSISessionFile *files)
 {
     SDL_qsort(files, arrlenu(files), sizeof(*files), ECSISession_CompareFiles);
     ECSValue_SetTable(retList);
@@ -793,12 +710,12 @@ static SHUResult ECSISession_FillList(ECSValue *retList, ECSISessionFile *files,
         // the Lua module reported why the file cannot be read
         if (result && result != SHUResult_ErrAllocation)
         {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "'%s' is left out of the list of %s.", files[i].path, what);
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "'%s' is left out of the list of presets.", files[i].path);
             result = SHUResult_Ok;
         }
         else if (!result)
         {
-            result = AddEntry(retList, &files[i], &info);
+            result = ECSISession_AddPresetEntry(retList, &files[i], &info);
         }
 
         ECSISession_FreeInfo(&info);
@@ -923,6 +840,287 @@ static const ECSValue *ECSISession_FindWorkspace(const ECSValue *file, const cha
     return nullptr;
 }
 
+/// @brief Counts the panels of each type in a layout node and the nodes inside it, into a table of a count by type.
+static SHUResult ECSISession_CountPanels(ECSValue *counts, const ECSValue *node)
+{
+    const ECSValue *panels = ECSValue_GetTableField(node, "panels");
+
+    for (usz i = 0; i < ECSValue_GetListCount(panels); i++)
+    {
+        const char *type = ECSValue_GetString(ECSValue_GetTableField(ECSValue_GetListItem(panels, i), "type"), "");
+        i64 before = ECSValue_GetInteger(ECSValue_GetTableField(counts, type), 0);
+        ECSValue *count = nullptr;
+        SHU_ReturnResult(ECSValue_SetTableField(counts, type, &count));
+        ECSValue_SetInteger(count, before + 1);
+    }
+
+    // a group's panels are its own; a split's are its children's
+    for (usz i = 0; panels == nullptr && i < ECSValue_GetListCount(node); i++)
+    {
+        SHU_ReturnResult(ECSISession_CountPanels(counts, ECSValue_GetListItem(node, i)));
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief Counts the panels of each type in each workspace of a file, by the workspace's name: what a session saves as presetPanels, so the next start
+/// tells a panel that its preset added since from one that the user closed (DESIGN 13.5). A second workspace of a name is left out.
+static SHUResult ECSISession_CountWorkspaces(ECSValue *retCounts, const ECSValue *file)
+{
+    const ECSValue *workspaces = ECSValue_GetTableField(file, "workspaces");
+    ECSValue_SetTable(retCounts);
+
+    for (usz i = 0; i < ECSValue_GetListCount(workspaces); i++)
+    {
+        const ECSValue *workspace = ECSValue_GetListItem(workspaces, i);
+        const char *name = ECSValue_GetString(ECSValue_GetTableField(workspace, "name"), "");
+        const ECSValue *windows = ECSValue_GetTableField(workspace, "windows");
+        ECSValue *counts = nullptr;
+
+        if (ECSValue_GetTableField(retCounts, name) != nullptr)
+        {
+            continue;
+        }
+
+        SHU_ReturnResult(ECSValue_SetTableField(retCounts, name, &counts));
+        ECSValue_SetTable(counts);
+
+        for (usz j = 0; j < ECSValue_GetListCount(windows); j++)
+        {
+            SHU_ReturnResult(ECSISession_CountPanels(counts, ECSValue_GetListItem(windows, j)));
+        }
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief A panel's place in a layout: its group, its index among the group's panels, and the split that holds the group, with the group's index there.
+typedef struct ECSISessionPlace
+{
+    const ECSValue *group;
+    usz index;
+    const ECSValue *parent; // nullptr for a window's root
+    usz child;
+} ECSISessionPlace;
+
+/// @brief Lists the places of a node's panels, in the order the layout holds them: each group's from its first tab, the groups from the first split's
+/// first child. Free the list with arrfree.
+static void ECSISession_ListPlaces(ECSISessionPlace **places, const ECSValue *node, const ECSValue *parent, usz child)
+{
+    const ECSValue *panels = ECSValue_GetTableField(node, "panels");
+
+    for (usz i = 0; i < ECSValue_GetListCount(panels); i++)
+    {
+        ECSISessionPlace place = {.group = node, .index = i, .parent = parent, .child = child};
+        arrput(*places, place);
+    }
+
+    for (usz i = 0; panels == nullptr && i < ECSValue_GetListCount(node); i++)
+    {
+        ECSISession_ListPlaces(places, ECSValue_GetListItem(node, i), node, i);
+    }
+}
+
+/// @brief The type of the panel at a place.
+static const char *ECSISession_TypeAt(ECSISessionPlace place)
+{
+    return ECSValue_GetString(ECSValue_GetTableField(ECSValue_GetListItem(ECSValue_GetTableField(place.group, "panels"), place.index), "type"), "");
+}
+
+/// @brief Puts a copy of an item into a table's list, after the item at an index, and keeps the table's named fields.
+static SHUResult ECSISession_InsertItem(ECSValue *table, usz after, const ECSValue *added)
+{
+    ECSValue *copy = nullptr;
+    SHU_ReturnResult(ECSValue_Create(&copy));
+    ECSValue_SetTable(copy);
+    SHUResult result = SHUResult_Ok;
+
+    for (usz i = 0; !result && i < ECSValue_GetTableFieldCount(table); i++)
+    {
+        const char *name = nullptr;
+        const ECSValue *field = ECSValue_GetTableFieldAt(table, i, &name);
+        ECSValue *target = nullptr;
+        result = ECSValue_SetTableField(copy, name, &target);
+        result = result ? result : ECSValue_Copy(target, field);
+    }
+
+    for (usz i = 0; !result && i < ECSValue_GetListCount(table); i++)
+    {
+        ECSValue *item = nullptr;
+        result = ECSValue_AddListItem(copy, &item);
+        result = result ? result : ECSValue_Copy(item, ECSValue_GetListItem(table, i));
+
+        if (!result && i == after)
+        {
+            result = ECSValue_AddListItem(copy, &item);
+            result = result ? result : ECSValue_Copy(item, added);
+        }
+    }
+
+    result = result ? result : ECSValue_Copy(table, copy);
+    ECSValue_Destroy(&copy);
+    return result;
+}
+
+/// @brief Puts a copy of a panel into a group of a session's workspace, after the panel at an index, and keeps the tab that the group showed.
+static SHUResult ECSISession_InsertPanel(ECSValue *group, usz after, const ECSValue *panel)
+{
+    SHU_ReturnResult(ECSISession_InsertItem((ECSValue *)ECSValue_GetTableField(group, "panels"), after, panel));
+
+    // shown counts from 1; a tab after the new one moves along
+    const ECSValue *shown = ECSValue_GetTableField(group, "shown");
+
+    if (shown != nullptr && ECSValue_GetInteger(shown, 1) - 1 > (i64)after)
+    {
+        ECSValue_SetInteger((ECSValue *)shown, ECSValue_GetInteger(shown, 1) + 1);
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief Counts a panel of the preset's workspace among those of its type, and tells whether it is new: whether the preset holds more of its type than
+/// seen counts, up to it.
+static SHUResult ECSISession_CountNew(ECSValue *counts, const ECSValue *seen, const char *type, bool *retNew)
+{
+    i64 count = ECSValue_GetInteger(ECSValue_GetTableField(counts, type), 0) + 1;
+    ECSValue *field = nullptr;
+    SHU_ReturnResult(ECSValue_SetTableField(counts, type, &field));
+    ECSValue_SetInteger(field, count);
+    *retNew = count > ECSValue_GetInteger(ECSValue_GetTableField(seen, type), 0);
+    return SHUResult_Ok;
+}
+
+/// @brief Finds the first panel of a session's workspace whose type is the type of a panel of the preset's.
+static bool ECSISession_FindHeld(const ECSISessionPlace *held, ECSISessionPlace wanted, ECSISessionPlace *retPlace)
+{
+    for (usz h = 0; h < arrlenu(held); h++)
+    {
+        if (SDL_strcmp(ECSISession_TypeAt(held[h]), ECSISession_TypeAt(wanted)) == 0)
+        {
+            *retPlace = held[h];
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// @brief Finds the nearest neighbour in the preset of its panel at an index that the session's workspace holds: a tab of its group there, then a panel
+/// before it, the nearest first, then one after it.
+static bool ECSISession_FindNeighbour(const ECSISessionPlace *wanted, usz index, const ECSISessionPlace *held, ECSISessionPlace *retPlace)
+{
+    for (usz j = 0; j < arrlenu(wanted); j++)
+    {
+        if (j != index && wanted[j].group == wanted[index].group && ECSISession_FindHeld(held, wanted[j], retPlace))
+        {
+            return true;
+        }
+    }
+
+    for (usz j = index; j-- > 0;)
+    {
+        if (ECSISession_FindHeld(held, wanted[j], retPlace))
+        {
+            return true;
+        }
+    }
+
+    for (usz j = index + 1; j < arrlenu(wanted); j++)
+    {
+        if (ECSISession_FindHeld(held, wanted[j], retPlace))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// @brief Puts a new panel of the preset's into a session's workspace, beside its neighbour there: alone in its group in the preset, such as a bar, as
+/// that group beside the neighbour's in a split that goes the same way as the preset's; else as a tab after the neighbour; or, without one, as the last
+/// tab of the workspace's first group.
+static SHUResult ECSISession_AddPanel(ECSISessionPlace wanted, ECSISessionPlace beside, bool found)
+{
+    const ECSValue *panels = ECSValue_GetTableField(wanted.group, "panels");
+    const char *wantedWay = ECSValue_GetString(ECSValue_GetTableField(wanted.parent, "split"), nullptr);
+    const char *heldWay = ECSValue_GetString(ECSValue_GetTableField(beside.parent, "split"), nullptr);
+
+    if (found && ECSValue_GetListCount(panels) == 1 && wantedWay != nullptr && heldWay != nullptr && SDL_strcmp(wantedWay, heldWay) == 0)
+    {
+        return ECSISession_InsertItem((ECSValue *)beside.parent, beside.child, wanted.group);
+    }
+
+    usz after = found ? beside.index : ECSValue_GetListCount(ECSValue_GetTableField(beside.group, "panels")) - 1;
+    return ECSISession_InsertPanel((ECSValue *)beside.group, after, ECSValue_GetListItem(panels, wanted.index));
+}
+
+/// @brief Adds to a session's workspace the panels that its preset's workspace of the same name added since the session was saved (DESIGN 13.5): a
+/// panel of a type that the preset holds more of than seen counts, each beside its neighbour (ECSISession_AddPanel). A panel that the user closed was
+/// seen, so it stays closed.
+static SHUResult ECSISession_MergeWorkspace(ECSValue *workspace, const ECSValue *preset, const ECSValue *seen)
+{
+    ECSISessionPlace *wanted = nullptr;
+    ECSISessionPlace *held = nullptr;
+    ECSValue *counts = nullptr;
+    const ECSValue *presetWindows = ECSValue_GetTableField(preset, "windows");
+    const ECSValue *windows = ECSValue_GetTableField(workspace, "windows");
+    SHU_ReturnResult(ECSValue_Create(&counts));
+    ECSValue_SetTable(counts);
+    SHUResult result = SHUResult_Ok;
+
+    for (usz i = 0; i < ECSValue_GetListCount(presetWindows); i++)
+    {
+        ECSISession_ListPlaces(&wanted, ECSValue_GetListItem(presetWindows, i), nullptr, 0);
+    }
+
+    for (usz i = 0; !result && i < arrlenu(wanted); i++)
+    {
+        bool added = false;
+        result = ECSISession_CountNew(counts, seen, ECSISession_TypeAt(wanted[i]), &added);
+
+        // the session's panels now, with the ones added before this one, which the places of a change leave behind
+        arrsetlen(held, 0);
+
+        for (usz j = 0; added && j < ECSValue_GetListCount(windows); j++)
+        {
+            ECSISession_ListPlaces(&held, ECSValue_GetListItem(windows, j), nullptr, 0);
+        }
+
+        if (!result && arrlenu(held) > 0)
+        {
+            ECSISessionPlace beside = held[0];
+            bool found = ECSISession_FindNeighbour(wanted, i, held, &beside);
+            result = ECSISession_AddPanel(wanted[i], beside, found);
+        }
+    }
+
+    arrfree(wanted);
+    arrfree(held);
+    ECSValue_Destroy(&counts);
+    return result;
+}
+
+/// @brief Adds whole the workspaces of a preset that a session did not see, after the session's (DESIGN 13.5).
+static SHUResult ECSISession_AddWorkspaces(ECSValue *workspaces, const ECSValue *session, const ECSValue *preset, const ECSValue *seen)
+{
+    const ECSValue *presetWorkspaces = ECSValue_GetTableField(preset, "workspaces");
+
+    for (usz i = 0; i < ECSValue_GetListCount(presetWorkspaces); i++)
+    {
+        const ECSValue *added = ECSValue_GetListItem(presetWorkspaces, i);
+        const char *name = ECSValue_GetString(ECSValue_GetTableField(added, "name"), "");
+        ECSValue *workspace = nullptr;
+
+        if (ECSValue_GetTableField(seen, name) == nullptr && ECSISession_FindWorkspace(session, name) == nullptr)
+        {
+            SHU_ReturnResult(ECSValue_AddListItem(workspaces, &workspace));
+            SHU_ReturnResult(ECSValue_Copy(workspace, added));
+        }
+    }
+
+    return SHUResult_Ok;
+}
+
 /// @brief Copies a session's workspaces, each with the keys of the preset's workspace of the same name. A workspace that the preset does not have keeps its own keys.
 static SHUResult ECSISession_JoinWorkspaces(ECSValue *retWorkspaces, const ECSValue *session, const ECSValue *preset)
 {
@@ -930,19 +1128,49 @@ static SHUResult ECSISession_JoinWorkspaces(ECSValue *retWorkspaces, const ECSVa
     const ECSValue *workspaces = ECSValue_GetTableField(session, "workspaces");
     ECSValue_SetTable(retWorkspaces);
 
-    for (usz i = 0; i < ECSValue_GetListCount(workspaces); i++)
-    {
-        const ECSValue *saved = ECSValue_GetListItem(workspaces, i);
-        const ECSValue *named = ECSISession_FindWorkspace(preset, ECSValue_GetString(ECSValue_GetTableField(saved, "name"), ""));
-        ECSValue *workspace = nullptr;
+    // what the preset held when the session was saved; a session saved before presetPanels counts its own panels, so only what it lacks is new
+    ECSValue *ownCounts = nullptr;
+    const ECSValue *seen = ECSValue_GetTableField(session, "presetPanels");
 
-        SHU_ReturnResult(ECSValue_AddListItem(retWorkspaces, &workspace));
-        ECSValue_SetTable(workspace);
-        SHU_ReturnResult(ECSISession_CopyFields(workspace, saved, keys, SDL_arraysize(keys)));
-        SHU_ReturnResult(ECSISession_CopyNamedField(workspace, named != nullptr ? named : saved, "keys"));
+    if (seen == nullptr)
+    {
+        SHU_ReturnResult(ECSValue_Create(&ownCounts));
+        SHUResult counted = ECSISession_CountWorkspaces(ownCounts, session);
+        SHU_ReturnResult(counted, ECSValue_Destroy(&ownCounts););
+        seen = ownCounts;
     }
 
-    return SHUResult_Ok;
+    SHUResult result = SHUResult_Ok;
+
+    for (usz i = 0; !result && i < ECSValue_GetListCount(workspaces); i++)
+    {
+        const ECSValue *saved = ECSValue_GetListItem(workspaces, i);
+        const char *name = ECSValue_GetString(ECSValue_GetTableField(saved, "name"), "");
+        const ECSValue *named = ECSISession_FindWorkspace(preset, name);
+        ECSValue *workspace = nullptr;
+
+        result = ECSValue_AddListItem(retWorkspaces, &workspace);
+
+        if (!result)
+        {
+            ECSValue_SetTable(workspace);
+        }
+
+        result = result ? result : ECSISession_CopyFields(workspace, saved, keys, SDL_arraysize(keys));
+        result = result ? result : ECSISession_CopyNamedField(workspace, named != nullptr ? named : saved, "keys");
+
+        // the panels that the preset added since, beside their neighbours; a workspace of the session's own has none (DESIGN 13.5)
+        if (!result && named != nullptr)
+        {
+            const ECSValue *seenCounts = ECSValue_GetTableField(seen, name);
+            result = seenCounts == nullptr ? SHUResult_Ok : ECSISession_MergeWorkspace(workspace, named, seenCounts);
+        }
+    }
+
+    // a workspace that the preset added since, which the session did not see, comes whole after the session's
+    result = result ? result : ECSISession_AddWorkspaces(retWorkspaces, session, preset, seen);
+    ECSValue_Destroy(&ownCounts);
+    return result;
 }
 
 /// @brief Makes the file a session is applied from: the preset's fields, with what the user made from the session (DESIGN 13.5).
@@ -961,7 +1189,12 @@ static SHUResult ECSISession_JoinFiles(ECSValue *retFile, const ECSValue *sessio
     }
 
     SHU_ReturnResult(ECSValue_SetTableField(retFile, "workspaces", &workspaces));
-    return ECSISession_JoinWorkspaces(workspaces, session, preset);
+    SHU_ReturnResult(ECSISession_JoinWorkspaces(workspaces, session, preset));
+
+    // the preset's panels now, which the session saves, so the next start adds only what the preset adds after this one
+    ECSValue *counts = nullptr;
+    SHU_ReturnResult(ECSValue_SetTableField(retFile, "presetPanels", &counts));
+    return ECSISession_CountWorkspaces(counts, preset);
 }
 
 /// @brief Writes the files that a session names: its plugins folder, resolved because the session lives in another folder, and its preset, which gives
@@ -1017,13 +1250,13 @@ SHUResult ECSISession_FindPreset(char **retPath, const char *nameOrPath, const c
     return SDL_asprintf(retPath, "%spresets/%s.lua", SDL_GetBasePath(), nameOrPath) < 0 ? SHUResult_ErrAllocation : SHUResult_Ok;
 }
 
-char *ECSISession_GetLastPath(const char *stateFolder, const char *appID)
+char *ECSISession_GetLastPath(const char *toolsFolder, const char *appID)
 {
     SDL_assert(appID != nullptr);
 
     char *path = nullptr;
 
-    if (stateFolder != nullptr && SDL_asprintf(&path, "%s%s/%s", stateFolder, appID, OPENECS_LAST_SESSION_FILE) < 0)
+    if (toolsFolder != nullptr && SDL_asprintf(&path, "%s%s/%s", toolsFolder, appID, OPENECS_LAST_SESSION_FILE) < 0)
     {
         path = nullptr;
     }
@@ -1175,6 +1408,7 @@ SHUResult ECSISession_Apply(const char *path, const ECSIPresetInfo *info)
 
     SESSION.info = info;
     SHU_ReturnResult(ECSIKeys_SetPreset(ECSValue_GetTableField(info->file, "keys")));
+    SHU_ReturnResult(ECSIMenus_SetPreset(ECSValue_GetTableField(info->file, "menus")));
 
     // plugins get their state before panels are created, so panels find their data
     ECSIPlugins_RestoreStates(ECSValue_GetTableField(info->file, "pluginState"));
@@ -1210,25 +1444,20 @@ SHUResult ECSISession_Build(ECSValue *retSession)
     }
 
     result = result ? result : ECSISession_WriteFiles(retSession, info);
+
+    // a tool started from its preset saves the preset's panels, as a joined session does, so its next start adds only what the preset adds since
+    if (!result && ECSValue_GetTableField(info->file, "presetPanels") == nullptr)
+    {
+        result = ECSValue_SetTableField(retSession, "presetPanels", &field);
+        result = result ? result : ECSISession_CountWorkspaces(field, info->file);
+    }
+
     result = result ? result : ECSValue_SetTableField(retSession, "pluginState", &field);
     result = result ? result : ECSIPlugins_SaveStates(field);
     result = result ? result : ECSValue_SetTableField(retSession, "disabled", &field);
     result = result ? result : ECSIPlugins_GetDisabled(field);
     result = result ? result : ECSValue_SetTableField(retSession, "workspaces", &field);
     result = result ? result : ECSILayout_Save(field, &current);
-
-    // the layout knows nothing of keys, so each workspace's keys are added to it
-    for (usz i = 0; !result && i < ECSValue_GetListCount(field); i++)
-    {
-        const ECSValue *keys = ECSIKeys_GetWorkspace(i);
-        ECSValue *copy = nullptr;
-
-        if (keys != nullptr)
-        {
-            result = ECSValue_SetTableField((ECSValue *)ECSValue_GetListItem(field, i), "keys", &copy);
-            result = result ? result : ECSValue_Copy(copy, keys);
-        }
-    }
 
     result = result ? result : ECSValue_SetTableField(retSession, "currentWorkspace", &field);
 
@@ -1245,21 +1474,17 @@ SHUResult ECSISession_Initialize(const ECSISessionFolders *folders, bool canOpen
     SDL_assert(folders != nullptr);
 
     SESSION.presets = folders->presets == nullptr ? nullptr : SDL_strdup(folders->presets);
-    SESSION.sessions = folders->sessions == nullptr ? nullptr : SDL_strdup(folders->sessions);
-    SESSION.state = folders->state == nullptr ? nullptr : SDL_strdup(folders->state);
+    SESSION.tools = folders->tools == nullptr ? nullptr : SDL_strdup(folders->tools);
     SESSION.origin = SDL_strdup(folders->origin);
     SESSION.preset = folders->preset == nullptr ? nullptr : SDL_strdup(folders->preset);
     SESSION.canOpen = canOpen;
 
-    if ((folders->presets != nullptr && SESSION.presets == nullptr) || (folders->sessions != nullptr && SESSION.sessions == nullptr) || (folders->state != nullptr && SESSION.state == nullptr) ||
+    if ((folders->presets != nullptr && SESSION.presets == nullptr) || (folders->tools != nullptr && SESSION.tools == nullptr) ||
         SESSION.origin == nullptr || (folders->preset != nullptr && SESSION.preset == nullptr))
     {
         return SHUResult_ErrAllocation;
     }
 
-    // keys run the same names as the Lua functions, and ask for the file with a dialog
-    SHU_ReturnResult(ECSIServices_RegisterCore("ecs.session.save", (ECSFunction)ECSISession_SaveBound, "void()", "Save session"));
-    SHU_ReturnResult(ECSIServices_RegisterCore("ecs.session.open", (ECSFunction)ECSISession_OpenBound, "void()", "Open session"));
     return ECSIServices_RegisterCore("ecs.layout.reset", (ECSFunction)ECSISession_ResetBound, "void()", "Reset layout");
 }
 
@@ -1276,8 +1501,7 @@ const char *ECSISession_GetNextOption(void)
 void ECSISession_Terminate(void)
 {
     SDL_free(SESSION.presets);
-    SDL_free(SESSION.sessions);
-    SDL_free(SESSION.state);
+    SDL_free(SESSION.tools);
     SDL_free(SESSION.origin);
     SDL_free(SESSION.preset);
     SDL_free(SESSION.next);
@@ -1322,22 +1546,10 @@ SHUResult ECSSession_ListPresets(ECSValue *retList)
     SHUResult result = SDL_asprintf(&firstParty, "%spresets/", SDL_GetBasePath()) < 0 ? SHUResult_ErrAllocation : SHUResult_Ok;
     result = result ? result : ECSISession_FindFiles(&files, SESSION.presets);
     result = result ? result : ECSISession_FindFiles(&files, firstParty);
-    result = result ? result : ECSISession_FillList(retList, files, "presets", ECSISession_AddPresetEntry);
+    result = result ? result : ECSISession_FillList(retList, files);
 
     ECSISession_FreeFiles(&files);
     SDL_free(firstParty);
-    return result;
-}
-
-SHUResult ECSSession_ListSessions(ECSValue *retList)
-{
-    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
-
-    ECSISessionFile *files = nullptr;
-    SHUResult result = ECSISession_FindFiles(&files, SESSION.sessions);
-    result = result ? result : ECSISession_FillList(retList, files, "sessions", ECSISession_AddSessionEntry);
-
-    ECSISession_FreeFiles(&files);
     return result;
 }
 

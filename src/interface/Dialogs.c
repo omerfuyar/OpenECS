@@ -140,6 +140,38 @@ SHUResult ECSDialog_Show(ECSPlugin plugin, const ECSDialogDesc *desc)
     return ECSIDialogs_Show(plugin, desc);
 }
 
+/// @brief Where an open dialog starts. The systems' open dialogs start in a folder, and Linux's portal takes a file's path for none,
+/// so it starts at the root: a location that names a file gives its folder instead, "./" for a file named alone (7.7). A save dialog
+/// keeps the file, whose name it suggests.
+static const char *ECSIDialogs_OpenLocation(ECSIDialog *dialog, const char *location)
+{
+    SDL_PathInfo info;
+
+    if (location == nullptr || !SDL_GetPathInfo(location, &info) || info.type != SDL_PATHTYPE_FILE)
+    {
+        return ECSIDialogs_KeepText(dialog, location);
+    }
+
+    const char *slash = SDL_strrchr(location, '/');
+    const char *back = SDL_strrchr(location, '\\');
+
+    if (back != nullptr && (slash == nullptr || back > slash))
+    {
+        slash = back;
+    }
+
+    if (slash == nullptr)
+    {
+        return ECSIDialogs_KeepText(dialog, "./");
+    }
+
+    char *folder = SDL_strndup(location, (size_t)(slash - location) + 1);
+    const char *kept = ECSIDialogs_KeepText(dialog, folder);
+    dialog->failed = dialog->failed || folder == nullptr;
+    SDL_free(folder);
+    return kept;
+}
+
 SHUResult ECSIDialogs_Show(ECSPlugin plugin, const ECSDialogDesc *desc)
 {
     SDL_assert(desc != nullptr && desc->Done != nullptr);
@@ -162,7 +194,8 @@ SHUResult ECSIDialogs_Show(ECSPlugin plugin, const ECSDialogDesc *desc)
         arrput(dialog->filters, filter);
     }
 
-    const char *location = ECSIDialogs_KeepText(dialog, desc->location);
+    const char *location = desc->type == ECSDialogType_SaveFile ? ECSIDialogs_KeepText(dialog, desc->location)
+                                                                : ECSIDialogs_OpenLocation(dialog, desc->location);
 
     if (dialog->failed)
     {

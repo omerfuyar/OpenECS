@@ -107,6 +107,11 @@ static struct
     ECSIPluginHooks hooks;
     struct
     {
+        char *folder; // ends with a separator
+        char *label;
+    } *menuFolders; // stb_ds array, in the order of the menu Panel (DESIGN 6.8)
+    struct
+    {
         SDL_SharedObject *library;
         char *copy;
     } *unloading; // stb_ds array of disabled plugins' libraries, unloaded once the functions their threads sent to the main thread ran
@@ -760,7 +765,7 @@ static SHUResult ECSIPlugin_Start(const char *name, const ECSIManifest *manifest
     }
 
     ECSIPlugin_RestoreKeptState(plugin);
-    SDL_Log("Plugin '%s' %s loaded from '%s'.", plugin->name, plugin->version, manifest->folder);
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Plugin '%s' %s loaded from '%s'.", plugin->name, plugin->version, manifest->folder);
     return SHUResult_Ok;
 }
 
@@ -943,6 +948,7 @@ void ECSIPlugins_Unload(void)
     shfree(PLUGINS.plugins);
     shfree(PLUGINS.errors);
     arrfree(PLUGINS.loading);
+    ECSIPlugins_SetMenuFolders(nullptr, nullptr, 0);
     SDL_zero(PLUGINS);
 }
 
@@ -965,6 +971,60 @@ const char *ECSIPlugin_GetName(ECSPlugin plugin)
     SDL_assert(plugin != nullptr);
 
     return plugin->name;
+}
+
+void ECSIPlugins_SetMenuFolders(const char *const *folders, const char *const *labels, usz count)
+{
+    for (usz i = 0; i < arrlenu(PLUGINS.menuFolders); i++)
+    {
+        SDL_free(PLUGINS.menuFolders[i].folder);
+        SDL_free(PLUGINS.menuFolders[i].label);
+    }
+
+    arrfree(PLUGINS.menuFolders);
+
+    for (usz i = 0; i < count; i++)
+    {
+        if (folders[i] == nullptr || folders[i][0] == '\0')
+        {
+            continue;
+        }
+
+        usz length = SDL_strlen(folders[i]);
+        char *folder = nullptr;
+
+        if (ECSPath_IsSeparator(folders[i][length - 1]) ? (folder = SDL_strdup(folders[i])) == nullptr : SDL_asprintf(&folder, "%s/", folders[i]) < 0)
+        {
+            continue;
+        }
+
+        char *label = SDL_strdup(labels[i]);
+
+        if (label == nullptr)
+        {
+            SDL_free(folder);
+            continue;
+        }
+
+        arrput(PLUGINS.menuFolders, ((typeof(*PLUGINS.menuFolders)){.folder = folder, .label = label}));
+    }
+}
+
+usz ECSIPlugin_GetMenuFolder(ECSPlugin plugin, const char **retLabel)
+{
+    SDL_assert(retLabel != nullptr);
+    *retLabel = nullptr;
+
+    for (usz i = 0; plugin != nullptr && plugin->folder != nullptr && i < arrlenu(PLUGINS.menuFolders); i++)
+    {
+        if (SDL_strncmp(plugin->folder, PLUGINS.menuFolders[i].folder, SDL_strlen(PLUGINS.menuFolders[i].folder)) == 0)
+        {
+            *retLabel = PLUGINS.menuFolders[i].label;
+            return i;
+        }
+    }
+
+    return arrlenu(PLUGINS.menuFolders);
 }
 
 const char *ECSIPlugin_FindByPath(const char *path, usz *retFolderLength)
@@ -1497,8 +1557,8 @@ static SHUResult ECSIPlugins_SetNames(ECSValue *table, const char *name, char *c
     return SHUResult_Ok;
 }
 
-/// @brief Adds a plugin to a list of plugins, as ECSPlugins_List gives it.
-static SHUResult ECSIPlugins_ListOne(ECSValue *list, const char *name)
+/// @brief Adds a plugin to a list of plugins, as ECSPlugins_List gives it, with the origin of the folder that holds it.
+static SHUResult ECSIPlugins_ListOne(ECSValue *list, const char *name, const char *origin)
 {
     // a plugin that never loaded is read from its manifest, into a record of its own
     ECSIPlugin *plugin = ECSIPlugin_Find(name);
@@ -1528,13 +1588,15 @@ static SHUResult ECSIPlugins_ListOne(ECSValue *list, const char *name)
     result = result ? result : ECSIPlugins_SetBool(entry, "enabled", plugin != nullptr && ECSIPlugin_Runs(plugin));
     result = result ? result : ECSIPlugins_SetBool(entry, "failed", plugin != nullptr && SDL_GetAtomicInt(&plugin->failed));
     result = result ? result : ECSIPlugins_SetNames(entry, "depends", source->dependencies);
+    result = result ? result : ECSIPlugins_SetText(entry, "origin", origin);
     ECSIPlugin_FreeManifestFields(&unloaded);
     return result;
 }
 
-SHUResult ECSIPlugins_List(const char *const *folders, usz folderCount, ECSValue *retList)
+SHUResult ECSIPlugins_List(const char *const *folders, const char *const *origins, usz folderCount, ECSValue *retList)
 {
     SDL_assert(folders != nullptr);
+    SDL_assert(origins != nullptr);
     SDL_assert(retList != nullptr);
 
     ECSValue_SetTable(retList);
@@ -1567,7 +1629,7 @@ SHUResult ECSIPlugins_List(const char *const *folders, usz folderCount, ECSValue
 
             // a manifest that cannot be read is reported, and the rest are listed still
             result = name == nullptr ? SHUResult_ErrAllocation : listed ? SHUResult_Ok
-                                                                        : ECSIPlugins_ListOne(retList, name);
+                                                                        : ECSIPlugins_ListOne(retList, name, origins[i]);
             result = result == SHUResult_ErrAllocation ? result : SHUResult_Ok;
             SDL_free(name);
         }

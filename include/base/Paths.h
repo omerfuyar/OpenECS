@@ -17,4 +17,21 @@ int ECSIPath_GetFolderLength(const char *file, const char *path);
 /// @return The absolute path, which the caller frees with SDL_free, or nullptr if there is no memory.
 char *ECSIPath_GetAbsolute(const char *path);
 
+/// @brief Keeps the tool's data folder, which ECSPath_GetData gives (DESIGN 16). Called once at start, before any plugin loads.
+/// @param folder The folder, ending with a separator, or nullptr if there is none. Paths copies it.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSIPath_SetData(const char *folder);
+
+/// @brief Makes a new empty folder among the system's temporary files: $TMPDIR, %TEMP% or %TMP%, else /tmp, as OpenECS-fresh-<random>.
+/// @return The folder, ending with a separator, which the caller frees with SDL_free, or nullptr if it cannot be made; the reason is logged.
+char *ECSIPath_MakeTemporary(void);
+
+/// @brief Removes a folder and everything in it. A link is removed, never followed, so what a link points at stays.
+/// @param folder The folder.
+/// @return true if it is gone, or was missing; the first file that cannot be removed is logged.
+bool ECSIPath_RemoveTree(const char *folder);
+
+/// @brief Frees what Paths keeps.
+void ECSIPath_Terminate(void);
+
 #pragma endregion Declarations

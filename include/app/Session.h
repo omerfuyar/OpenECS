@@ -20,11 +20,10 @@ typedef struct ECSIPresetInfo
 /// @brief Folders of the files that presets and sessions are read from and written to. Each ends with a separator, or is nullptr if there is none.
 typedef struct ECSISessionFolders
 {
-    const char *presets;  // the user's presets
-    const char *sessions; // saved sessions, where the dialogs of sessions start
-    const char *state;    // the state folder, which holds each tool's last session
-    const char *origin;   // the preset, or the session the command line named, that ecs.layout.reset builds the layout from
-    const char *preset;   // how a saved session names its preset: a name, or an absolute path; nullptr when the session does not know its preset
+    const char *presets; // the user's presets
+    const char *tools;   // the folder of the tools' folders, tools/ in OpenECS's folder, which hold each tool's last session
+    const char *origin;  // the preset, or the session the command line named, that ecs.layout.reset builds the layout from
+    const char *preset;  // how a saved session names its preset: a name, or an absolute path; nullptr when the session does not know its preset
 } ECSISessionFolders;
 
 /// @brief Tells whether a preset is named by its path rather than by its name: a path has a folder or ends with .lua.
@@ -39,11 +38,11 @@ bool ECSISession_IsPresetPath(const char *nameOrPath);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISession_FindPreset(char **retPath, const char *nameOrPath, const char *userFolder);
 
-/// @brief Finds a tool's last session file.
-/// @param stateFolder The state folder, ending with a separator, or nullptr.
+/// @brief Finds a tool's last session file, session.lua in the tool's folder (DESIGN 16).
+/// @param toolsFolder The folder of the tools' folders, ending with a separator, or nullptr.
 /// @param appID The tool's app id.
-/// @return The path, or nullptr if there is no state folder. Free it with SDL_free.
-char *ECSISession_GetLastPath(const char *stateFolder, const char *appID);
+/// @return The path, or nullptr if there is no folder of tools. Free it with SDL_free.
+char *ECSISession_GetLastPath(const char *toolsFolder, const char *appID);
 
 /// @brief Reads a preset's identity and the plugins it needs.
 /// @param path Path of the preset.
@@ -77,8 +76,8 @@ SHUWUR SHUResult ECSISession_Apply(const char *path, const ECSIPresetInfo *info)
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISession_Build(ECSValue *retSession);
 
-/// @brief Keeps the folders, and registers the core's functions ecs.session.save and ecs.session.open for keys and menus. They ask for the file.
-/// @param folders The folders. The sessions folder is where the dialogs start, or the system chooses if it is nullptr; it is created when a dialog opens.
+/// @brief Keeps the folders, and registers the core's function ecs.layout.reset for keys and menus.
+/// @param folders The folders.
 /// @param canOpen false during a test, which starts from its preset alone and cannot restart; ECSSession_Open and ECSSession_OpenPreset then refuse.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISession_Initialize(const ECSISessionFolders *folders, bool canOpen);

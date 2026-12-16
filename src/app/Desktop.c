@@ -21,30 +21,6 @@
 #define OPENECS_PROGRAM_FILE "OpenECS"
 #endif
 
-/// @brief Finds the full path of the tool's icon, which the preset names relative to its folder.
-/// @return The path, which the caller frees with SDL_free, or nullptr if the preset names no icon or it is missing.
-static char *ECSIDesktop_FindIcon(const ECSIPresetInfo *info, const char *presetPath)
-{
-    const char *icon = ECSValue_GetString(ECSValue_GetTableField(ECSValue_GetTableField(info->file, "app"), "icon"), nullptr);
-    char *relative = nullptr;
-
-    if (icon == nullptr || SDL_asprintf(&relative, "%.*s%s", ECSIPath_GetFolderLength(presetPath, icon), presetPath, icon) < 0)
-    {
-        return nullptr;
-    }
-
-    char *full = ECSIPath_GetAbsolute(relative);
-    SDL_free(relative);
-
-    if (full != nullptr && !SDL_GetPathInfo(full, nullptr))
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The icon '%s' of '%s' is missing; the desktop entry has none.", icon, presetPath);
-        SDL_free(full);
-        full = nullptr;
-    }
-
-    return full;
-}
 #if !defined(SDL_PLATFORM_WINDOWS)
 /// @brief Finds the path of a tool's desktop entry: $XDG_DATA_HOME/applications/<app id>.desktop, or ~/.local/share/applications/ if the variable is not set.
 /// @return The path, or nullptr if neither the variable nor HOME is set. Free it with SDL_free.
@@ -530,7 +506,45 @@ static bool ECSIDesktop_StartCom(void)
 
 #pragma endregion Source Only
 
-SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath, const char *presetName)
+char *ECSIDesktop_FindIcon(const ECSIPresetInfo *info, const char *presetPath)
+{
+    const char *icon = ECSValue_GetString(ECSValue_GetTableField(ECSValue_GetTableField(info->file, "app"), "icon"), nullptr);
+    char *relative = nullptr;
+
+    if (icon == nullptr || SDL_asprintf(&relative, "%.*s%s", ECSIPath_GetFolderLength(presetPath, icon), presetPath, icon) < 0)
+    {
+        return nullptr;
+    }
+
+    char *full = ECSIPath_GetAbsolute(relative);
+    SDL_free(relative);
+
+    if (full != nullptr && !SDL_GetPathInfo(full, nullptr))
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The icon '%s' of '%s' is missing; the tool shows none.", icon, presetPath);
+        SDL_free(full);
+        full = nullptr;
+    }
+
+    return full;
+}
+
+bool ECSIDesktop_IsInstalled(const ECSIPresetInfo *info)
+{
+    SDL_assert(info != nullptr);
+
+#if defined(SDL_PLATFORM_WINDOWS)
+    char *path = ECSIDesktop_FindShortcut(info->appName);
+#else
+    char *path = ECSIDesktop_FindEntry(info->appID);
+#endif
+
+    bool installed = path != nullptr && SDL_GetPathInfo(path, nullptr);
+    SDL_free(path);
+    return installed;
+}
+
+SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath, const char *presetName, bool quiet)
 {
     SDL_assert(info != nullptr && presetPath != nullptr);
 
@@ -558,7 +572,7 @@ SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot add '%s' to \"Open with\" in the registry.", info->appName);
         result = SHUResult_ErrFile;
     }
-    else
+    else if (!quiet)
     {
         SDL_Log("Added '%s' to the Start menu: '%s'.", info->appName, path);
     }
@@ -614,7 +628,7 @@ SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath
         result = SHUResult_ErrFile;
     }
 
-    if (result == SHUResult_Ok)
+    if (result == SHUResult_Ok && !quiet)
     {
         SDL_Log("Added '%s' to the system's launcher: '%s'.", info->appName, path);
     }
@@ -693,6 +707,59 @@ SHUResult ECSIDesktop_Uninstall(const ECSIPresetInfo *info)
     SDL_free(path);
     return result;
 #endif
+}
+
+/// @brief Removes the entry of a preset's tool, if it has one; the data counts those removed.
+static SDL_EnumerationResult ECSIDesktop_RemovePreset(void *data, const char *folder, const char *name)
+{
+    usz *removed = data;
+    usz length = SDL_strlen(name);
+    char *path = nullptr;
+    ECSIPresetInfo info = {0};
+
+    if (length > 4 && SDL_strcmp(name + length - 4, ".lua") == 0 && SDL_asprintf(&path, "%s%s", folder, name) >= 0 && ECSISession_ReadInfo(path, &info) == SHUResult_Ok &&
+        ECSIDesktop_IsInstalled(&info) && ECSIDesktop_Uninstall(&info) == SHUResult_Ok)
+    {
+        (*removed)++;
+    }
+
+    ECSISession_FreeInfo(&info);
+    SDL_free(path);
+    return SDL_ENUM_CONTINUE;
+}
+
+usz ECSIDesktop_RemoveAll(const char *userPresets)
+{
+    usz removed = 0;
+    char *firstParty = nullptr;
+
+    if (SDL_GetBasePath() != nullptr && SDL_asprintf(&firstParty, "%spresets/", SDL_GetBasePath()) >= 0)
+    {
+        (void)SDL_EnumerateDirectory(firstParty, ECSIDesktop_RemovePreset, &removed);
+    }
+
+    if (userPresets != nullptr && SDL_GetPathInfo(userPresets, nullptr))
+    {
+        (void)SDL_EnumerateDirectory(userPresets, ECSIDesktop_RemovePreset, &removed);
+    }
+
+    SDL_free(firstParty);
+
+#if defined(SDL_PLATFORM_WINDOWS)
+    // the tools' icon files, which the shortcuts show
+    char *local = ECSIDesktop_GetKnownFolder(&FOLDERID_LocalAppData);
+    char *icons = nullptr;
+
+    if (local != nullptr && SDL_asprintf(&icons, "%s\\OpenECS\\", local) >= 0)
+    {
+        (void)ECSIPath_RemoveTree(icons);
+    }
+
+    SDL_free(icons);
+    SDL_free(local);
+#endif
+
+    return removed;
 }
 
 void ECSIDesktop_SetAppID(const char *appID)

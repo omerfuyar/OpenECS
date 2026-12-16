@@ -11,11 +11,13 @@ typedef struct ECSIArguments
 {
     const char *preset;      // name or path of the preset
     const char *session;     // path of a session, or nullptr if the command line names none
-    bool fresh;              // true to start from the preset, not from the tool's last session
+    bool fresh;              // true to run with an empty temporary folder for OpenECS, removed at quit (DESIGN 13.6)
     const char *test;        // path of a test to run, or nullptr
     const char *definitions; // folder to write the definition files of the plugins' functions into, or nullptr
     bool install;            // add the preset's tool to the system's launcher, and exit
     bool uninstall;          // remove the preset's tool from the system's launcher, and exit
+    bool clean;              // remove everything OpenECS keeps on the computer, and exit
+    bool yes;                // with clean, do not ask first
     bool version;            // print the version and exit
     bool help;               // print the options and exit
     char **files;            // the files to open, as the command line names them
@@ -32,6 +34,12 @@ SHUWUR SHUResult ECSIApp_WriteDefinitions(const char *folder);
 /// @return The program's exit status: 0 if it worked, 1 otherwise; the reason is logged.
 int ECSIApp_Install(const ECSIArguments *arguments);
 
+/// @brief Removes everything that OpenECS keeps on the computer (DESIGN 13.6): its folder, with every tool's sessions, settings and data, the user's presets
+/// and plugins and the log, and the tools' entries in the system's launcher. It asks first in a message box, unless arguments->yes. Call it in place of ECSIApp_Start.
+/// @param arguments What the command line asks for.
+/// @return The program's exit status: 0 if it worked or the user cancelled, 1 otherwise; the reason is logged.
+int ECSIApp_Clean(const ECSIArguments *arguments);
+
 /// @brief Starts every module, loads the plugins and builds the layout from the session or the preset. If a step fails, it tells the user and exits the program.
 /// @param arguments What the command line asks for.
 void ECSIApp_Start(const ECSIArguments *arguments);
@@ -45,6 +53,7 @@ typedef struct ECSIRestart
 {
     char *path;         // the file, or nullptr to exit; free it with SDL_free
     const char *option; // the command-line option that names it, "--session" or "--preset"
+    bool fresh;         // true if the new one runs fresh too, as this one did
 } ECSIRestart;
 
 /// @brief Saves the session for the next start, then stops every module.

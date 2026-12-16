@@ -23,12 +23,14 @@
 ---| "selected" # ecs.colorSelected: the chosen item, menu entry or text
 ---| "frame" # ecs.colorFrame: the line around each group, menu and field
 ---| "panel" # ecs.colorPanel: what a panel's view is drawn on
+---| "card" # ecs.colorCard: raised cards and sections, such as a folding group of settings
 ---| "field" # ecs.colorField: fields, check boxes, and the tracks of sliders and scroll bars
 ---| "button" # ecs.colorButton: buttons and the other controls that are clicked
 ---| "buttonHover" # ecs.colorButtonHover: a button under the pointer
----| "hover" # ecs.colorHover: a row or menu entry under the pointer
+---| "hover" # ecs.colorHover: a row, item or menu entry under the pointer
 ---| "error" # ecs.colorError: errors, such as a line of the log or a value that is not valid
 ---| "warning" # ecs.colorWarning: warnings
+---| "info" # ecs.colorInfo: information, such as a line of the log that tells what happened
 ---| string
 
 ---@class ecs
@@ -71,11 +73,12 @@ function ecs.check(condition, message) end
 
 -- Settings
 
----@alias ecs.SettingType "bool"|"integer"|"number"|"string"|"choice"|"key"|"list"|"table"|"color"|"path"
+---@alias ecs.SettingType "bool"|"integer"|"number"|"string"|"choice"|"key"|"list"|"table"|"color"|"path"|"folder"
 
 ---@class ecs.SettingDesc
 ---@field name string The local name, such as "grid"; the setting is "canvas.grid".
 ---@field type ecs.SettingType
+---@field hidden? boolean Hidden from the settings window, such as internal run-only state.
 ---@field description? string
 ---@field choices? string[] The texts a "choice" setting can have.
 ---@field default? any
@@ -118,6 +121,7 @@ function ecs.setting.list() end
 ---@class ecs.SettingExplanation: ecs.SettingDesc
 ---@field name string The full name, such as "canvas.grid".
 ---@field owner string The plugin that declared the setting.
+---@field hidden boolean
 ---@field value any The value in effect.
 ---@field layer "default"|"theme"|"preset"|"user"|"run" The layer the value comes from.
 ---@field file? string The file of that layer; missing for a plugin's default and for run.
@@ -194,12 +198,18 @@ function ecs.worker.send(value) end
 ---@field windowWidth number The window's width.
 ---@field windowHeight number The window's height.
 
+---A shape of the pointer, as ECSCursor names it in C: the arrow, the I-beam over typed text, the hand over a link, four arrows while something moves,
+---two arrows across or up and down, a cross, and a stroked circle where a drop cannot go.
+---@alias ecs.Cursor "default"|"text"|"pointer"|"move"|"resizeX"|"resizeY"|"crosshair"|"notAllowed"
+
 ---A panel: a handle of type ecs.panel. Its data are fields, and what it does are methods.
 ---@class ecs.Panel
 ---@field title string The title its tab shows; setting it changes the tab.
 ---@field id integer Read only: the panel's id, which stays the same across sessions, and which events and ecs.layout.findPanel use.
 ---@field type string Read only: the name of the panel's type, such as "canvas.view".
+---@field workspace integer Read only: the number of the workspace that the panel is in, from 1, as ecs.workspace.getCurrent gives it.
 ---@field unsaved boolean Whether the panel has unsaved work, which shows a mark on its tab; before it closes, the user is asked to save it.
+---@field cursor ecs.Cursor The shape of the pointer while it is over the panel, or while the panel holds a press, such as "resizeX" over a number that a drag changes; elsewhere the core chooses. It stays until it is set again.
 ---@field place ecs.PanelPlace Read only: where the panel is in its OS window, and the window's size, in its surface pixels, so a popup's anchor can be anywhere in the window; zeros while it is not shown.
 ---@field badge string? Read only: the badge after the title, which setBadge sets, or nil.
 ---@field badgeColor string? Read only: the badge's colour, "#RRGGBBAA", or nil for the theme's text colour or no badge.
@@ -223,7 +233,13 @@ function Panel:redraw() end
 ---@param height? number The text cursor's height, in surface pixels; 0 if missing.
 function Panel:setTextInput(accept, x, y, width, height) end
 
----Finds where the title bar of the panel's OS window shows the button of ecs.titleButtons that runs a function, as its last frame drew it,
+---Says where the panel's controls are, such as its buttons and fields, so the core's grip does not cover them: near the panel's top edge, the
+---grip shows only while the pointer is over none of them, and under the pointer, so a press on a control works the control, and a press beside
+---them drags the panel. A panel that sets none shows its grip centred on its top edge. A new call replaces the list.
+---@param rects? { x: number, y: number, width: number, height: number }[] The controls' rectangles, from the panel's corner, in its surface pixels; nil or an empty list sets none.
+function Panel:setControls(rects) end
+
+---Finds where the title bar of the panel's OS window shows the button that runs a function, an item of ecs.menu.add("ecs.titleBar", ...), as its last frame drew it,
 ---from the panel's corner, in its surface pixels, so a popup can open below the button.
 ---@param functionName string The function, such as "onlr.palette".
 ---@return { x: number, y: number, width: number, height: number }? rect The button's rectangle, negative when it is above or to the left of the panel; nil while the panel is not shown, or the title bar does not show the button: it has no title bar, is too narrow, or has no such button.
@@ -265,13 +281,22 @@ function Panel:openPopup(desc) end
 ---@field heading? boolean true: its label names the entries below it, which a line sets apart; it cannot be chosen.
 
 ---Opens a menu of entries at the pointer, over the shown panel, as its right click would, or near the panel's top left corner when the pointer is
----not over it. The core draws it as it draws its own menus, and closes any other menu of the core. Long menus scroll. Choosing an entry closes the
----menu, then runs its function on the panel, or its onClick. The menu closes when the panel closes, fails or is hidden.
+---not over it. The core draws it as it draws its own menus, and closes any other menu of the core. Long menus scroll, and typing searches the menu
+---and its submenus (DESIGN 6.8). Choosing an entry closes the menu, then runs its function on the panel, or its onClick. The menu closes when the
+---panel closes, fails or is hidden.
 ---An entry with no label and no run is a misuse (ecs.check).
 ---@param entries ecs.MenuEntry[] The entries, in order.
 ---@return true|nil ok true if the menu opened.
 ---@return string? message Why not: the panel is not shown.
 function Panel:openMenu(entries) end
+
+---Opens a menu of entries as openMenu does, with its top left corner at a place of the panel, such as below a control that opened it.
+---@param entries ecs.MenuEntry[] The entries, in order.
+---@param x number The place's left, in the panel's surface pixels; it may lie anywhere in the panel's OS window.
+---@param y number The place's top.
+---@return true|nil ok true if the menu opened.
+---@return string? message Why not: the panel is not shown.
+function Panel:openMenuAt(entries, x, y) end
 
 ---Shows the tool's tooltip below an anchor of the shown panel, as a popup's, or above it if there is no room below, in place of any other tooltip. The core
 ---draws it, as it draws its own: the text, wrapped, and the keys that do the same, dimmed below it. It takes no pointer events. It stays until it
@@ -428,6 +453,8 @@ function Popup:setItems(items) end
 ---@class ecs.PanelTypeDesc
 ---@field name string The local name, such as "view"; the type is "canvas.view".
 ---@field title? string The default title of tabs and menus.
+---@field category? string The submenu of the menu Panel that lists the type within its plugins' folder, such as "Tiles". Missing: Other.
+---@field open? string A function that shows a panel of the type, which the menu Panel runs, such as one that opens it beside another. Missing: the menu focuses one in the current workspace, or opens one.
 ---@field surface? "pixels"|"gpu" "pixels" if missing; "gpu" gives draw a GPU texture, which the gpu standard plugin draws into.
 ---@field stateVersion? integer The version of the saved state.
 ---@field continuous? boolean true: draw runs every frame while the panel is shown, for animation. false, or missing: draw runs only when the panel is shown, resized or asks with panel:redraw().
@@ -436,7 +463,8 @@ function Popup:setItems(items) end
 ---@field destroy? fun(state: any)
 ---@field draw? fun(state: any, surface: ecs.Surface, seconds: number) Seconds since the panel was last drawn.
 ---@field event? fun(state: any, event: ecs.PanelEvent)
----@field saveState? fun(state: any): any Gives the state to save in the session.
+---@field saveState? fun(state: any): any Gives the state to save in the session: only what the panel reads back when it opens again.
+---@field testState? fun(state: any): any Gives what a test reads of the panel, test.panel(id).test, such as its elements' rectangles. Only a test asks for it, and the session never keeps it.
 ---@field save? fun(state: any): true|nil, string? Saves unsaved work: true, or nil and why not.
 
 ---@class ecs.panel
@@ -447,18 +475,13 @@ ecs.panel = {}
 ---A registration that is not valid, such as a second one of a name, or a redrawOn event of a plugin that this one does not depend on, is a misuse (ecs.check).
 function ecs.panel.registerType(desc) end
 
----Adds a service function to the panel menu of a type. Its signature is "void(handle<ecs.panel>)" or "void()".
----@param type string The panel type, by its full name, such as "canvas.view".
----@param functionName string The service function the entry runs, such as "canvas.clear".
----A type that is not the plugin's, or a function that cannot be an entry, is a misuse (ecs.check).
-function ecs.panel.addMenuEntry(type, functionName) end
-
 ---A registered panel type in a list.
 ---@class ecs.PanelTypeEntry
 ---@field name string The panel type's name, such as "canvas.view", which ecs.layout.open takes.
 ---@field title string Its default title.
 ---@field plugin string The name of the plugin that registered it.
 ---@field description string That plugin's description, from its manifest.
+---@field category? string The submenu of the menu Panel that it names, if any.
 
 ---Lists the registered panel types, so a plugin can offer to open them.
 ---@return ecs.PanelTypeEntry[] types Sorted by plugin, then by title.
@@ -507,6 +530,13 @@ function ecs.layout.findByType(type) end
 ---@return ecs.Panel? panel The new panel, or nil if it is not opened.
 ---@return string? message Why the panel is not opened.
 function ecs.layout.open(type, saved, target, zone) end
+
+---Shows a panel of a type, as the menu Panel does: focuses an open panel of the type in the current workspace, or else opens one there where
+---ecs.layout.open puts it. Not in a panel's or popup's draw.
+---@param type string The panel type, such as "keys.list".
+---@return ecs.Panel? panel The panel, or nil if none is open and none opened.
+---@return string? message Why no panel is shown.
+function ecs.layout.openOrFocus(type) end
 
 ---Moves a panel next to another one, also from another workspace or OS window; or out into a new pop-out window with the zone "window". A panel alone in its OS window stays. Not in a panel's or popup's draw.
 ---@param panel ecs.Panel The panel to move.
@@ -589,7 +619,7 @@ function ecs.layout.reset() end
 ---@field menu fun() Shows the menu of workspaces, by number and name; an entry switches to its workspace. Keys can run it.
 ecs.workspace = {}
 
----Counts the workspaces.
+---Counts the workspaces. Their numbers may have gaps, as a workspace left without panels goes: ecs.workspace.list gives the numbers they have.
 ---@return integer count How many workspaces there are.
 function ecs.workspace.getCount() end
 
@@ -602,6 +632,15 @@ function ecs.workspace.getCurrent() end
 ---@return string? name The workspace's name, or nil if there is no such workspace.
 function ecs.workspace.getName(number) end
 
+---A workspace, as ecs.workspace.list gives it.
+---@class ecs.WorkspaceEntry
+---@field number integer From 1.
+---@field name string
+
+---Lists the workspaces, so a plugin finds every workspace without asking each number.
+---@return ecs.WorkspaceEntry[] workspaces In the order of their numbers.
+function ecs.workspace.list() end
+
 ---Shows a workspace. Keys run it as ecs.workspace.switch1 to switch10.
 ---@param number integer From 1.
 function ecs.workspace.switch(number) end
@@ -612,10 +651,15 @@ function ecs.workspace.switch(number) end
 ---@field menu fun() Opens the title bar's menus, the tool's menu: their first one, where Left and Right go to the others; or, when the title bar does not show them all, one menu with them as submenus near the focused panel. Keys can run it.
 ecs.app = {}
 
----Adds one of the plugin's functions to the title bar's menu Tools. Its signature is "void(handle<ecs.panel>)" or "void()".
----@param functionName string The plugin's service function the entry runs, such as "settings.open".
----A function that is not the plugin's is a misuse (ecs.check).
-function ecs.app.addMenuEntry(functionName) end
+---Opens a URL with the system's program for it, such as a web page in the browser, or a folder's file:// URL in the file manager. A test opens nothing, and logs the URL.
+---@param url string The URL.
+---@return boolean opened false if the system cannot open it, which is logged.
+function ecs.app.openURL(url) end
+
+---Tells whether OpenECS runs fresh, started with --fresh: its folder is an empty temporary one, removed at quit, so nothing of the user's is read
+---and nothing the run keeps lasts. A plugin that keeps files of its own elsewhere, such as in a project, neither reads nor writes them in a fresh run.
+---@return boolean fresh
+function ecs.app.isFresh() end
 
 ---Quits, as the main window's close button does: the user is asked about unsaved work first and may cancel. Keys can run it.
 function ecs.app.quit() end
@@ -630,6 +674,7 @@ function ecs.app.quit() end
 ---@field enabled boolean Its code runs.
 ---@field failed boolean Its code failed to start.
 ---@field depends string[] The names of the plugins it depends on.
+---@field origin "tool"|"user"|"openecs" The folder it comes from: the preset's own plugins, the user's plugin folder, or the plugins that OpenECS ships.
 
 ---@class ecs.plugins
 ecs.plugins = {}
@@ -700,14 +745,13 @@ function ecs.profile.get() end
 ecs.session = {}
 
 ---Writes the session to a file: the plugins' state, the workspaces and the panels with their saved state. Quitting still saves the tool's last session.
----Keys run ecs.session.save, which asks for the file with a save dialog.
+---A tool that keeps a session for each of its documents, such as a project, saves it there and opens it with ecs.session.open.
 ---@param path string The file. Missing folders are created.
 ---@return true|nil ok true if the session is written.
 ---@return string? message Why the session is not saved.
 function ecs.session.save(path) end
 
 ---Opens a session in place of the current one: it asks about unsaved work, and once the current pass of the main loop ends, OpenECS saves the tool's last session, stops and starts again from the session.
----Keys run ecs.session.open, which asks for the file with an open dialog.
 ---@param path string A session file. A preset is refused; ecs.session.openPreset opens it.
 ---@return true|nil ok true if the session will open once the current pass of the main loop ends.
 ---@return string? message Why the session is not opened: the file is not a session, the user keeps the unsaved work, or a test runs.
@@ -719,37 +763,59 @@ function ecs.session.open(path) end
 ---@return string? message Why the preset is not opened: the file is not a preset, the user keeps the unsaved work, or a test runs.
 function ecs.session.openPreset(nameOrPath) end
 
----A preset or a saved session in a list.
----@class ecs.SessionEntry
+---A preset in the list of presets.
+---@class ecs.PresetEntry
 ---@field name string The file's name without .lua. For a preset, the name that ecs.session.openPreset takes.
 ---@field path string The file's path.
 ---@field appID string The tool's app id.
 ---@field appName string The tool's name.
----@field lastUsed? integer Presets only: when the tool's last session was written, in seconds since 1970. Missing if it has none.
----@field saved? integer Sessions only: when the file was written, in seconds since 1970.
+---@field lastUsed? integer When the tool's last session was written, in seconds since 1970. Missing if it has none.
 
 ---Lists the presets that a name finds: the user's presets, then the first-party presets. A name in both is listed once, from the user's presets.
 ---A file that cannot be read is reported and left out, and so is a preset with listed = false.
----@return ecs.SessionEntry[] presets Sorted by name.
+---@return ecs.PresetEntry[] presets Sorted by name.
 function ecs.session.listPresets() end
 
----Lists the .lua files in the folder of saved sessions. A file that cannot be read is reported and left out.
----@return ecs.SessionEntry[] sessions Sorted by name.
-function ecs.session.listSessions() end
+-- Menus
+
+---An item of a menu, which ecs.menu.add adds (DESIGN 6.11). The first item of the table is the function it runs.
+---@class ecs.MenuItem
+---@field [1]? string The service function it runs, void(handle<ecs.panel>) or void(); nil for an item that opens the submenu of entries.
+---@field label? string|fun(panel: ecs.Panel?): string? What it says, or a function that gives it now, such as "Restore" in place of "Maximize"; the function's description if missing. An item of entries without a label puts the entries in its place.
+---@field group? string The group it stands in, such as "clipboard"; lines set the groups apart, and they follow the lowest order in each. The menu's group without a name if missing.
+---@field order? number Its place in its group, smaller first; 0 if missing. Items of one order keep the order in which they were added.
+---@field enabled? fun(panel: ecs.Panel?): boolean|string Whether it can be used now: true, or false or a text that says why not, which its dimmed entry's tooltip shows.
+---@field checked? fun(panel: ecs.Panel?): boolean Whether it is on now, so its entry shows a mark.
+---@field entries? fun(panel: ecs.Panel?): ecs.MenuEntry[] The entries of its submenu, made each time its menu opens, as Panel:openMenu takes them.
+---@field side? "right" A button of the title bar at its right end.
+---@field look? "field" A button of the title bar that looks like a text field, with the keys that run its function.
+---@field width? number A button's width in layout units; as wide as its label and keys if missing.
+
+---@class ecs.menu
+ecs.menu = {}
+
+---Adds an item to a menu: a menu of the title bar that the preset names, such as "File"; "ecs.panel", every panel's menu; a panel type of the
+---plugin, such as "canvas.view", whose panels' menu shows it after the core's entries; or "ecs.titleBar", the title bar's buttons. Each function
+---of the item runs with the panel the menu is for, the focused one for the title bar. The item goes when the plugin stops.
+---@param menu string The menu.
+---@param item ecs.MenuItem The item.
+---An item with neither a function nor entries, or a panel type that is not the plugin's, is a misuse (ecs.check).
+function ecs.menu.add(menu, item) end
 
 -- Keys
 
 ---@class ecs.key
 ecs.key = {}
 
----Gives a function a default key: for one of the plugin's panel types; with the plugin's own name, for all of its panel types; or, with the scope
----"prefix", after the core prefix for one of the plugin's own functions. A key for a panel type wins over the same key for the plugin.
----The core's keys after the prefix win over a plugin's. Presets and the user's settings can change it.
----@param scope string One of the plugin's panel types, by its full name, such as "canvas.view", the plugin's name, such as "canvas", or "prefix".
+---Gives one of the plugin's functions a default key: for the whole tool, with nil; for one of the plugin's panel types; with the plugin's own name,
+---for all of its panel types; or, with the scope "prefix", after the core prefix. A key for a panel type wins over the same key for the plugin, and
+---that over the whole tool's. The core's keys win over a plugin's. Two plugins that bind one key for the whole tool are an error: neither runs
+---until the preset or the user's settings bind it. Presets and the user's settings can change any of them.
+---@param scope string? nil for the whole tool, one of the plugin's panel types, by its full name, such as "canvas.view", the plugin's name, such as "canvas", or "prefix".
 ---@param key string A key combination, such as "Ctrl+E".
 ---@param functionName string A service function, such as "canvas.clear".
----A scope that is neither the plugin's name nor one of its panel types, a function after the prefix that is not the plugin's, or a text that is not
----a key combination, is a misuse (ecs.check).
+---A scope that is neither the plugin's name nor one of its panel types, a function for the whole tool or after the prefix that is not the
+---plugin's, or a text that is not a key combination, is a misuse (ecs.check).
 function ecs.key.bind(scope, key, functionName) end
 
 ---A key binding of the keys tables in effect, as ecs.key.list gives it.
@@ -760,6 +826,7 @@ function ecs.key.bind(scope, key, functionName) end
 ---@field layer "default"|"preset"|"user"
 ---@field workspace boolean It comes from the current workspace's keys.
 ---@field active boolean It is the binding of its key that runs in its scope.
+---@field clash? true A plugin's key for the whole tool that another plugin binds too, so neither runs until the preset or the user's settings bind it.
 
 ---A function that a key can run, as ecs.key.functions gives it.
 ---@class ecs.KeyFunction
@@ -949,6 +1016,16 @@ ecs.path = {}
 ---@return string full Such as "/home/me/tool/levels/one" or "C:/Game/art".
 function ecs.path.full(path) end
 
+---Gets the tool's data folder, where its plugins keep what they make or download for the tool, such as runtimes: data/ in the tool's
+---folder of OpenECS's folder. Every plugin of the tool shares it; it is made when this is first called.
+---@return string? folder Such as "/home/me/.local/share/OpenECS/tools/org.example.Paint/data/", or nil if there is none.
+function ecs.path.data() end
+
+---Gives a folder or a file of OpenECS, such as for a launcher that opens it in the system's file manager. Another name is a misuse.
+---@param name "openecs"|"presets"|"plugins"|"tool"|"install"|"log" OpenECS's folder, which holds everything of the user's; the user's presets; the user's plugins; the tool's folder, with its settings, its last session and its data; the folder of OpenECS's program, with the plugins it ships; or the log file.
+---@return string? path Its path, a folder's ending with a separator; nil if there is none, as OpenECS's own folders in a test.
+function ecs.path.known(name) end
+
 -- Dialogs
 
 ---@class ecs.DialogFilter
@@ -1042,7 +1119,9 @@ function ecs.dialog.showMessage(title, message, buttons) end
 ---@field pluginsDir? string A folder looked in for plugins first, relative to the preset.
 ---@field open? string The function that files from the command line go to; its signature is void(string).
 ---@field settings? table<string, any> Values of settings, over the plugins' defaults.
+---@field themes? table<string, table<string, any>> Named themes of the tool, which add to the core's.
 ---@field keys? ecs.Keys Keys for the whole tool.
+---@field menus? string[] The menus of the title bar, in order, such as { "File", "Edit", "Panel", "Window" }: the plugins add their items to them with ecs.menu.add, and a menu without items is left out. { "File", "Panel", "Window" } if missing.
 ---@field listed? boolean false leaves the preset out of the list of presets.
 ---@field hint? string What to try first, such as keys to press; the title bar that OpenECS draws shows it after the tool's name.
 ---@field workspaces ecs.WorkspaceDesc[]
@@ -1054,6 +1133,7 @@ function ecs.dialog.showMessage(title, message, buttons) end
 ---@field enabled? string[] Plugins the user enabled that the preset does not depend on.
 ---@field disabled? string[] Plugins the user disabled, with the plugins that depend on them.
 ---@field preset? string The preset the session came from, by its name or its path, which gives its fields again when the session opens; the session keeps workspaces, currentWorkspace, pluginState, enabled and disabled.
+---@field presetPanels? table<string, table<string, integer>> How many panels of each type each workspace of the preset had when the session was saved, by the workspace's name, which the core writes: the next start adds the panels and workspaces that the preset added since.
 
 ---The user's settings file, or the core's settings file. A field whose name has a dot is a setting.
 ---@class ecs.SettingsFile

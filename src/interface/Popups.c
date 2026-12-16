@@ -1,7 +1,6 @@
 #include "interface/Popups.h"
 
 #include "base/Log.h"
-#include "interface/Tooltips.h"
 #include "runtime/Events.h"
 #include "runtime/Services.h"
 
@@ -35,6 +34,7 @@ static struct
     ECSPopup *open;   // stb_ds array, the oldest first
     ECSPopup *closed; // stb_ds array of the popups waiting to be freed
     ECSIPopupReleaseFunction Release;
+    ECSIPopupCloseFunction Close; // Tooltips', or nullptr
     u32 lastID;
 } POPUPS = {0};
 
@@ -98,6 +98,11 @@ static void ECSIPopup_DeliverClosed(void *target, const ECSPanelEvent *event)
 void ECSIPopups_SetRelease(ECSIPopupReleaseFunction function)
 {
     POPUPS.Release = function;
+}
+
+void ECSIPopups_SetClose(ECSIPopupCloseFunction function)
+{
+    POPUPS.Close = function;
 }
 
 void ECSIPopups_Terminate(void)
@@ -405,7 +410,11 @@ void ECSPopup_Close(ECSPopup *popup)
     }
 
     // the tooltip it showed goes with it
-    ECSITooltips_PopupClosed(closing);
+    if (POPUPS.Close != nullptr)
+    {
+        POPUPS.Close(closing);
+    }
+
     closing->closed = true;
     arrput(POPUPS.closed, closing);
     ECSILayout_RequestFrame();

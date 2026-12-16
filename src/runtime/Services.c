@@ -1885,7 +1885,13 @@ static void ECSIServices_DestroyObject(ECSIHandleType *type, void *object)
 static int ECSIServices_HandleCollect(lua_State *state)
 {
     ECSIHandle *handle = (ECSIHandle *)lua_topointer(state, 1);
-    (void)hmdel(SERVICES.liveHandles, handle);
+
+    // the handles that Lua collects as it closes, at exit, come after the map was freed
+    if (SERVICES.liveHandles != nullptr)
+    {
+        (void)hmdel(SERVICES.liveHandles, handle);
+    }
+
     void *object = handle->object;
     ECSIHandleObject *record = object == nullptr || SERVICES.objects == nullptr ? nullptr : hmget(SERVICES.objects, object);
     handle->object = nullptr;
@@ -4296,7 +4302,7 @@ SHUResult ECSIServices_DeclareSettings(void)
     ECSSettingDesc desc = {
         .name = OPENECS_LOG_SERVICE_ERRORS,
         .type = ECSSettingType_Bool,
-        .description = "Log the failures that services give their callers, such as a file that cannot be read",
+        .description = "Log service call errors (such as missing files or invalid arguments)",
         .Changed = ECSIServices_LogErrorsChanged,
     };
     SHU_ReturnResult(ECSISettings_DeclareCore(&desc));

@@ -22,17 +22,19 @@ typedef enum ECSISettingsLayer
 /// @brief Reads the settings layers: the core's settings file, the preset, and the user's files. Missing user files are fine.
 /// @param corePath Path of the core's settings file, which holds the value of every core setting.
 /// @param presetSettings The preset's settings table, or nullptr.
+/// @param presetThemes The preset's themes table, or nullptr.
 /// @param presetPath Path of the preset, named where its settings are explained.
-/// @param appID The tool's app id, which chooses the tool's own part of the user's files.
-/// @param configFolder The user's configuration folder, ending with a separator, or nullptr if there is none.
+/// @param userFolder OpenECS's folder, which holds the user's settings for every tool, ending with a separator, or nullptr if there is none (DESIGN 16).
+/// @param toolFolder The tool's folder, which holds the user's settings for the tool, ending with a separator, or nullptr.
 /// @return SHUResult_Ok, SHUResult_ErrFile or SHUResult_ErrBadData if the core's settings file cannot be read, or SHUResult_ErrAllocation. A user file that cannot be read is reported and skipped.
-SHUWUR SHUResult ECSISettings_Initialize(const char *corePath, const ECSValue *presetSettings, const char *presetPath, const char *appID, const char *configFolder);
+SHUWUR SHUResult ECSISettings_Initialize(const char *corePath, const ECSValue *presetSettings, const ECSValue *presetThemes, const char *presetPath, const char *userFolder, const char *toolFolder);
 
 /// @brief Replaces the preset layer, such as with the settings of the session that replaces the preset. Call it before settings are declared.
 /// @param presetSettings The new layer's settings table, or nullptr for none.
+/// @param presetThemes The new layer's themes table, or nullptr for none.
 /// @param presetPath The file they come from.
 /// @return SHUResult_Ok or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const char *presetPath);
+SHUWUR SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const ECSValue *presetThemes, const char *presetPath);
 
 /// @brief Adds the names of the themes that the settings files hold to an array, in the order of their names.
 /// @param names An stb_ds array of names, owned by the settings.
@@ -45,12 +47,23 @@ void ECSISettings_ApplyTheme(void);
 /// @return The value, or fallback if no layer sets it.
 bool ECSISettings_PeekBool(const char *name, bool fallback);
 
-/// @brief Reads a key combination written as text, such as "Ctrl+Shift+P". Key names are SDL's.
+/// @brief Synthetic key code for the mouse back button (SDL_BUTTON_X1), matched by ECSISettings_ParseKey as "MouseBack".
+#define OPENECS_KEY_MOUSE_BACK 0x7F000001u
+/// @brief Synthetic key code for the mouse forward button (SDL_BUTTON_X2), matched by ECSISettings_ParseKey as "MouseForward".
+#define OPENECS_KEY_MOUSE_FORWARD 0x7F000002u
+
+/// @brief Reads a key combination written as text, such as "Ctrl+Shift+P". Key names are SDL's or "MouseBack" / "MouseForward".
 /// @param text The text.
 /// @param retKey The SDL key code.
 /// @param retModifiers The ECSModifier bits.
 /// @return SHUResult_Ok, SHUResult_ErrBadData if the text is not a key combination, or SHUResult_ErrAllocation.
 SHUResult ECSISettings_ParseKey(const char *text, u32 *retKey, u32 *retModifiers);
+
+/// @brief Writes a key combination as text, as ECSISettings_ParseKey reads it, such as "Ctrl+Shift+P".
+/// @param key The SDL key code.
+/// @param modifiers The ECSModifier bits.
+/// @param retText The text, cut to its size.
+void ECSISettings_FormatKey(u32 key, u32 modifiers, SHUSlice retText);
 
 /// @brief Reads a colour written as "#RRGGBB" or "#RRGGBBAA".
 /// @param text The text.

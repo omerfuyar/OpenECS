@@ -175,6 +175,16 @@ ECSPlugin ECSIPlugin_GetCalling(void);
 /// @brief Gets the number of a plugin's load: it grows each time the plugin's code is loaded or unloaded, so work that an earlier load sent is dropped.
 u32 ECSIPlugin_GetGeneration(ECSPlugin plugin);
 
+/// @brief Names the plugins' folders in the order of the menu Panel, each with the label of its submenu (DESIGN 6.8): the tool's, as its
+/// preset names it, then OpenECS's own, std, then the user's.
+/// @param folders The folders, each ending with a separator or not; nullptr entries are skipped. They are copied.
+/// @param labels The label of each folder's submenu. They are copied.
+void ECSIPlugins_SetMenuFolders(const char *const *folders, const char *const *labels, usz count);
+
+/// @brief Gives the place, in the order of ECSIPlugins_SetMenuFolders, of the folder that holds a plugin, and its label.
+/// @param retLabel Receives the folder's label; nullptr, with the count of the folders as the place, for a plugin of none of them.
+usz ECSIPlugin_GetMenuFolder(ECSPlugin plugin, const char **retLabel);
+
 /// @brief Names the plugins that a session disabled, before ECSIPlugins_Load: they, and the plugins that depend on them, are recorded without loading their code.
 /// @param names The names; the caller keeps them while plugins load.
 void ECSIPlugins_SetDisabled(const char *const *names, usz count);
@@ -207,7 +217,8 @@ const char *ECSIPlugins_GetMisuse(const char *name);
 SHUWUR SHUResult ECSIPlugins_Enable(const char *const *folders, usz folderCount, const char *name);
 
 /// @brief Lists every plugin in some folders of plugins, as ECSPlugins_List gives them.
-SHUWUR SHUResult ECSIPlugins_List(const char *const *folders, usz folderCount, ECSValue *retList);
+/// @param origins For each folder, the origin that its plugins get: "tool", "user" or "openecs".
+SHUWUR SHUResult ECSIPlugins_List(const char *const *folders, const char *const *origins, usz folderCount, ECSValue *retList);
 
 /// @brief Tells whether a plugin is disabled, by its name or by a name it owns, such as a panel type's.
 bool ECSIPlugins_IsDisabled(const char *name);

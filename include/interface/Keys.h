@@ -27,18 +27,11 @@ void ECSIKeys_Terminate(void);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIKeys_SetPreset(const ECSValue *keys);
 
-/// @brief Adds the keys table of the next workspace, in the order the layout adds workspaces.
-/// @param keys The keys table, or nullptr for none. The core copies it.
+/// @brief Gives a workspace its keys table (7.8), as ECSILayout_SetWorkspaceKeys does, after checking its keys, so the bindings are read again.
+/// @param index The workspace's position, starting at 0, as ECSILayout_WorkspaceAdd gives it.
+/// @param keys The keys table, or nullptr for none. The workspace keeps a copy.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSIKeys_AddWorkspace(const ECSValue *keys);
-
-/// @brief Removes the keys tables of every workspace, so the workspaces can be added again.
-void ECSIKeys_ClearWorkspaces(void);
-
-/// @brief Gets a workspace's keys table, for saving the session.
-/// @param index Position of the workspace, starting at 0.
-/// @return The table, or nullptr if the workspace has none.
-const ECSValue *ECSIKeys_GetWorkspace(usz index);
+SHUWUR SHUResult ECSIKeys_SetWorkspace(usz index, const ECSValue *keys);
 
 /// @brief Reports the keys of every keys table that run a function its owner does not have, though the owner runs (ECSIPlugins_OwnerRuns), so a misspelt name is noticed. Call it once the session is built.
 void ECSIKeys_ReportUnknownFunctions(void);
@@ -69,8 +62,8 @@ const ECSIKeyBinding *ECSIKeys_GetPrefixKeys(void);
 /// @return The text, or nullptr if no key after the prefix runs the function. Free it with SDL_free.
 char *ECSIKeys_PrefixTextOf(const char *function);
 
-/// @brief Makes the text of a key that runs a function while a panel of a type has focus, such as "Ctrl+E".
-/// @param panelType Name of the panel type.
+/// @brief Makes the text of a key that runs a function while a panel of a type has focus, such as "Ctrl+E", or while none has.
+/// @param panelType Name of the panel type, or nullptr for the keys of the whole tool alone.
 /// @param function Name of the function.
 /// @return The text, or nullptr if no binding runs the function for the type. Free it with SDL_free.
 char *ECSIKeys_BoundTextOf(const char *panelType, const char *function);

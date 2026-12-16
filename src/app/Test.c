@@ -39,6 +39,7 @@ static struct
     SDL_Keymod held;            // modifiers held during the pointer events being sent
     usz nextEvent;              // index of the next event to send
     u64 resumeTicks;            // when the test goes on after test.wait, in nanoseconds
+    u64 untilTicks;             // while test.waitUntil waits, when it gives up, in nanoseconds; the test goes on after every pass until then. 0 otherwise
     usz window;                 // the OS window that input events go to, as ECSIWindow_Get counts them; 0 before test.window chooses one, which is the main window
     f32 pointerX;               // the pointer's last position
     f32 pointerY;
@@ -54,10 +55,10 @@ static struct
     f32 grabX;                      // where that window shows in the event's own, so positions move into it
     f32 grabY;
     SDL_Point *sizes;        // stb_ds array of each OS window's size when the test last went on
+    bool externalDrag;       // true while test.dropOver is active before test.dropLeave/dropFiles/dropText
     char **files;            // stb_ds array of the paths that the test's files field names
     char **keptTexts;        // stb_ds array of the files and texts the test drops or types, kept until it ends because their events point to them
     char *presets;           // the folder that the test's presets field names, ending with a separator, or nullptr
-    char *sessions;          // the folder that the test's sessions field names, ending with a separator, or nullptr
     char *session;           // the session that the test's session field names, which the test starts from in place of its preset, or nullptr
     char **misuses;          // stb_ds array of the misuses that test.misuses did not take; the test fails on them
     bool collecting;         // a test runs, so misuses are kept
@@ -67,7 +68,7 @@ static struct
 /// @brief The functions of the test table that are written in Lua, which the chunk adds to the table it is given:
 /// test.match compares by contents and names the path of the first difference; test.choose runs a menu's entry with the keys, as the user does.
 static const char OPENECS_TEST_LUA[] =
-    "local test = ...\n"
+    "local test, clock, pass = ...\n"
     "local format = string.format\n"
     "local function show(value)\n"
     "  if type(value) == 'string' then return format('%q', value) end\n"
@@ -121,6 +122,21 @@ static const char OPENECS_TEST_LUA[] =
     "    if index == nil then error(format('the entry %q went away', label), 2) end\n"
     "  end\n"
     "  error(format('Down does not reach the entry %q', label), 2)\n"
+    "end\n"
+    "function test.waitUntil(done, seconds, message)\n"
+    "  if type(done) ~= 'function' then error('test.waitUntil takes a function', 2) end\n"
+    "  seconds = seconds or 10\n"
+    "  if type(seconds) ~= 'number' or seconds < 0 then error('test.waitUntil takes seconds that are not negative', 2) end\n"
+    "  local deadline = clock() + seconds\n"
+    "  local value = done()\n"
+    "  while not value do\n"
+    "    if clock() >= deadline then\n"
+    "      error(format('%swaited %g seconds in vain', message and message .. ': ' or '', seconds), 2)\n"
+    "    end\n"
+    "    pass(deadline)\n"
+    "    value = done()\n"
+    "  end\n"
+    "  return value\n"
     "end\n";
 
 /// @brief Makes an event of the type with every other field zero: a union's initializer sets only the member it names, so a field such as a key's repeat would be what the stack held.
@@ -159,6 +175,7 @@ static void ECSITest_Send(SDL_Event event)
         event.text.windowID = id;
         break;
     case SDL_EVENT_DROP_BEGIN:
+    case SDL_EVENT_DROP_POSITION:
     case SDL_EVENT_DROP_FILE:
     case SDL_EVENT_DROP_TEXT:
     case SDL_EVENT_DROP_COMPLETE:
@@ -355,11 +372,11 @@ static void ECSITest_CheckPosition(lua_State *state, int index, f32 *retX, f32 *
     *retY = (f32)luaL_checknumber(state, index + 1);
 }
 
-/// @brief Reads a button from an optional Lua argument: 1 left, 2 middle, 3 right.
+/// @brief Reads a button from an optional Lua argument: 1 left, 2 middle, 3 right, 4 back (X1), 5 forward (X2).
 static u8 ECSITest_CheckButton(lua_State *state, int index)
 {
     lua_Integer button = luaL_optinteger(state, index, SDL_BUTTON_LEFT);
-    luaL_argcheck(state, button >= SDL_BUTTON_LEFT && button <= SDL_BUTTON_RIGHT, index, "1 (left), 2 (middle) or 3 (right) expected");
+    luaL_argcheck(state, button >= SDL_BUTTON_LEFT && button <= SDL_BUTTON_X2, index, "1 (left), 2 (middle), 3 (right), 4 (back) or 5 (forward) expected");
     return (u8)button;
 }
 
@@ -380,6 +397,17 @@ static int ECSITest_Key(lua_State *state)
     sdlModifiers |= (modifiers & (u32)ECSModifier_Ctrl) ? SDL_KMOD_LCTRL : 0;
     sdlModifiers |= (modifiers & (u32)ECSModifier_Alt) ? SDL_KMOD_LALT : 0;
     sdlModifiers |= (modifiers & (u32)ECSModifier_Super) ? SDL_KMOD_LGUI : 0;
+
+    if (key == OPENECS_KEY_MOUSE_BACK || key == OPENECS_KEY_MOUSE_FORWARD)
+    {
+        u8 button = key == OPENECS_KEY_MOUSE_BACK ? SDL_BUTTON_X1 : SDL_BUTTON_X2;
+        SDL_Keymod previous = TEST.held;
+        TEST.held = sdlModifiers;
+        ECSITest_SendButton(TEST.pointerX, TEST.pointerY, button, true);
+        ECSITest_SendButton(TEST.pointerX, TEST.pointerY, button, false);
+        TEST.held = previous;
+        return lua_yield(state, 0);
+    }
 
     SDL_Event event = ECSITest_Event(SDL_EVENT_KEY_DOWN);
     event.key.key = key;
@@ -583,6 +611,7 @@ static int ECSITest_DropFiles(lua_State *state)
     }
 
     lua_pop(state, 1);
+    TEST.externalDrag = false;
     ECSITest_SendDrop(x, y, SDL_EVENT_DROP_FILE, paths, arrlenu(paths));
     arrfree(paths);
     return lua_yield(state, 0);
@@ -595,7 +624,46 @@ static int ECSITest_DropText(lua_State *state)
     f32 y = 0.0f;
     ECSITest_CheckPosition(state, 1, &x, &y);
     const char *text = luaL_checkstring(state, 3);
+    TEST.externalDrag = false;
     ECSITest_SendDrop(x, y, SDL_EVENT_DROP_TEXT, &text, 1);
+    return lua_yield(state, 0);
+}
+
+/// @brief test.dropOver(x, y): simulates hovering an external file/text drag from another application over a position.
+static int ECSITest_DropOver(lua_State *state)
+{
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    ECSITest_CheckPosition(state, 1, &x, &y);
+
+    if (!TEST.externalDrag)
+    {
+        SDL_Event begin = ECSITest_Event(SDL_EVENT_DROP_BEGIN);
+        ECSITest_Send(begin);
+        TEST.externalDrag = true;
+    }
+
+    SDL_Event pos = ECSITest_Event(SDL_EVENT_DROP_POSITION);
+    pos.drop.x = x;
+    pos.drop.y = y;
+    ECSITest_Send(pos);
+    TEST.pointerX = x;
+    TEST.pointerY = y;
+    return lua_yield(state, 0);
+}
+
+/// @brief test.dropLeave(): ends an external hover simulated by test.dropOver without dropping.
+static int ECSITest_DropLeave(lua_State *state)
+{
+    if (TEST.externalDrag)
+    {
+        SDL_Event complete = ECSITest_Event(SDL_EVENT_DROP_COMPLETE);
+        complete.drop.x = TEST.pointerX;
+        complete.drop.y = TEST.pointerY;
+        ECSITest_Send(complete);
+        TEST.externalDrag = false;
+    }
+
     return lua_yield(state, 0);
 }
 
@@ -642,6 +710,23 @@ static int ECSITest_Wait(lua_State *state)
 
     TEST.resumeTicks = SDL_GetTicksNS() + (u64)(seconds * (lua_Number)SDL_NS_PER_SECOND);
     TEST.clock += (f64)seconds;
+    return lua_yield(state, 0);
+}
+
+/// @brief clock(), for test.waitUntil: the seconds since SDL started, as the loop counts them.
+static int ECSITest_Clock(lua_State *state)
+{
+    lua_pushnumber(state, (lua_Number)SDL_GetTicksNS() / (lua_Number)SDL_NS_PER_SECOND);
+    return 1;
+}
+
+/// @brief pass(deadline), for test.waitUntil: lets the program run one pass of the loop, which runs when something happens, such as input, a
+/// timer or finished background work, or at the deadline, a time of clock().
+static int ECSITest_Pass(lua_State *state)
+{
+    lua_Number deadline = luaL_checknumber(state, 1);
+    // never 0, which means that the test does not wait until something
+    TEST.untilTicks = SDL_max((u64)(deadline * (lua_Number)SDL_NS_PER_SECOND), (u64)1);
     return lua_yield(state, 0);
 }
 
@@ -707,7 +792,7 @@ static int ECSITest_Rect(lua_State *state)
     return 1;
 }
 
-/// @brief test.panel(id): a panel's title and type, whether it has unsaved work, its badge and the badge's colour, its saved state as the session would save it, and its fault: the error that stopped it, or why its type is missing.
+/// @brief test.panel(id): a panel's title and type, whether it has unsaved work, its badge and the badge's colour, its saved state as the session would save it, what its type's testState gives, and its fault: the error that stopped it, or why its type is missing.
 static int ECSITest_Panel(lua_State *state)
 {
     ECSPanel panel = ECSITest_FindPanel(state, 1);
@@ -717,14 +802,16 @@ static int ECSITest_Panel(lua_State *state)
         return luaL_error(state, "no panel has the id %d", (int)luaL_checkinteger(state, 1));
     }
     ECSValue *saved = nullptr;
+    ECSValue *tested = nullptr;
 
-    if (ECSValue_Create(&saved) || ECSIPanel_Save(panel, saved))
+    if (ECSValue_Create(&saved) || ECSIPanel_Save(panel, saved) || ECSValue_Create(&tested) || ECSIPanel_TestState(panel, tested))
     {
         ECSValue_Destroy(&saved);
-        return luaL_error(state, "the panel's state cannot be saved; see the log");
+        ECSValue_Destroy(&tested);
+        return luaL_error(state, "the panel's state cannot be saved or given for the test; see the log");
     }
 
-    lua_createtable(state, 0, 5);
+    lua_createtable(state, 0, 6);
     lua_pushstring(state, panel->title);
     lua_setfield(state, -2, "title");
     lua_pushstring(state, panel->typeName);
@@ -753,7 +840,11 @@ static int ECSITest_Panel(lua_State *state)
     ECSILua_PushValue(ECSILua_GetState(), ECSValue_GetTableField(saved, "state"));
     lua_xmove(ECSILua_GetState(), state, 1);
     lua_setfield(state, -2, "state");
+    ECSILua_PushValue(ECSILua_GetState(), tested);
+    lua_xmove(ECSILua_GetState(), state, 1);
+    lua_setfield(state, -2, "test");
     ECSValue_Destroy(&saved);
+    ECSValue_Destroy(&tested);
     return 1;
 }
 
@@ -893,7 +984,8 @@ static int ECSITest_Tooltip(lua_State *state)
     return 1;
 }
 
-/// @brief test.dialog(): the message dialog that waits for an answer, or nil: its title, message and buttons, the chosen button, and each button's rectangle in its OS window.
+/// @brief test.dialog(): the message dialog that waits for an answer, or nil: its title, message and buttons, the chosen button, each button's
+/// rectangle in its OS window, and the message as it is shown, a word wider than the box broken into lines.
 static int ECSITest_Dialog(lua_State *state)
 {
     const ECSIDialogView *dialog = ECSIDialogs_Get();
@@ -904,11 +996,14 @@ static int ECSITest_Dialog(lua_State *state)
         return 1;
     }
 
-    lua_createtable(state, 0, 5);
+    lua_createtable(state, 0, 6);
     lua_pushstring(state, dialog->title);
     lua_setfield(state, -2, "title");
     lua_pushstring(state, dialog->message);
     lua_setfield(state, -2, "message");
+    const char *shown = ECSIWindow_DialogMessage();
+    lua_pushstring(state, shown != nullptr ? shown : dialog->message);
+    lua_setfield(state, -2, "shown");
     lua_pushinteger(state, (lua_Integer)dialog->selected + 1);
     lua_setfield(state, -2, "selected");
     lua_createtable(state, (int)dialog->count, 0);
@@ -930,17 +1025,20 @@ static int ECSITest_Dialog(lua_State *state)
 }
 
 /// @brief test.menu(): the entries of the open menu that takes the keys, or nil: each one's label, keys, and whether it is enabled and chosen,
-/// and the menu's rectangle in its OS window and the number of that window.
+/// and the menu's rectangle in its OS window and the number of that window. While a search is typed into the core's menus, the list has the
+/// search, and each entry found its place.
 /// The core's menus come first; a menu that a plugin draws gives the entries it set with ECSPopup_SetItems.
 static int ECSITest_Menu(lua_State *state)
 {
     ECSPopupItem *items = nullptr;
+    const char **places = nullptr;
+    const char *search = nullptr;
     const ECSPopupItem *shown = items;
     usz count = 0;
     SDL_FRect rect = {0};
     usz window = 0;
 
-    if (ECSIMenus_GetItems(&items, &rect, &window))
+    if (ECSIMenus_GetItems(&items, &places, &search, &rect, &window))
     {
         shown = items;
         count = arrlenu(items);
@@ -965,7 +1063,13 @@ static int ECSITest_Menu(lua_State *state)
         }
     }
 
-    lua_createtable(state, (int)count, 2);
+    lua_createtable(state, (int)count, 3);
+
+    if (search != nullptr)
+    {
+        lua_pushstring(state, search);
+        lua_setfield(state, -2, "search");
+    }
 
     if (window > 0)
     {
@@ -987,6 +1091,12 @@ static int ECSITest_Menu(lua_State *state)
             lua_setfield(state, -2, "keys");
         }
 
+        if (i < arrlenu(places) && places[i] != nullptr)
+        {
+            lua_pushstring(state, places[i]);
+            lua_setfield(state, -2, "place");
+        }
+
         lua_pushboolean(state, shown[i].enabled);
         lua_setfield(state, -2, "enabled");
         lua_pushboolean(state, shown[i].chosen);
@@ -995,6 +1105,7 @@ static int ECSITest_Menu(lua_State *state)
     }
 
     arrfree(items);
+    arrfree(places);
     return 1;
 }
 
@@ -1142,6 +1253,23 @@ static int ECSITest_TitleBar(lua_State *state)
     return 1;
 }
 
+/// @brief test.icon(): the size of the icon that the core gave the chosen OS window, width and height, or nil when it gave none.
+static int ECSITest_Icon(lua_State *state)
+{
+    i32 width = 0;
+    i32 height = 0;
+
+    if (!ECSIWindow_GetIconSize(TEST.window > 0 ? TEST.window : 1, &width, &height))
+    {
+        lua_pushnil(state);
+        return 1;
+    }
+
+    lua_pushinteger(state, width);
+    lua_pushinteger(state, height);
+    return 2;
+}
+
 /// @brief test.screenshot(path): draws a frame and saves the picture of the OS window that test.window chose as a PNG file.
 static int ECSITest_Screenshot(lua_State *state)
 {
@@ -1220,6 +1348,8 @@ static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
     {"text", ECSITest_Text},
     {"dropFiles", ECSITest_DropFiles},
     {"dropText", ECSITest_DropText},
+    {"dropOver", ECSITest_DropOver},
+    {"dropLeave", ECSITest_DropLeave},
     {"call", ECSITest_Call},
     {"wait", ECSITest_Wait},
     {"session", ECSITest_Session},
@@ -1235,6 +1365,7 @@ static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
     {"dialog", ECSITest_Dialog},
     {"window", ECSITest_Window},
     {"titleBar", ECSITest_TitleBar},
+    {"icon", ECSITest_Icon},
     {"close", ECSITest_Close},
     {"screenshot", ECSITest_Screenshot},
     {"pixel", ECSITest_Pixel},
@@ -1243,10 +1374,33 @@ static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
     {nullptr, nullptr},
 };
 
+/// @brief Calls a test function, its upvalue, after letting go the frame that test.pixel kept, since the function may change what the
+/// window shows: test.pixel's reads until the test does anything else share one frame.
+static int ECSITest_ForgetPixelsAndCall(lua_State *state)
+{
+    ECSIWindow_ForgetPixels();
+    return OPENECS_TEST_FUNCTIONS[lua_tointeger(state, lua_upvalueindex(1))].func(state);
+}
+
 /// @brief Pushes the test table. It also holds match and choose, which are written in Lua.
 static SHUResult ECSITest_PushTable(lua_State *state)
 {
-    luaL_newlib(state, OPENECS_TEST_FUNCTIONS);
+    lua_createtable(state, 0, (int)SDL_arraysize(OPENECS_TEST_FUNCTIONS));
+
+    for (usz i = 0; OPENECS_TEST_FUNCTIONS[i].name != nullptr; i++)
+    {
+        if (OPENECS_TEST_FUNCTIONS[i].func == ECSITest_Pixel)
+        {
+            lua_pushcfunction(state, ECSITest_Pixel);
+        }
+        else
+        {
+            lua_pushinteger(state, (lua_Integer)i);
+            lua_pushcclosure(state, ECSITest_ForgetPixelsAndCall, 1);
+        }
+
+        lua_setfield(state, -2, OPENECS_TEST_FUNCTIONS[i].name);
+    }
 
     if (luaL_loadbufferx(state, OPENECS_TEST_LUA, sizeof(OPENECS_TEST_LUA) - 1, "=test", "t") != LUA_OK)
     {
@@ -1256,8 +1410,10 @@ static SHUResult ECSITest_PushTable(lua_State *state)
     }
 
     lua_pushvalue(state, -2);
+    lua_pushcfunction(state, ECSITest_Clock);
+    lua_pushcfunction(state, ECSITest_Pass);
 
-    if (ECSILua_Call(state, 1, 0))
+    if (ECSILua_Call(state, 3, 0))
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The test's Lua functions do not load: %s", lua_tostring(state, -1));
         lua_pop(state, 2);
@@ -1394,9 +1550,8 @@ SHUResult ECSITest_Load(const char *path, char **retPreset)
     // the loop leaves the first value that is not a file on the stack, above the table
     lua_pop(state, lua_istable(state, -2) ? 2 : 1);
 
-    // the folders that stand for the user's presets and the saved sessions, and the session to start from, are relative to the test file too
+    // the folder that stands for the user's presets, and the session to start from, are relative to the test file too
     ECSITest_ReadPath(state, "presets", path, "/", &TEST.presets);
-    ECSITest_ReadPath(state, "sessions", path, "/", &TEST.sessions);
     ECSITest_ReadPath(state, "session", path, "", &TEST.session);
 
     // the run function and the test table wait on the coroutine's stack until its first resume
@@ -1440,11 +1595,6 @@ const char *ECSITest_GetPresetsFolder(void)
     return TEST.presets;
 }
 
-const char *ECSITest_GetSessionsFolder(void)
-{
-    return TEST.sessions;
-}
-
 const char *ECSITest_GetSession(void)
 {
     return TEST.session;
@@ -1470,7 +1620,6 @@ void ECSITest_Terminate(void)
 
     arrfree(TEST.keptTexts);
     SDL_free(TEST.presets);
-    SDL_free(TEST.sessions);
     SDL_free(TEST.session);
     SDL_zero(TEST);
 }
@@ -1487,8 +1636,10 @@ i32 ECSITest_GetWait(void)
         return -1;
     }
 
+    // test.waitUntil goes on after each pass, so the loop waits for something to happen, or for the time it gives up
+    u64 until = TEST.untilTicks != 0 ? TEST.untilTicks : TEST.resumeTicks;
     u64 now = SDL_GetTicksNS();
-    return now >= TEST.resumeTicks ? 0 : (i32)((TEST.resumeTicks - now + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS);
+    return now >= until ? 0 : (i32)((until - now + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS);
 }
 
 bool ECSITest_Step(void)
@@ -1498,7 +1649,7 @@ bool ECSITest_Step(void)
         return false;
     }
 
-    if (TEST.thread == nullptr || SDL_GetTicksNS() < TEST.resumeTicks)
+    if (TEST.thread == nullptr || (TEST.untilTicks == 0 && SDL_GetTicksNS() < TEST.resumeTicks))
     {
         return true;
     }
@@ -1523,6 +1674,9 @@ bool ECSITest_Step(void)
     }
 
     lua_State *state = ECSILua_GetState();
+    // frames were drawn while the test waited, so its next pixel is read from a new one
+    ECSIWindow_ForgetPixels();
+    TEST.untilTicks = 0;
     TEST.resuming = true;
     int status = lua_resume(TEST.thread, state, TEST.started ? TEST.yielded : 1);
     TEST.resuming = false;

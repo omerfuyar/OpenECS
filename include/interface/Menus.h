@@ -31,11 +31,12 @@ const char *ECSIMenus_WhyNot(const char *function, ECSPanel panel);
 /// the main loop, after the popups of hidden panels close.
 void ECSIMenus_Update(void);
 
-/// @brief Gets how long until the tooltip of a menu's entry is due, so the main loop wakes for it.
-/// @return The milliseconds, 0 if it is due, or -1 if none waits.
+/// @brief Gets how long until the tooltip of a menu's entry is due, so the main loop wakes for it. Once it is due, it asks for a frame, which shows it.
+/// Call it before ECSIWindow_GetFrameWait, which then counts that frame.
+/// @return The milliseconds, or -1 if none waits or it is due.
 i32 ECSIMenus_GetWait(void);
 
-/// @brief Removes the functions a plugin added to the menu Tools.
+/// @brief Closes the menu of a panel of the plugin, as its entries run the plugin's code.
 void ECSIMenus_RemovePlugin(ECSPlugin plugin);
 
 /// @brief Gets the label of a function: what it does to a panel now, or its description.
@@ -43,6 +44,13 @@ void ECSIMenus_RemovePlugin(ECSPlugin plugin);
 /// @param panel The focused panel, or nullptr.
 /// @return The label, valid while the function is registered.
 const char *ECSIMenus_LabelOf(const char *function, ECSPanel panel);
+
+/// @brief Gives a core function's label, which changes with what the function would do now, as the Window menu's launcher entry says Add or Remove.
+/// A module above the menus registers it for its own function, which the menus cannot ask about themselves.
+/// @param function Name of the function, a literal that outlives the menus.
+/// @param LabelOf Gives the label now, a literal.
+/// @return SHUResult_Ok.
+SHUResult ECSIMenus_SetLabelOf(const char *function, const char *(*LabelOf)(void));
 
 /// @brief Gets a function's position among the core's functions, so lists of them keep one order.
 /// @param function Name of the function.
@@ -55,7 +63,7 @@ usz ECSIMenus_GetOrder(const char *function);
 /// @param y Vertical position in layout units.
 void ECSIMenus_OpenPanelMenu(ECSPanel panel, f32 x, f32 y);
 
-/// @brief Gives the title bar its menus and buttons from the settings ecs.titleMenus and ecs.titleButtons, as they are now, and the text of a tooltip that is due.
+/// @brief Gives the title bar the menus that the preset names and the buttons that are registered, as they are now, and the text of a tooltip that is due.
 /// Call it in each pass of the main loop, before a frame is drawn.
 void ECSIMenus_UpdateTitleBar(void);
 
@@ -65,15 +73,34 @@ void ECSIMenus_UpdateTitleBar(void);
 /// @return true if the press was on one of them.
 bool ECSIMenus_PressTitle(f32 x, f32 y);
 
+/// @brief Sets the title bar's menus that a preset names (DESIGN 6.11), in order.
+/// @param menus The preset's list of names, or nullptr for the core's own, File, Panel and Window.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSIMenus_SetPreset(const ECSValue *menus);
+
+/// @brief Adds a plugin's item to a menu, as ECSMenu_Add does, with a function that frees its data when it goes, as the Lua bindings' items need.
+/// @param Destroy Frees the item's data, or nullptr.
+/// @return As ECSMenu_Add.
+SHUWUR SHUResult ECSIMenus_AddItem(ECSPlugin plugin, const ECSMenuItemDesc *desc, void (*Destroy)(void *data));
+
+/// @brief Counts the menus that opened, so the Lua bindings forget the functions of a menu's entries once another one opens.
+u64 ECSIMenus_GetGeneration(void);
+
 /// @brief Gives the entries of the deepest open menu, which takes the keys, and where it is, for tests. A heading cannot be chosen, and an entry that opens a submenu has no keys.
 /// @param retItems Gets an stb_ds array of the entries, which the caller frees with arrfree. Their texts are valid until a menu opens or closes.
+/// @param retPlaces Gets an stb_ds array of each entry's place, the submenus that an entry a search found is in, or nullptr; the caller frees it with arrfree.
+/// @param retSearch Gets the search typed into the menus (DESIGN 6.8), or nullptr.
 /// @param retRect Gets the menu's rectangle, in the layout units of its OS window.
 /// @param retWindow Gets the number of that OS window, as ECSIWindow_Get counts them.
 /// @return true if a menu is open.
-bool ECSIMenus_GetItems(ECSPopupItem **retItems, SDL_FRect *retRect, usz *retWindow);
+bool ECSIMenus_GetItems(ECSPopupItem **retItems, const char ***retPlaces, const char **retSearch, SDL_FRect *retRect, usz *retWindow);
 
 /// @brief Checks whether the core's menus are open, which take every pointer event.
 bool ECSIMenus_IsOpen(void);
+
+/// @brief Types text into the search of the open menus, which shows the entries of every level that match it in one list (DESIGN 6.8). A search
+/// starts with no space.
+void ECSIMenus_Type(const char *text);
 
 /// @brief Gives an event to the open menus. Pointer and key events go to the menus only; keys go to the deepest one.
 /// @param event The event.

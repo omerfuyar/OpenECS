@@ -6,6 +6,11 @@
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
 
+#if !defined(SDL_PLATFORM_WINDOWS)
+#include <signal.h>
+#include <sys/time.h>
+#endif
+
 #pragma region Source Only
 
 static struct
@@ -72,6 +77,10 @@ static const char OPENECS_LUA_IS_INT64[] =
 
 /// @brief Deepest nesting of tables that converts to a value; deeper tables are most likely cycles.
 #define OPENECS_MAX_VALUE_DEPTH 64
+
+/// @brief The traces that LuaJIT's compiler keeps, and the kilobytes of machine code that they may take, for every plugin of a tool (DESIGN 9.6).
+#define OPENECS_LUA_MAX_TRACES "20000"
+#define OPENECS_LUA_MAX_MACHINE_CODE "32768"
 
 /// @brief Names of the globals that data files may use: Lua's basic functions, and a few of its libraries.
 static const char *const OPENECS_LUA_DATA_GLOBALS[] = {
@@ -357,12 +366,28 @@ static int ECSILua_Panic(lua_State *state)
 int luaopen_compat53_utf8(lua_State *state);
 
 /// @brief Opens every library for a state: LuaJIT's, with bit, ffi and jit, and utf8 from lua-compat-5.3. require finds LuaJIT's jit modules, such as jit.p,
-/// in the program's folder, where the build puts them.
+/// in the program's folder, where the build puts them. The compiler keeps the traces of every plugin of a tool (DESIGN 9.6).
 static void ECSILua_OpenLibraries(lua_State *state)
 {
     luaL_openlibs(state);
     luaL_requiref(state, "utf8", luaopen_compat53_utf8, 1);
     lua_pop(state, 1);
+
+    // LuaJIT's 1000 traces and 2 MB of machine code hold one program's hot code, not a tool's many plugins: when they fill, LuaJIT throws
+    // away every trace and compiles them all again, over and over. Its machine code takes memory as it grows, 64 KB at a time
+    lua_getglobal(state, "jit");
+    lua_getfield(state, -1, "opt");
+    lua_getfield(state, -1, "start");
+    lua_pushstring(state, "maxtrace=" OPENECS_LUA_MAX_TRACES);
+    lua_pushstring(state, "maxmcode=" OPENECS_LUA_MAX_MACHINE_CODE);
+
+    if (lua_pcall(state, 2, 0, 0) != LUA_OK)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "LuaJIT's compiler keeps its own limits: %s", lua_tostring(state, -1));
+        lua_pop(state, 1);
+    }
+
+    lua_pop(state, 2);
 
     lua_getglobal(state, "package");
     lua_pushfstring(state, "%s?.lua;", SDL_GetBasePath());
@@ -490,13 +515,27 @@ static void ECSILua_Sample(void *data, lua_State *state, int samples, int vmstat
     LUA.Sample(function, length, samples);
 }
 
+/// @brief Stops LuaJIT's profiler. On POSIX its timer is SIGPROF, and luaJIT_profile_stop forgets its state before it stops the timer, so
+/// a signal that comes between them reads that state through NULL. So the timer is stopped first, and a signal still pending is
+/// discarded by ignoring SIGPROF, before LuaJIT stops; LuaJIT then puts back the handler that was there before it started.
+static void ECSILua_StopProfile(void)
+{
+#if !defined(SDL_PLATFORM_WINDOWS)
+    struct itimerval stopped = {0};
+    setitimer(ITIMER_PROF, &stopped, nullptr);
+    signal(SIGPROF, SIG_IGN);
+#endif
+
+    luaJIT_profile_stop(LUA.state);
+}
+
 void ECSILua_SetSampling(ECSILuaSampleFunction Sample)
 {
     SDL_assert(LUA.state != nullptr);
 
     if (LUA.Sample != nullptr)
     {
-        luaJIT_profile_stop(LUA.state);
+        ECSILua_StopProfile();
     }
 
     LUA.Sample = Sample;
@@ -514,7 +553,7 @@ void ECSILua_Terminate(void)
 
     if (LUA.Sample != nullptr)
     {
-        luaJIT_profile_stop(LUA.state);
+        ECSILua_StopProfile();
     }
 
     if (LUA.state != nullptr)

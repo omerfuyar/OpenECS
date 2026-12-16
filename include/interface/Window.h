@@ -14,6 +14,10 @@ SHUWUR SHUResult ECSIWindow_Initialize(const char *title);
 /// @brief Sets what the preset tells a new user, which the title bar that OpenECS draws shows after the title; nullptr or "" shows none.
 void ECSIWindow_SetHint(const char *hint);
 
+/// @brief Gives every OS window of the tool its icon, those open and those that open later (DESIGN 13.2). Called once, after ECSIWindow_Initialize.
+/// @param path The PNG file of the preset's app.icon, or nullptr for none: the system's default icon.
+void ECSIWindow_SetIcon(const char *path);
+
 /// @brief Closes the OS windows and frees what the window holds. Also releases what a failed ECSIWindow_Initialize made.
 void ECSIWindow_Terminate(void);
 
@@ -23,6 +27,13 @@ void ECSIWindow_DestroyDevice(void);
 /// @brief Gets the main OS window, for dialogs that belong to it.
 /// @return The window.
 SDL_Window *ECSIWindow_GetMain(void);
+
+/// @brief Gives the size of the icon an OS window shows, for tests.
+/// @param number The window's number, as ECSIWindow_Get counts them.
+/// @param retWidth Gets the icon's width in pixels, or 0.
+/// @param retHeight Gets its height, or 0.
+/// @return true if the core gave the window the tool's icon; false if it has the system's default, or there is no such window.
+bool ECSIWindow_GetIconSize(usz number, i32 *retWidth, i32 *retHeight);
 
 /// @brief Gets the OS window of the current workspace with a number, for tests. A root made since the last frame gets its window first.
 /// @param number 1 for the main window, then the pop-out windows in the order of ECSILayout_GetRoots.
@@ -57,6 +68,17 @@ void ECSIWindow_SetEventWindow(SDL_WindowID id);
 /// @param y The point's y, which it changes.
 void ECSIWindow_EventToWindow(f32 *x, f32 *y);
 
+/// @brief Keeps where the pointer is at a move or a press, in the OS window of that event, for ECSIWindow_GetPointer.
+/// @param x Its horizontal position, in layout units.
+/// @param y Its vertical position.
+void ECSIWindow_SetPointer(f32 x, f32 y);
+
+/// @brief Gets where the pointer was at its last move or press, in the OS window of that event.
+/// @param retX Gets its horizontal position, in layout units.
+/// @param retY Gets its vertical position.
+/// @return false before the pointer moved over a window of the tool.
+bool ECSIWindow_GetPointer(f32 *retX, f32 *retY);
+
 /// @brief Finds the popup under a point of the event window: the popup whose SDL popup window it is, or the newest popup drawn inside it that holds the
 /// point, other than a tooltip.
 /// @param x Horizontal position in layout units.
@@ -80,6 +102,10 @@ void ECSIWindow_ToPopup(ECSPopup popup, f32 x, f32 y, f32 *retX, f32 *retY);
 /// @param retWindow Gets the number of that OS window, as ECSIWindow_Get counts them.
 /// @return false if it has not been shown yet.
 bool ECSIWindow_PopupRect(ECSPopup popup, SDL_FRect *retRect, usz *retWindow);
+
+/// @brief Gives a popup's own OS window, which SDL may give the keyboard as it shows, as Wayland does for a menu (DESIGN 4.6).
+/// @return The window, or nullptr when the popup is drawn inside its panel's OS window, or is not shown.
+SDL_Window *ECSIWindow_PopupOSWindow(ECSPopup popup);
 
 /// @brief Finds the SDL popup window that shows a point of an OS window, for tests, as the system gives it the pointer.
 /// @param window The OS window.
@@ -111,13 +137,18 @@ void ECSIWindow_Render(u64 nowTicks);
 /// @return SHUResult_Ok, or SHUResult_ErrFile if there is no such window, or the picture cannot be read or saved.
 SHUWUR SHUResult ECSIWindow_Screenshot(const char *path, usz number);
 
-/// @brief Draws a frame and reads one pixel of what an OS window shows, for tests.
+/// @brief Draws a frame and reads one pixel of what an OS window shows, for tests. The frame is kept, so the pixels that a test reads
+/// until it does anything else come from one frame, read once, until ECSIWindow_ForgetPixels.
 /// @param number The OS window, as ECSIWindow_Get counts them.
 /// @param x Position in the window's layout units.
 /// @param y Position in the window's layout units.
 /// @param retColor Gets the pixel, 0xAARRGGBB.
 /// @return SHUResult_Ok, or SHUResult_ErrBadData if there is no such window or the position is outside it.
 SHUWUR SHUResult ECSIWindow_ReadPixel(usz number, f32 x, f32 y, ECSColor *retColor);
+
+/// @brief Lets the frame that ECSIWindow_ReadPixel kept go, so the next pixel is read from a new one: when a test does anything else,
+/// or goes on after a wait.
+void ECSIWindow_ForgetPixels(void);
 
 /// @brief Handles a press of the main pointer button on the core's interface: dividers, tabs, close buttons, tab rows and grips. A press on a tab or grip can start dragging its panel, and a press on a tab row's empty part its whole group.
 /// @param x Horizontal position in layout units.
@@ -157,28 +188,24 @@ bool ECSIWindow_WheelTabs(f32 x, f32 y, f32 steps);
 /// @return true if a panel was being dragged.
 bool ECSIWindow_CancelDrag(void);
 
-/// @brief Shows or hides the marks of a data drag: every visible panel that accepts the data's type is marked, and the one under the pointer is filled.
-/// @param type The data's type, or nullptr to hide the marks. It must stay valid while it is shown.
-/// @param x Horizontal position of the pointer in the event window's layout units.
-/// @param y Vertical position of the pointer in layout units.
-void ECSIWindow_ShowDataDrag(const char *type, f32 x, f32 y);
-
 /// @brief Keeps the preset's hint at its start, even when it does not fit, as a test needs; it does not slide from now on.
 void ECSIWindow_HoldHint(void);
 
-/// @brief What a row of a menu is: an entry, a heading that names the entries below it, or a line between entries.
+/// @brief What a row of a menu is: an entry, a heading that names the entries below it, a line between entries, or the search typed into the menu.
 typedef enum ECSIMenuRowKind
 {
     ECSIMenuRowKind_Entry = 0,
     ECSIMenuRowKind_Heading,
     ECSIMenuRowKind_Line,
+    ECSIMenuRowKind_Search,
 } ECSIMenuRowKind;
 
 /// @brief What a menu shows of an entry.
 typedef struct ECSIMenuRow
 {
     const char *label;
-    const char *keys; // what an entry shows at its end: its keys, the mark of one that is on, or a submenu's arrow; nullptr for none
+    const char *place; // what an entry that a search found shows dimmed after its label: the submenus it is in; nullptr for none
+    const char *keys;  // what an entry shows at its end: its keys, the mark of one that is on, or a submenu's arrow; nullptr for none
     ECSIMenuRowKind kind;
     bool disabled; // an entry shown dimmed, which is not highlighted
 } ECSIMenuRow;
@@ -194,6 +221,10 @@ void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const ECSI
 
 /// @brief Scrolls a shown menu by rows, up for a negative count, as far as its rows go.
 void ECSIWindow_ScrollMenu(usz level, i32 rows);
+
+/// @brief Gives the OS window that shows the menus, which takes the text typed into them.
+/// @return The window, or nullptr when no menu shows.
+SDL_Window *ECSIWindow_GetMenuWindow(void);
 
 /// @brief Gives a shown panel of the OS window that shows the menus, which a tooltip of a menu's entry goes with.
 /// @return The panel, or nullptr.
@@ -232,8 +263,8 @@ bool ECSIWindow_MenuContains(f32 x, f32 y);
 typedef enum ECSITitleKind
 {
     ECSITitleKind_Name,      // the tool's name, a label
-    ECSITitleKind_Menu,      // a menu of ecs.titleMenus
-    ECSITitleKind_Button,    // a button of ecs.titleButtons
+    ECSITitleKind_Menu,      // a menu that the preset names, with the items registered for it
+    ECSITitleKind_Button,    // a button registered for ecs.titleBar
     ECSITitleKind_Workspace, // the workspaces' menu, at the right
     ECSITitleKind_Window,    // a window button at the right end: minimize, maximize or restore, and close
 } ECSITitleKind;
@@ -280,10 +311,13 @@ bool ECSIWindow_TitleItemAt(f32 x, f32 y, ECSIDrawnTitleItem *retItem);
 /// @return true if a tooltip is due.
 bool ECSIWindow_GetDueTooltip(ECSIDrawnTitleItem *retItem);
 
-/// @brief Shows the due tooltip below its part of the title bar, or hides it. The texts are copied.
-/// @param text What the part does, or nullptr for no tooltip.
-/// @param keys The keys that run it, or nullptr.
-void ECSIWindow_SetTooltip(const char *text, const char *keys);
+/// @brief Gets where the due tooltip shows: below its part of the title bar, a little apart, with a shown panel of its OS window, which it goes with.
+/// @param retPanel Gets the panel: the focused one, or the first group's.
+/// @param retX Gets the part's left edge, in the panel's surface pixels.
+/// @param retY Gets its top.
+/// @param retHeight Gets its height, and the gap below it.
+/// @return true if a tooltip is due and its OS window shows a panel.
+bool ECSIWindow_GetTooltipPlace(ECSPanel *retPanel, f32 *retX, f32 *retY, f32 *retHeight);
 
 /// @brief Measures the tooltip of a text and keys, as ECSIWindow_DrawTooltip draws it.
 /// @param retWidth Gets its width, in layout units.
@@ -329,6 +363,10 @@ void ECSIWindow_RenderDialog(void);
 /// @brief Finds the dialog's button at a point of its OS window, in the last frame.
 /// @return The button's index, or -1 if no button is there.
 i32 ECSIWindow_DialogButtonAt(f32 x, f32 y);
+
+/// @brief Gives the shown dialog's message as its last frame showed it, with a line break inside each word wider than its box.
+/// @return The text, which the dialog's OS window keeps until its next frame, or nullptr if no dialog has been drawn.
+const char *ECSIWindow_DialogMessage(void);
 
 /// @brief Gives the rectangle of a button of the shown dialog in the last frame, in its OS window's layout units.
 /// @return false if no dialog is shown or the button is not laid out.

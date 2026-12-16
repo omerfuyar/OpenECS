@@ -28,13 +28,11 @@ static struct
     u32 pointerButtons;    // SDL's mask of the buttons whose press the panel got and that are still held
     ECSPopup pointerPopup; // popup that got the press; it gets pointer events until the release
     u32 pointerPopupID;
-    f32 pointerX; // the pointer's last position in the OS window, in layout units
-    f32 pointerY;
-    bool pointerKnown;      // the pointer moved or pressed over a window of the tool
     char *dragType;         // type of the data a panel drags, or nullptr
     ECSValue *dragValue;    // the dragged data
     ECSPanel dragOverPanel; // the panel that accepts the dragged data and got DragOver last, until it gets DragLeave
     u32 dragOverPanelID;
+    bool externalDrag;   // another application is dragging files or text over the window
     char **droppedFiles; // stb_ds array of the files another application drops, until the drop completes
     char *droppedText;   // the text another application drops, until the drop completes, or nullptr
     bool swallowText;    // the last key press ran a binding or the core's keys, so the text it types is dropped
@@ -328,8 +326,7 @@ static bool ECSIInput_DragFromPopup(const SDL_Event *event)
         f32 x = event->motion.x;
         f32 y = event->motion.y;
         ECSIWindow_EventToWindow(&x, &y);
-        INPUT.pointerX = x;
-        INPUT.pointerY = y;
+        ECSIWindow_SetPointer(x, y);
         ECSIInput_MoveDataDrag(x, y);
         return true;
     }
@@ -409,12 +406,11 @@ static void ECSIInput_LeaveDragOver(void)
     INPUT.dragOverPanel = nullptr;
 }
 
-/// @brief Moves dragged data to a position of the event window: the core marks where it can land, the panel under the pointer gets the move unless it
-/// started the drag, and gets DragOver if it accepts the type, even if it started the drag; the panel the data left gets DragLeave. The focus stays.
+/// @brief Moves dragged data to a position of the event window: the panel under the pointer gets the move unless it started the drag, and gets
+/// DragOver if it accepts the type, even if it started the drag, so it marks where the data lands; the panel the data left gets DragLeave. The
+/// focus stays.
 static void ECSIInput_MoveDataDrag(f32 x, f32 y)
 {
-    ECSIWindow_ShowDataDrag(INPUT.dragType, x, y);
-
     ECSPanel over = ECSIWindow_PanelAt(x, y, &x, &y);
     ECSIPanels_SetPointer(over);
 
@@ -438,6 +434,58 @@ static void ECSIInput_MoveDataDrag(f32 x, f32 y)
     }
 }
 
+/// @brief Moves an external drop from another application over the window so accepting panels can mark where it would land.
+static void ECSIInput_MoveExternalDrag(f32 x, f32 y)
+{
+    ECSPanel over = ECSIWindow_PanelAt(x, y, &x, &y);
+    const char *type = nullptr;
+
+    if (over != nullptr)
+    {
+        if (ECSIPanel_Accepts(over, "file-list"))
+        {
+            type = "file-list";
+        }
+        else if (ECSIPanel_Accepts(over, "text"))
+        {
+            type = "text";
+        }
+    }
+
+    if (type == nullptr)
+    {
+        over = nullptr;
+    }
+
+    if (over != INPUT.dragOverPanel)
+    {
+        ECSIInput_LeaveDragOver();
+    }
+
+    if (over == nullptr)
+    {
+        return;
+    }
+
+    ECSValue *value = nullptr;
+
+    if (ECSValue_Create(&value) != SHUResult_Ok)
+    {
+        return;
+    }
+
+    SHUResult result = SDL_strcmp(type, "file-list") == 0 ? (ECSValue_SetTable(value), SHUResult_Ok) : ECSValue_SetString(value, "");
+
+    if (!result)
+    {
+        INPUT.dragOverPanel = over;
+        INPUT.dragOverPanelID = over->id;
+        ECSIPanel_PostDrop(over, ECSPanelEventType_DragOver, x - over->x, y - over->y, type, value, ECSIInput_ConvertModifiers(SDL_GetModState()));
+    }
+
+    ECSValue_Destroy(&value);
+}
+
 /// @brief Ends dragging data, with or without dropping it.
 static void ECSIInput_EndDataDrag(void)
 {
@@ -445,7 +493,6 @@ static void ECSIInput_EndDataDrag(void)
     SDL_free(INPUT.dragType);
     ECSValue_Destroy(&INPUT.dragValue);
     INPUT.dragType = nullptr;
-    ECSIWindow_ShowDataDrag(nullptr, 0.0f, 0.0f);
 }
 
 /// @brief Drops data on the panel at a position of the event window, or of another OS window under it, if the panel accepts its type.
@@ -566,9 +613,10 @@ static SHUResult ECSIInput_ListPrefixKeys(ECSValue *list, ECSPanel focus)
     return result;
 }
 
-/// @brief Emits ecs.prefix: while the core waits for the key after the prefix, the focused panel and the keys with what they do now, for a plugin
-/// to list them; then that it waits no more.
-static void ECSIInput_EmitPrefix(bool waiting)
+/// @brief Emits ecs.prefix (DESIGN 7.5): while the core waits for the key after the prefix, the focused panel and the keys with what they do now, for a plugin
+/// to list them; then that it waits no more, with the focused panel and the key if that key has no function.
+/// @param unknown The text of the key after the prefix that has no function, or nullptr.
+static void ECSIInput_EmitPrefix(bool waiting, const char *unknown)
 {
     ECSValue *value = nullptr;
     ECSValue *field = nullptr;
@@ -587,7 +635,7 @@ static void ECSIInput_EmitPrefix(bool waiting)
         ECSValue_SetBool(field, waiting);
     }
 
-    if (!result && waiting && focus != nullptr)
+    if (!result && (waiting || unknown != nullptr) && focus != nullptr)
     {
         result = ECSValue_SetTableField(value, "panel", &field);
         ECSValue_SetInteger(field, ECSPanel_GetID(focus));
@@ -599,6 +647,12 @@ static void ECSIInput_EmitPrefix(bool waiting)
         result = result ? result : ECSIInput_ListPrefixKeys(field, focus);
     }
 
+    if (!result && unknown != nullptr)
+    {
+        result = ECSValue_SetTableField(value, "unknown", &field);
+        result = result ? result : ECSValue_SetString(field, unknown);
+    }
+
     if (!result)
     {
         ECSIEvents_EmitCore("ecs.prefix", value);
@@ -608,34 +662,43 @@ static void ECSIInput_EmitPrefix(bool waiting)
 }
 
 /// @brief Ends waiting for the key after the prefix.
-static void ECSIInput_EndPrefix(void)
+/// @param unknown The text of the key that came and has no function, or nullptr.
+static void ECSIInput_EndPrefix(const char *unknown)
 {
     INPUT.prefixActive = false;
-    ECSIInput_EmitPrefix(false);
+    ECSIInput_EmitPrefix(false, unknown);
 }
 
 /// @brief Starts waiting for the key after the prefix.
 static void ECSIInput_StartPrefix(void)
 {
     INPUT.prefixActive = true;
-    ECSIInput_EmitPrefix(true);
+    ECSIInput_EmitPrefix(true, nullptr);
 }
 
-/// @brief Runs the function of the key pressed after the core prefix. Escape cancels.
+/// @brief Runs the function of the key pressed after the core prefix. Escape cancels. A key without a function does nothing, and ecs.prefix names it (DESIGN 7.5).
 static void ECSIInput_RunPrefixKey(SDL_Keycode key, u32 modifiers)
 {
-    ECSIInput_EndPrefix();
-
     const ECSIKeyBinding *keys = ECSIKeys_GetPrefixKeys();
 
     for (usz i = 0; key != SDLK_ESCAPE && i < arrlenu(keys); i++)
     {
         if (keys[i].key == key && keys[i].modifiers == modifiers)
         {
+            ECSIInput_EndPrefix(nullptr);
             ECSIServices_CallBound(keys[i].function, ECSILayout_GetFocus());
             return;
         }
     }
+
+    char text[128] = "";
+
+    if (key != SDLK_ESCAPE)
+    {
+        ECSISettings_FormatKey(key, modifiers, cs(text, sizeof(text)));
+    }
+
+    ECSIInput_EndPrefix(key != SDLK_ESCAPE ? text : nullptr);
 }
 
 /// @brief Handles the close button of an OS window. A pop-out window closes its panels, after asking about unsaved work; Cancel keeps it. Closing the main window quits.
@@ -709,13 +772,11 @@ static bool ECSIInput_PressTab(const SDL_MouseButtonEvent *button)
 /// @brief Handles a press of a mouse button: on a tab, a divider or a grip, or else on the panel under the pointer, which gets the focus.
 static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
 {
-    INPUT.pointerX = button->x;
-    INPUT.pointerY = button->y;
-    INPUT.pointerKnown = true;
+    ECSIWindow_SetPointer(button->x, button->y);
 
     if (INPUT.prefixActive)
     {
-        ECSIInput_EndPrefix();
+        ECSIInput_EndPrefix(nullptr);
     }
 
     // while a button is held on a panel, the press of another goes to that panel too
@@ -747,6 +808,24 @@ static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
     f32 y = 0.0f;
     ECSPanel panel = ECSIWindow_PanelAt(button->x, button->y, &x, &y);
 
+    if (button->button == SDL_BUTTON_X1 || button->button == SDL_BUTTON_X2)
+    {
+        if (panel != nullptr)
+        {
+            ECSILayout_SetFocus(panel);
+        }
+
+        ECSPanel target = panel != nullptr ? panel : ECSILayout_GetFocus();
+        u32 key = button->button == SDL_BUTTON_X1 ? OPENECS_KEY_MOUSE_BACK : OPENECS_KEY_MOUSE_FORWARD;
+        const char *function = ECSIKeys_Find(key, ECSIInput_ConvertModifiers(SDL_GetModState()), target);
+
+        if (function != nullptr)
+        {
+            ECSIServices_CallBound(function, target);
+            return;
+        }
+    }
+
     if (panel != nullptr)
     {
         ECSILayout_SetFocus(panel);
@@ -758,12 +837,10 @@ static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
     }
 }
 
-/// @brief Handles a move of the pointer: it marks where dragged data can land, moves what the window drags, or goes to a panel.
+/// @brief Handles a move of the pointer: it moves dragged data, moves what the window drags, or goes to a panel.
 static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
 {
-    INPUT.pointerX = motion->x;
-    INPUT.pointerY = motion->y;
-    INPUT.pointerKnown = true;
+    ECSIWindow_SetPointer(motion->x, motion->y);
 
     if (INPUT.dragType != nullptr)
     {
@@ -771,8 +848,9 @@ static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
         return;
     }
 
-    // a move that the window takes, a drag or one over a grip, leaves the panels; so does one over no panel, such as over a divider or a tab row
-    if (ECSIWindow_PointerMove(motion->x, motion->y))
+    // a move that the window takes, a drag or one over a grip, leaves the panels; so does one over no panel, such as over a divider or a tab row.
+    // A panel that got the press keeps the pointer: the dividers and grips it passes neither take the move nor change the pointer's shape (DESIGN 6.3)
+    if (ECSIInput_PointerPanel() == nullptr && ECSIWindow_PointerMove(motion->x, motion->y))
     {
         ECSIPanels_SetPointer(ECSIInput_PointerPanel());
         return;
@@ -1004,6 +1082,11 @@ static bool ECSIInput_HandleEvent(const SDL_Event *event)
         break;
 
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        if (INPUT.externalDrag)
+        {
+            ECSIInput_LeaveDragOver();
+        }
+
         ECSIWindow_PointerLeave();
         break;
 
@@ -1029,7 +1112,13 @@ static bool ECSIInput_HandleEvent(const SDL_Event *event)
 
     // files and text dropped from other applications; SDL gives each file, then completes the drop
     case SDL_EVENT_DROP_BEGIN:
+        ECSIInput_LeaveDragOver();
         ECSIInput_ForgetDropped();
+        INPUT.externalDrag = true;
+        break;
+
+    case SDL_EVENT_DROP_POSITION:
+        ECSIInput_MoveExternalDrag(event->drop.x, event->drop.y);
         break;
 
     case SDL_EVENT_DROP_FILE:
@@ -1042,6 +1131,8 @@ static bool ECSIInput_HandleEvent(const SDL_Event *event)
         break;
 
     case SDL_EVENT_DROP_COMPLETE:
+        INPUT.externalDrag = false;
+        ECSIInput_LeaveDragOver();
         ECSIInput_CompleteDrop(event->drop.x, event->drop.y);
         break;
 
@@ -1062,7 +1153,7 @@ SHUResult ECSIInput_Initialize(void)
     ECSSettingDesc focus = {
         .name = "ecs.focus",
         .type = ECSSettingType_Choice,
-        .description = "How focus follows the pointer: click or hover",
+        .description = "How panel focus follows the pointer (click or hover)",
         .choices = OPENECS_FOCUS_CHOICES,
     };
 
@@ -1073,6 +1164,7 @@ void ECSIInput_Terminate(void)
 {
     // no panel is left to tell that the drag ends
     INPUT.dragOverPanel = nullptr;
+    INPUT.externalDrag = false;
     ECSIInput_EndDataDrag();
     ECSIInput_ForgetDropped();
 
@@ -1131,8 +1223,40 @@ bool ECSIInput_Handle(const SDL_Event *event)
         ECSIWindow_SetEventWindow(SDL_GetWindowID(window));
     }
 
+    // text typed while the core's menus are open is their search (DESIGN 6.8), unless the key that typed it was used, such as the key that opened them
+    if (event->type == SDL_EVENT_TEXT_INPUT && ECSIMenus_IsOpen())
+    {
+        if (!INPUT.swallowText && event->text.text != nullptr)
+        {
+            ECSIMenus_Type(event->text.text);
+        }
+
+        INPUT.swallowText = false;
+        return true;
+    }
+
+    // a key that the menus take types into their search while they stay open; one that closes them, as Return does, types nothing into a panel
+    bool menusTake = ECSIMenus_Handle(event);
+
+    if (menusTake && event->type == SDL_EVENT_KEY_DOWN)
+    {
+        INPUT.swallowText = (event->key.repeat && INPUT.swallowText) || !ECSIMenus_IsOpen();
+    }
+    else if (menusTake && event->type == SDL_EVENT_KEY_UP)
+    {
+        INPUT.swallowText = false;
+    }
+
+    // the menus take a release, but the press it ends still ends, such as the press that opened them: the panel or popup that got it gets its
+    // release, so the next press goes where it is (7.2)
+    if (menusTake && event->type == SDL_EVENT_MOUSE_BUTTON_UP)
+    {
+        (void)ECSIInput_ReleasePopupPointer(&event->button);
+        ECSIInput_ReleasePointer(&event->button);
+    }
+
     // a move that the menus or a popup take leaves the panels
-    if (ECSIMenus_Handle(event) || ECSIInput_HandlePopups(event))
+    if (menusTake || ECSIInput_HandlePopups(event))
     {
         ECSIInput_LeavePanels(event->type == SDL_EVENT_MOUSE_MOTION);
         return true;
@@ -1143,17 +1267,51 @@ bool ECSIInput_Handle(const SDL_Event *event)
     return result;
 }
 
+/// @brief Gives where the input method shows its window, in the OS window: below the first of the core's menus' top row, where their search shows
+/// (DESIGN 6.8), or at the text cursor of the popup or the panel that takes text, which is in its surface pixels, one for each layout unit.
+static SDL_Rect ECSIInput_TextAreaOf(bool menus, ECSPopup popup, SDL_FRect popupRect, ECSPanel panel)
+{
+    SDL_FRect rect = menus              ? ECSIWindow_MenuItemRect(0, 0)
+                     : popup != nullptr ? (SDL_FRect){popupRect.x + popup->textArea.x, popupRect.y + popup->textArea.y, popup->textArea.w, popup->textArea.h}
+                     : panel != nullptr ? (SDL_FRect){panel->x + panel->textArea.x, panel->y + panel->textArea.y, panel->textArea.w, panel->textArea.h}
+                                        : (SDL_FRect){0};
+    return (SDL_Rect){(int)SDL_roundf(rect.x), (int)SDL_roundf(rect.y), (int)SDL_roundf(rect.w), (int)SDL_roundf(rect.h)};
+}
+
+/// @brief Gives the OS window that takes text: the core's menus' own; else that of the menu that accepts text, or of the focused panel. SDL sends text
+/// only to the OS window that has the keyboard, and a menu in a window of its own may take it as it shows, as on Wayland (DESIGN 4.6): then text
+/// input is on in the menu's own window, and the input method's place is in the menu's own surface pixels, so its rectangle starts at 0.
+static SDL_Window *ECSIInput_TextWindowOf(SDL_Window *menusWindow, ECSPopup menu, ECSPanel focus, SDL_FRect *popupRect)
+{
+    if (menusWindow != nullptr)
+    {
+        return menusWindow;
+    }
+
+    SDL_Window *own = menu != nullptr ? ECSIWindow_PopupOSWindow(menu) : nullptr;
+
+    if (own != nullptr && SDL_GetKeyboardFocus() == own)
+    {
+        popupRect->x = 0.0f;
+        popupRect->y = 0.0f;
+        return own;
+    }
+
+    return ECSIWindow_GetPanelWindow(menu != nullptr ? menu->panel : focus);
+}
+
 void ECSIInput_UpdateTextInput(void)
 {
-    // the newest menu that accepts text takes it, in its panel's OS window, which has the keyboard; else the focused panel
+    // the core's open menus take text for their search, in their OS window (DESIGN 6.8); else the newest menu that accepts text takes it, in its
+    // panel's OS window, which has the keyboard; else the focused panel
     ECSPanel focus = ECSILayout_GetFocus();
-    ECSPopup menu = ECSIPopups_GetMenu();
+    SDL_Window *menusWindow = ECSIWindow_GetMenuWindow();
+    ECSPopup menu = menusWindow != nullptr ? nullptr : ECSIPopups_GetMenu();
     SDL_FRect popupRect = {0};
     usz popupWindow = 0;
     bool popupText = menu != nullptr && menu->textInput && ECSIWindow_PopupRect(menu, &popupRect, &popupWindow);
-    SDL_Window *window = ECSIWindow_GetPanelWindow(popupText ? menu->panel : focus);
-    bool enable = popupText || (focus != nullptr && focus->textInput && focus->fault == nullptr);
-    SDL_Rect area = {0};
+    SDL_Window *window = ECSIInput_TextWindowOf(menusWindow, popupText ? menu : nullptr, focus, &popupRect);
+    bool enable = menusWindow != nullptr || popupText || (focus != nullptr && focus->textInput && focus->fault == nullptr);
 
     if (window == nullptr)
     {
@@ -1167,18 +1325,9 @@ void ECSIInput_UpdateTextInput(void)
         INPUT.textOn = false;
     }
 
-    // the cursor is in the panel's or the popup's surface pixels, and a surface has one pixel for each layout unit
-    if (popupText)
-    {
-        area = (SDL_Rect){(int)SDL_roundf(popupRect.x + menu->textArea.x), (int)SDL_roundf(popupRect.y + menu->textArea.y), (int)SDL_roundf(menu->textArea.w), (int)SDL_roundf(menu->textArea.h)};
-    }
-    else if (enable)
-    {
-        area = (SDL_Rect){(int)SDL_roundf(focus->x + focus->textArea.x), (int)SDL_roundf(focus->y + focus->textArea.y), (int)SDL_roundf(focus->textArea.w), (int)SDL_roundf(focus->textArea.h)};
-    }
-
-    ECSPanel panel = enable && !popupText ? focus : nullptr;
+    ECSPanel panel = enable && !popupText && menusWindow == nullptr ? focus : nullptr;
     ECSPopup popup = popupText ? menu : nullptr;
+    SDL_Rect area = ECSIInput_TextAreaOf(menusWindow != nullptr, popup, popupRect, panel);
 
     if (enable == INPUT.textOn && (!enable || (panel == INPUT.textPanel && (panel == nullptr || panel->id == INPUT.textPanelID) && popup == INPUT.textPopup &&
                                                (popup == nullptr || popup->id == INPUT.textPopupID) && SDL_RectsEqual(&area, &INPUT.textArea))))
@@ -1224,7 +1373,10 @@ static SHUResult ECSIInput_StartDataDrag(const char *type, const ECSValue *value
         return result;
     }
 
-    ECSIInput_MoveDataDrag(INPUT.pointerX, INPUT.pointerY);
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    (void)ECSIWindow_GetPointer(&x, &y);
+    ECSIInput_MoveDataDrag(x, y);
     return SHUResult_Ok;
 }
 
@@ -1242,13 +1394,4 @@ SHUResult ECSPopup_StartDrag(ECSPopup popup, const char *type, const ECSValue *v
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
 
     return ECSIInput_PointerPopup() != popup ? SHUResult_Err : ECSIInput_StartDataDrag(type, value);
-}
-
-bool ECSIInput_GetPointer(f32 *retX, f32 *retY)
-{
-    SDL_assert(retX != nullptr && retY != nullptr);
-
-    *retX = INPUT.pointerX;
-    *retY = INPUT.pointerY;
-    return INPUT.pointerKnown;
 }

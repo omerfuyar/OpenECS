@@ -11,14 +11,14 @@
 
 #pragma region Source Only
 
-/// @brief Smallest size a divider drag leaves to a child.
+/// @brief Smallest size a divider drag leaves to a child, in layout units.
 #define OPENECS_MIN_CHILD_SIZE 32.0f
 
 /// @brief How far beyond each side of a divider's gap a press still grabs it, in layout units, so a thin divider is easy to hit.
 #define OPENECS_DIVIDER_REACH 2.0f
 
-/// @brief How near a dragged divider comes to a divider of the same direction before it lines up with it, in layout units.
-#define OPENECS_DIVIDER_SNAP 6.0f
+/// @brief How near a dragged divider comes to a place it lines up with before it does (6.3), in layout units.
+#define OPENECS_DIVIDER_SNAP 12.0f
 
 /// @brief Smallest size of a new pop-out window, in layout units.
 #define OPENECS_MIN_POP_OUT_SIZE 200.0f
@@ -27,8 +27,10 @@
 typedef struct ECSIWorkspace
 {
     char *name;
+    usz number;       // from 1, which keys and menus name it by; the numbers may have gaps, as a workspace left without panels goes (6.5)
     ECSIRoot **roots; // stb_ds array: the main window's root, which is always there, then the pop-out windows'
     ECSPanel focus;
+    ECSValue *keys; // the workspace's keys table (7.8), or nullptr
 } ECSIWorkspace;
 
 /// @brief A closed panel that ecs.layout.reopen can open again.
@@ -60,10 +62,44 @@ static ECSIWorkspace *ECSILayout_GetCurrent(void)
     return arrlenu(LAYOUT.workspaces) == 0 ? nullptr : &LAYOUT.workspaces[LAYOUT.current];
 }
 
+/// @brief Finds the position of the workspace of a number.
+/// @return The position, from 0, or SIZE_MAX if no workspace has the number.
+static usz ECSILayout_WorkspaceIndexOf(usz number)
+{
+    for (usz i = 0; i < arrlenu(LAYOUT.workspaces); i++)
+    {
+        if (LAYOUT.workspaces[i].number == number)
+        {
+            return i;
+        }
+    }
+
+    return SIZE_MAX;
+}
+
+/// @brief Finds the lowest number that no workspace has, from 1.
+static usz ECSILayout_FreeNumber(void)
+{
+    usz number = 1;
+
+    while (ECSILayout_WorkspaceIndexOf(number) != SIZE_MAX)
+    {
+        number++;
+    }
+
+    return number;
+}
+
 /// @brief Gets the gap between the children of a split, in pixels: ecs.dividerSize times ecs.scale.
 static f32 ECSILayout_GetDividerSize(void)
 {
     return SDL_roundf(LAYOUT.dividerSize * ECSIPanels_GetScale());
+}
+
+/// @brief Gives a child's fixed size in pixels: its size in layout units times ecs.scale, so a fixed-size child grows with what it shows (5.1).
+static f32 ECSILayout_GetFixedPixels(const ECSINode *child)
+{
+    return SDL_roundf(child->fixedSize * ECSIPanels_GetScale());
 }
 
 /// @brief Computes the rectangles of a node and its children, and places the shown panel of each group.
@@ -95,7 +131,7 @@ static void ECSILayout_Place(ECSINode *node, f32 x, f32 y, f32 width, f32 height
     {
         if (node->children[i]->fixedSize > 0.0f)
         {
-            fixedSum += node->children[i]->fixedSize;
+            fixedSum += ECSILayout_GetFixedPixels(node->children[i]);
         }
         else
         {
@@ -111,7 +147,7 @@ static void ECSILayout_Place(ECSINode *node, f32 x, f32 y, f32 width, f32 height
     for (usz i = 0; i < arrlenu(node->children); i++)
     {
         ECSINode *child = node->children[i];
-        f32 size = child->fixedSize > 0.0f ? child->fixedSize : (shareSum > 0.0f ? remaining * child->share / shareSum : 0.0f);
+        f32 size = child->fixedSize > 0.0f ? ECSILayout_GetFixedPixels(child) : (shareSum > 0.0f ? remaining * child->share / shareSum : 0.0f);
 
         // the last child takes what is left, so rounding leaves no gap
         size = i + 1 == arrlenu(node->children) ? end - position : SDL_min(size, end - position);
@@ -438,6 +474,7 @@ static void ECSILayout_FreeWorkspaces(ECSILayoutTreeFunction FreeTree)
 
         arrfree(LAYOUT.workspaces[i].roots);
         SDL_free(LAYOUT.workspaces[i].name);
+        ECSValue_Destroy(&LAYOUT.workspaces[i].keys);
     }
 
     arrfree(LAYOUT.workspaces);
@@ -582,9 +619,17 @@ static void ECSILayout_RemoveEmptyRoots(ECSIWorkspace *workspace)
         i++;
     }
 
+    // the count is read before the main root, as stb_ds checks the array for nullptr
+    usz count = arrlenu(workspace->roots);
+
+    if (count == 0)
+    {
+        return;
+    }
+
     ECSIRoot *main = workspace->roots[0];
 
-    if (main->tree == nullptr && arrlenu(workspace->roots) > 1)
+    if (main->tree == nullptr && count > 1)
     {
         ECSIRoot *first = workspace->roots[1];
         main->tree = first->tree;
@@ -1285,9 +1330,9 @@ static void ECSILayout_ReadSettings(void *data)
 SHUResult ECSILayout_Initialize(void)
 {
     const ECSSettingDesc settings[] = {
-        {.name = "ecs.tabRowHeight", .type = ECSSettingType_Number, .description = "Height of a tab row, in layout units", .Changed = ECSILayout_ReadSettings},
-        {.name = "ecs.dividerSize", .type = ECSSettingType_Number, .description = "Gap between the children of a split, which dragging resizes them, and at the OS window's edges, in layout units", .Changed = ECSILayout_ReadSettings},
-        {.name = "ecs.reopenLimit", .type = ECSSettingType_Integer, .description = "How many closed panels ecs.layout.reopen remembers", .Changed = ECSILayout_ReadSettings},
+        {.name = "ecs.tabRowHeight", .type = ECSSettingType_Number, .description = "Height of panel tab rows (in layout units)", .Changed = ECSILayout_ReadSettings},
+        {.name = "ecs.dividerSize", .type = ECSSettingType_Number, .description = "Gap between split panels and at window edges (in layout units)", .Changed = ECSILayout_ReadSettings},
+        {.name = "ecs.reopenLimit", .type = ECSSettingType_Integer, .description = "Maximum number of closed panels kept for Reopen closed", .Changed = ECSILayout_ReadSettings},
     };
 
     for (usz i = 0; i < SDL_arraysize(settings); i++)
@@ -1418,13 +1463,15 @@ void ECSILayout_NodeDestroy(ECSINode **node)
     *node = nullptr;
 }
 
-SHUResult ECSILayout_WorkspaceAdd(const char *name, const ECSIRootDesc *roots, usz count, ECSPanel focus)
+SHUResult ECSILayout_WorkspaceAdd(const char *name, usz number, const ECSIRootDesc *roots, usz count, ECSPanel focus, usz *retIndex)
 {
     SDL_assert(name != nullptr);
     SDL_assert(roots != nullptr);
     SDL_assert(count >= 1);
 
-    ECSIWorkspace workspace = {.name = SDL_strdup(name)};
+    // a number that is taken, or none, gives the lowest free one
+    number = number == 0 || ECSILayout_WorkspaceIndexOf(number) != SIZE_MAX ? ECSILayout_FreeNumber() : number;
+    ECSIWorkspace workspace = {.name = SDL_strdup(name), .number = number};
     bool failed = workspace.name == nullptr;
 
     // the workspace takes every tree, so each tree is freed once also when it fails
@@ -1469,9 +1516,74 @@ SHUResult ECSILayout_WorkspaceAdd(const char *name, const ECSIRootDesc *roots, u
     }
 
     workspace.focus = focus != nullptr ? focus : ECSILayout_FirstPanelOf(&workspace);
+
+    // the workspaces stay in the order of their numbers, and the shown one stays shown
+    usz index = 0;
+
+    while (index < arrlenu(LAYOUT.workspaces) && LAYOUT.workspaces[index].number < number)
+    {
+        index++;
+    }
+
+    if (index <= LAYOUT.current && arrlenu(LAYOUT.workspaces) > 0)
+    {
+        LAYOUT.current++;
+    }
+
+    // arrins of stb_ds does not compile cleanly with sign warnings, so the gap is opened by hand
     arrput(LAYOUT.workspaces, workspace);
+    SDL_memmove(&LAYOUT.workspaces[index + 1], &LAYOUT.workspaces[index], (arrlenu(LAYOUT.workspaces) - 1 - index) * sizeof(ECSIWorkspace));
+    LAYOUT.workspaces[index] = workspace;
+
+    if (retIndex != nullptr)
+    {
+        *retIndex = index;
+    }
+
     LAYOUT.frameNeeded = true;
     return SHUResult_Ok;
+}
+
+/// @brief Whether a workspace has no panels in any of its windows.
+static bool ECSILayout_IsEmpty(const ECSIWorkspace *workspace)
+{
+    for (usz i = 0; i < arrlenu(workspace->roots); i++)
+    {
+        if (workspace->roots[i]->tree != nullptr)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/// @brief Removes the workspaces left without panels, but the shown one, which goes once another is shown (6.5). The numbers of the others stay.
+static void ECSILayout_RemoveEmptyWorkspaces(void)
+{
+    for (usz i = 0; i < arrlenu(LAYOUT.workspaces);)
+    {
+        ECSIWorkspace *workspace = &LAYOUT.workspaces[i];
+
+        if (i == LAYOUT.current || !ECSILayout_IsEmpty(workspace))
+        {
+            i++;
+            continue;
+        }
+
+        for (usz j = 0; j < arrlenu(workspace->roots); j++)
+        {
+            ECSILayout_FreeRoot(workspace->roots[j]);
+        }
+
+        arrfree(workspace->roots);
+        SDL_free(workspace->name);
+        ECSValue_Destroy(&workspace->keys);
+        arrdel(LAYOUT.workspaces, i);
+        LAYOUT.current -= LAYOUT.current > i ? 1 : 0;
+        ECSILayout_Forget();
+        LAYOUT.frameNeeded = true;
+    }
 }
 
 void ECSILayout_WorkspaceSwitch(usz index)
@@ -1490,13 +1602,16 @@ void ECSILayout_WorkspaceSwitch(usz index)
 
     if (ECSValue_Create(&value) == SHUResult_Ok && ECSValue_SetTableField(value, "workspace", &field) == SHUResult_Ok)
     {
-        ECSValue_SetInteger(field, (i64)index + 1);
+        ECSValue_SetInteger(field, (i64)LAYOUT.workspaces[index].number);
         ECSIEvents_EmitCore("ecs.workspaceSwitched", value);
     }
 
     ECSValue_Destroy(&value);
     ECSILayout_Forget();
     LAYOUT.frameNeeded = true;
+
+    // the workspace left, if it has no panels, goes
+    ECSILayout_RemoveEmptyWorkspaces();
 }
 
 void ECSILayout_Clear(void)
@@ -1516,6 +1631,7 @@ void ECSILayout_ShowFirst(usz index)
     }
 
     LAYOUT.current = index < arrlenu(LAYOUT.workspaces) ? index : 0;
+    ECSILayout_RemoveEmptyWorkspaces();
     ECSILayout_TellFocus(nullptr, LAYOUT.workspaces[LAYOUT.current].focus);
     ECSILayout_Changed();
 }
@@ -1523,6 +1639,28 @@ void ECSILayout_ShowFirst(usz index)
 usz ECSILayout_GetCurrentIndex(void)
 {
     return LAYOUT.current;
+}
+
+SHUResult ECSILayout_SetWorkspaceKeys(usz index, const ECSValue *keys)
+{
+    SDL_assert(index < arrlenu(LAYOUT.workspaces));
+
+    ECSValue *copy = nullptr;
+
+    if (keys != nullptr)
+    {
+        SHU_ReturnResult(ECSValue_Create(&copy));
+        SHU_ReturnResult(ECSValue_Copy(copy, keys), ECSValue_Destroy(&copy););
+    }
+
+    ECSValue_Destroy(&LAYOUT.workspaces[index].keys);
+    LAYOUT.workspaces[index].keys = copy;
+    return SHUResult_Ok;
+}
+
+const ECSValue *ECSILayout_GetWorkspaceKeys(usz index)
+{
+    return index < arrlenu(LAYOUT.workspaces) ? LAYOUT.workspaces[index].keys : nullptr;
 }
 
 void ECSILayout_RequestFrame(void)
@@ -1769,28 +1907,58 @@ SDL_FRect ECSILayout_DividerRect(ECSIDivider divider)
 }
 
 /// @brief Finds the middle nearest to a position across the dividers of the given direction, among those a dragged divider lines up with.
-typedef struct ECSIDividerSnap
+typedef struct ECSIDividerSearch
 {
     const ECSIDivider *dragged;
     usz draggedCount;
-    bool vertical; // the direction of the splits whose dividers it lines up with
-    f32 position;  // the position across the dividers
-    f32 best;      // the nearest middle so far
-    f32 distance;  // how far it is; it lines up only within the snap distance
-} ECSIDividerSnap;
+    bool vertical;        // the direction of the splits whose dividers it lines up with
+    f32 position;         // the position across the dividers
+    f32 best;             // the nearest middle so far
+    f32 distance;         // how far it is; it lines up only within the snap distance
+    ECSIDividerSnap snap; // what is at the nearest middle
+} ECSIDividerSearch;
 
-/// @brief Takes a middle that a dragged divider can line up with, if it is the nearest so far.
-static void ECSILayout_OfferSnap(ECSIDividerSnap *snap, f32 middle)
+/// @brief Takes a middle that a dragged divider can line up with, if it is the nearest so far; at the same middle, it adds what is there, so a
+/// divider and a share that meet are both marked.
+/// @param divider The other divider at the middle, or one whose split is nullptr.
+/// @param numerator The share at the middle, or 0.
+static void ECSILayout_OfferSnap(ECSIDividerSearch *search, f32 middle, ECSIDivider divider, u32 numerator, u32 denominator)
 {
-    if (SDL_fabsf(middle - snap->position) < snap->distance)
+    f32 distance = SDL_fabsf(middle - search->position);
+
+    if (search->snap.snapped && SDL_fabsf(middle - search->best) < 0.5f)
     {
-        snap->best = middle;
-        snap->distance = SDL_fabsf(middle - snap->position);
+        search->snap.divider = search->snap.divider.split == nullptr ? divider : search->snap.divider;
+
+        if (search->snap.numerator == 0)
+        {
+            search->snap.numerator = numerator;
+            search->snap.denominator = denominator;
+        }
+    }
+    else if (distance < search->distance)
+    {
+        search->best = middle;
+        search->distance = distance;
+        search->snap = (ECSIDividerSnap){.snapped = true, .divider = divider, .numerator = numerator, .denominator = denominator};
     }
 }
 
+/// @brief Gives the greatest common divisor, so a share is named in its lowest terms, such as a half for two of four.
+static u32 ECSILayout_Divisor(u32 first, u32 second)
+{
+    while (second != 0)
+    {
+        u32 rest = first % second;
+        first = second;
+        second = rest;
+    }
+
+    return first;
+}
+
 /// @brief Offers the middles where a dragged divider's split has equal children, and where the two children beside it are equal.
-static void ECSILayout_OfferShares(ECSIDivider divider, ECSIDividerSnap *snap)
+static void ECSILayout_OfferShares(ECSIDivider divider, ECSIDividerSearch *search)
 {
     const ECSINode *split = divider.split;
     f32 size = ECSILayout_GetDividerSize();
@@ -1801,7 +1969,8 @@ static void ECSILayout_OfferShares(ECSIDivider divider, ECSIDividerSnap *snap)
     // the k-th divider of n equal children
     for (usz k = 1; k < count; k++)
     {
-        ECSILayout_OfferSnap(snap, start + (equal + size) * (f32)k - size / 2.0f);
+        u32 divisor = ECSILayout_Divisor((u32)k, (u32)count);
+        ECSILayout_OfferSnap(search, start + (equal + size) * (f32)k - size / 2.0f, (ECSIDivider){0}, (u32)k / divisor, (u32)count / divisor);
     }
 
     // the middle of the two children beside it
@@ -1809,23 +1978,23 @@ static void ECSILayout_OfferShares(ECSIDivider divider, ECSIDividerSnap *snap)
     const ECSINode *second = split->children[divider.index + 1];
     f32 low = split->vertical ? first->y : first->x;
     f32 high = split->vertical ? second->y + second->height : second->x + second->width;
-    ECSILayout_OfferSnap(snap, (low + high) / 2.0f);
+    ECSILayout_OfferSnap(search, (low + high) / 2.0f, (ECSIDivider){0}, 1, 2);
 }
 
-static void ECSILayout_FindSnap(const ECSINode *node, ECSIDividerSnap *snap)
+static void ECSILayout_FindSnap(ECSINode *node, ECSIDividerSearch *search)
 {
     if (node == nullptr || node->type == ECSINodeType_Group)
     {
         return;
     }
 
-    for (usz i = 0; node->vertical == snap->vertical && i + 1 < arrlenu(node->children); i++)
+    for (usz i = 0; node->vertical == search->vertical && i + 1 < arrlenu(node->children); i++)
     {
         bool dragged = false;
 
-        for (usz j = 0; j < snap->draggedCount; j++)
+        for (usz j = 0; j < search->draggedCount; j++)
         {
-            dragged = dragged || (snap->dragged[j].split == node && snap->dragged[j].index == i);
+            dragged = dragged || (search->dragged[j].split == node && search->dragged[j].index == i);
         }
 
         SDL_FRect gap = ECSILayout_GapOf(node, i);
@@ -1833,32 +2002,37 @@ static void ECSILayout_FindSnap(const ECSINode *node, ECSIDividerSnap *snap)
 
         if (!dragged)
         {
-            ECSILayout_OfferSnap(snap, middle);
+            ECSILayout_OfferSnap(search, middle, (ECSIDivider){node, i}, 0, 0);
         }
     }
 
     for (usz i = 0; i < arrlenu(node->children); i++)
     {
-        ECSILayout_FindSnap(node->children[i], snap);
+        ECSILayout_FindSnap(node->children[i], search);
     }
 }
 
-f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz draggedCount, bool vertical, f32 position)
+f32 ECSILayout_SnapDivider(const ECSIRoot *root, const ECSIDivider *dragged, usz draggedCount, bool vertical, f32 position, ECSIDividerSnap *retSnap)
 {
     SDL_assert(dragged != nullptr || draggedCount == 0);
 
-    ECSIDividerSnap snap = {dragged, draggedCount, vertical, position, position, OPENECS_DIVIDER_SNAP * ECSIPanels_GetScale()};
-    ECSILayout_FindSnap(root == nullptr || root->maximized != nullptr ? nullptr : root->tree, &snap);
+    ECSIDividerSearch search = {dragged, draggedCount, vertical, position, position, OPENECS_DIVIDER_SNAP * ECSIPanels_GetScale(), {0}};
+    ECSILayout_FindSnap(root == nullptr || root->maximized != nullptr ? nullptr : root->tree, &search);
 
     for (usz i = 0; root != nullptr && root->maximized == nullptr && i < draggedCount; i++)
     {
         if (dragged[i].split->vertical == vertical)
         {
-            ECSILayout_OfferShares(dragged[i], &snap);
+            ECSILayout_OfferShares(dragged[i], &search);
         }
     }
 
-    return snap.best;
+    if (retSnap != nullptr)
+    {
+        *retSnap = search.snap;
+    }
+
+    return search.best;
 }
 
 void ECSILayout_MoveDivider(ECSINode *split, usz divider, f32 x, f32 y)
@@ -1872,14 +2046,16 @@ void ECSILayout_MoveDivider(ECSINode *split, usz divider, f32 x, f32 y)
     f32 start = split->vertical ? first->y : first->x;
     f32 end = split->vertical ? second->y + second->height : second->x + second->width;
     f32 room = end - start - ECSILayout_GetDividerSize();
+    f32 scale = ECSIPanels_GetScale();
+    f32 least = OPENECS_MIN_CHILD_SIZE * scale;
 
-    if (room < OPENECS_MIN_CHILD_SIZE * 2.0f)
+    if (room < least * 2.0f)
     {
         return;
     }
 
     f32 position = (split->vertical ? y : x) - start - ECSILayout_GetDividerSize() / 2.0f;
-    f32 firstSize = SDL_min(SDL_max(position, OPENECS_MIN_CHILD_SIZE), room - OPENECS_MIN_CHILD_SIZE);
+    f32 firstSize = SDL_min(SDL_max(position, least), room - least);
     f32 secondSize = room - firstSize;
 
     // shares are relative, so every shared child gets its current size as its share
@@ -1895,7 +2071,7 @@ void ECSILayout_MoveDivider(ECSINode *split, usz divider, f32 x, f32 y)
 
     if (first->fixedSize > 0.0f)
     {
-        first->fixedSize = firstSize;
+        first->fixedSize = firstSize / scale;
     }
     else
     {
@@ -1904,7 +2080,7 @@ void ECSILayout_MoveDivider(ECSINode *split, usz divider, f32 x, f32 y)
 
     if (second->fixedSize > 0.0f)
     {
-        second->fixedSize = secondSize;
+        second->fixedSize = secondSize / scale;
     }
     else
     {
@@ -2115,6 +2291,7 @@ void ECSILayout_ClosePanel(ECSPanel panel)
     ECSPanel *left = ECSILayout_GetPanels();
     LAYOUT.emptied = arrlenu(left) == 0;
     arrfree(left);
+    ECSILayout_RemoveEmptyWorkspaces();
 }
 
 bool ECSILayout_WasEmptied(void)
@@ -2167,13 +2344,13 @@ void ECSILayout_Reopen(void)
     ECSValue_Destroy(&closed.saved);
 }
 
-void ECSILayout_MoveToWorkspace(usz index)
+void ECSILayout_MoveToWorkspace(usz number)
 {
     ECSIWorkspace *workspace = ECSILayout_GetCurrent();
     ECSPanel panel = workspace == nullptr ? nullptr : workspace->focus;
     ECSINode *group = ECSILayout_FindGroupInWorkspace(workspace, panel, nullptr);
 
-    if (group == nullptr || index >= arrlenu(LAYOUT.workspaces) || index == LAYOUT.current)
+    if (group == nullptr || number == 0 || number > OPENECS_WORKSPACE_LIMIT || number == workspace->number)
     {
         return;
     }
@@ -2182,6 +2359,23 @@ void ECSILayout_MoveToWorkspace(usz index)
     {
         SDL_Log("'%s' is locked; unlock it to move it.", panel->title);
         return;
+    }
+
+    // a number that no workspace has makes one, named after the panel; the shown one stays shown
+    usz index = ECSILayout_WorkspaceIndexOf(number);
+
+    if (index == SIZE_MAX)
+    {
+        ECSIRootDesc root = {0};
+
+        if (ECSILayout_WorkspaceAdd(panel->title, number, &root, 1, nullptr, &index))
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Out of memory while making a workspace for '%s'; it stays.", panel->title);
+            ECSILayout_RemoveEmptyWorkspaces();
+            return;
+        }
+
+        workspace = ECSILayout_GetCurrent();
     }
 
     // the panel joins the other workspace's focused group, and becomes its focus; this workspace stays shown
@@ -2198,30 +2392,14 @@ void ECSILayout_MoveToWorkspace(usz index)
 
 void ECSILayout_MoveToNewWorkspace(void)
 {
-    ECSIWorkspace *workspace = ECSILayout_GetCurrent();
-    ECSPanel panel = workspace == nullptr ? nullptr : workspace->focus;
-    ECSINode *group = ECSILayout_FindGroupInWorkspace(workspace, panel, nullptr);
+    usz number = ECSILayout_FreeNumber();
 
-    if (group == nullptr || arrlenu(LAYOUT.workspaces) >= OPENECS_WORKSPACE_LIMIT)
+    if (number > OPENECS_WORKSPACE_LIMIT)
     {
         return;
     }
 
-    if (group->locked)
-    {
-        SDL_Log("'%s' is locked; unlock it to move it.", panel->title);
-        return;
-    }
-
-    ECSIRootDesc root = {0};
-
-    if (ECSILayout_WorkspaceAdd(panel->title, &root, 1, nullptr))
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Out of memory while making a workspace for '%s'; it stays.", panel->title);
-        return;
-    }
-
-    ECSILayout_MoveToWorkspace(arrlenu(LAYOUT.workspaces) - 1);
+    ECSILayout_MoveToWorkspace(number);
 }
 
 ECSPanel *ECSILayout_GetPanels(void)
@@ -2264,6 +2442,8 @@ SHUResult ECSILayout_Save(ECSValue *retWorkspaces, usz *retCurrent)
         SHU_ReturnResult(ECSValue_AddListItem(retWorkspaces, &saved));
         SHU_ReturnResult(ECSValue_SetTableField(saved, "name", &field));
         SHU_ReturnResult(ECSValue_SetString(field, workspace->name));
+        SHU_ReturnResult(ECSValue_SetTableField(saved, "number", &field));
+        ECSValue_SetInteger(field, (i64)workspace->number);
 
         if (workspace->focus != nullptr)
         {
@@ -2301,6 +2481,12 @@ SHUResult ECSILayout_Save(ECSValue *retWorkspaces, usz *retCurrent)
                 SHU_ReturnResult(ECSValue_SetTableField(field, "height", &size));
                 ECSValue_SetNumber(size, root->height);
             }
+        }
+
+        if (workspace->keys != nullptr)
+        {
+            SHU_ReturnResult(ECSValue_SetTableField(saved, "keys", &field));
+            SHU_ReturnResult(ECSValue_Copy(field, workspace->keys));
         }
     }
 
@@ -2400,9 +2586,11 @@ SHUResult ECSLayout_Move(ECSPanel panel, ECSPanel target, ECSZone zone)
         return SHUResult_Ok;
     }
 
-    // to another workspace: the panel leaves its group, then joins the target's group, or goes beside it
+    // to another workspace: the panel leaves its group, then joins the target's group, or goes beside it; a workspace left without panels goes
     ECSILayout_RemovePanel(workspace, source, panel);
-    return ECSILayout_Add(targetWorkspace, group, panel, drop.zone);
+    SHUResult result = ECSILayout_Add(targetWorkspace, group, panel, drop.zone);
+    ECSILayout_RemoveEmptyWorkspaces();
+    return result;
 }
 
 bool ECSLayout_Close(ECSPanel panel)
@@ -2451,29 +2639,22 @@ ECSPanel ECSLayout_FindPanel(u32 id)
     return found;
 }
 
-ECSPanel ECSLayout_FindByType(const char *type)
+ECSPanel ECSILayout_FindByTypeInCurrent(const char *type)
 {
-    ECSILog_Check(type != nullptr, nullptr);
+    SDL_assert(type != nullptr);
 
-    // the current workspace first, so a menu that shows a panel of a type focuses the one the user sees
+    if (arrlenu(LAYOUT.workspaces) == 0)
+    {
+        return nullptr;
+    }
+
     ECSPanel *panels = nullptr;
 
-    if (arrlenu(LAYOUT.workspaces) > 0)
+    for (usz j = 0; j < arrlenu(LAYOUT.workspaces[LAYOUT.current].roots); j++)
     {
-        for (usz j = 0; j < arrlenu(LAYOUT.workspaces[LAYOUT.current].roots); j++)
-        {
-            ECSILayout_CollectPanels(LAYOUT.workspaces[LAYOUT.current].roots[j]->tree, &panels);
-        }
+        ECSILayout_CollectPanels(LAYOUT.workspaces[LAYOUT.current].roots[j]->tree, &panels);
     }
 
-    ECSPanel *all = ECSILayout_GetPanels();
-
-    for (usz i = 0; i < arrlenu(all); i++)
-    {
-        arrput(panels, all[i]);
-    }
-
-    arrfree(all);
     ECSPanel found = nullptr;
 
     for (usz i = 0; found == nullptr && i < arrlenu(panels); i++)
@@ -2482,6 +2663,70 @@ ECSPanel ECSLayout_FindByType(const char *type)
     }
 
     arrfree(panels);
+    return found;
+}
+
+ECSPanel ECSLayout_FindByType(const char *type)
+{
+    ECSILog_Check(type != nullptr, nullptr);
+
+    ECSPanel found = ECSILayout_FindByTypeInCurrent(type);
+
+    if (found != nullptr)
+    {
+        return found;
+    }
+
+    ECSPanel *all = ECSILayout_GetPanels();
+
+    for (usz i = 0; found == nullptr && i < arrlenu(all); i++)
+    {
+        found = SDL_strcmp(ECSPanel_GetType(all[i]), type) == 0 ? all[i] : nullptr;
+    }
+
+    arrfree(all);
+    return found;
+}
+
+SHUResult ECSLayout_OpenOrFocus(ECSPlugin plugin, ECSPanel *retPanel, const char *type)
+{
+    ECSILog_Check(plugin != nullptr && retPanel != nullptr && type != nullptr, SHUResult_ErrAssertion);
+
+    // only the current workspace: a closed panel reopens here rather than jumping to another workspace (DESIGN 6.8)
+    *retPanel = ECSILayout_FindByTypeInCurrent(type);
+
+    if (*retPanel != nullptr)
+    {
+        ECSLayout_Focus(*retPanel);
+        return SHUResult_Ok;
+    }
+
+    return ECSLayout_Open(plugin, retPanel, type, nullptr, nullptr, ECSZone_Default);
+}
+
+usz ECSPanel_GetWorkspace(ECSPanel panel)
+{
+    ECSILog_Check(panel != nullptr, 0);
+
+    usz found = 0;
+
+    for (usz i = 0; found == 0 && i < arrlenu(LAYOUT.workspaces); i++)
+    {
+        ECSPanel *panels = nullptr;
+
+        for (usz j = 0; j < arrlenu(LAYOUT.workspaces[i].roots); j++)
+        {
+            ECSILayout_CollectPanels(LAYOUT.workspaces[i].roots[j]->tree, &panels);
+        }
+
+        for (usz k = 0; found == 0 && k < arrlenu(panels); k++)
+        {
+            found = panels[k] == panel ? LAYOUT.workspaces[i].number : 0;
+        }
+
+        arrfree(panels);
+    }
+
     return found;
 }
 
@@ -2497,18 +2742,59 @@ usz ECSWorkspace_GetCount(void)
 
 usz ECSWorkspace_GetCurrent(void)
 {
-    return LAYOUT.current + 1;
+    ECSIWorkspace *workspace = ECSILayout_GetCurrent();
+    return workspace == nullptr ? 0 : workspace->number;
 }
 
 const char *ECSWorkspace_GetName(usz number)
 {
-    return number >= 1 && number <= arrlenu(LAYOUT.workspaces) ? LAYOUT.workspaces[number - 1].name : nullptr;
+    usz index = ECSILayout_WorkspaceIndexOf(number);
+    return index == SIZE_MAX ? nullptr : LAYOUT.workspaces[index].name;
+}
+
+SHUResult ECSWorkspace_List(ECSValue *retList)
+{
+    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
+
+    ECSValue_SetTable(retList);
+
+    for (usz i = 0; i < arrlenu(LAYOUT.workspaces); i++)
+    {
+        ECSValue *entry = nullptr;
+        ECSValue *field = nullptr;
+        SHU_ReturnResult(ECSValue_AddListItem(retList, &entry));
+        ECSValue_SetTable(entry);
+        SHU_ReturnResult(ECSValue_SetTableField(entry, "number", &field));
+        ECSValue_SetInteger(field, (i64)LAYOUT.workspaces[i].number);
+        SHU_ReturnResult(ECSValue_SetTableField(entry, "name", &field));
+        SHU_ReturnResult(ECSValue_SetString(field, LAYOUT.workspaces[i].name));
+    }
+
+    return SHUResult_Ok;
 }
 
 void ECSWorkspace_Switch(usz number)
 {
-    if (number >= 1)
+    if (number == 0 || number > OPENECS_WORKSPACE_LIMIT || arrlenu(LAYOUT.workspaces) == 0)
     {
-        ECSILayout_WorkspaceSwitch(number - 1);
+        return;
     }
+
+    // a number that no workspace has makes an empty one, which goes again once another is shown without a panel put in it (6.5)
+    usz index = ECSILayout_WorkspaceIndexOf(number);
+
+    if (index == SIZE_MAX)
+    {
+        char name[32];
+        SDL_snprintf(name, sizeof(name), "Workspace %zu", number);
+        ECSIRootDesc root = {0};
+
+        if (ECSILayout_WorkspaceAdd(name, number, &root, 1, nullptr, &index))
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Out of memory while making workspace %zu.", number);
+            return;
+        }
+    }
+
+    ECSILayout_WorkspaceSwitch(index);
 }

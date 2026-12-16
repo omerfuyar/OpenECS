@@ -6,6 +6,9 @@
 
 #pragma region Declarations
 
+/// @brief Lets Popups hide the tooltip that a popup showed, as the popup closes.
+void ECSITooltips_Initialize(void);
+
 /// @brief Shows the tooltip for a part of the core, such as the title bar's buttons or a menu's entry, below a rectangle of a panel's OS window.
 /// @param panel A shown panel of the OS window, which the tooltip goes with.
 /// @param x The rectangle's left edge, in the panel's surface pixels.

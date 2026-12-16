@@ -14,10 +14,9 @@ typedef struct ECSIPanelType
 {
     ECSPanelTypeDesc desc; // its name, the full name, and its title are the type's own copies
     ECSPlugin plugin;
-    void *typeData;     // what the Bindings module keeps for a Lua panel type, or nullptr
-    char **menuEntries; // stb_ds array of the functions the type adds to its panels' menu
-    char **redrawOn;    // stb_ds array of the type's own copies of desc.redrawOn, which desc no longer points to
-    u32 heard;          // grows with each emission of an event of redrawOn, so every panel of the type draws again
+    void *typeData;  // what the Bindings module keeps for a Lua panel type, or nullptr
+    char **redrawOn; // stb_ds array of the type's own copies of desc.redrawOn, which desc no longer points to
+    u32 heard;       // grows with each emission of an event of redrawOn, so every panel of the type draws again
 } ECSIPanelType;
 
 /// @brief A panel: one instance of a panel type, placed in the layout.
@@ -33,12 +32,13 @@ struct ECSIPanel
     ECSValue *savedState; // the saved state the panel was created with; a placeholder keeps it to save it again
     u32 stateVersion;     // version of savedState
     bool needsDraw;
-    bool drawn;     // pixels type: its pixels hold the picture of its last Draw
-    f32 drawnScale; // the scale of its last Draw; 0 before the first
-    u32 drawnLook;  // the look of its last Draw, which changes with the settings
-    u32 drawnHeard; // its type's heard at its last Draw
-    bool unsaved;   // the panel has unsaved work
-    f32 x;          // rectangle in layout units, set by the layout
+    bool drawn;       // pixels type: its pixels hold the picture of its last Draw
+    f32 drawnScale;   // the scale of its last Draw; 0 before the first
+    u32 drawnLook;    // the look of its last Draw, which changes with the settings
+    u32 drawnHeard;   // its type's heard at its last Draw
+    bool unsaved;     // the panel has unsaved work
+    ECSCursor cursor; // the pointer's shape while the pointer is over it or it holds a press
+    f32 x;            // rectangle in layout units, set by the layout
     f32 y;
     f32 width;
     f32 height;
@@ -59,6 +59,7 @@ struct ECSIPanel
     char **accepts;     // stb_ds array of the types of data the panel accepts when data is dropped on it
     bool textInput;     // the panel accepts typed text
     SDL_FRect textArea; // its text cursor, in surface pixels
+    ECSRect *controls;  // stb_ds array of its controls' rectangles, in surface pixels, where the grip does not show (ECSPanel_SetControls)
 };
 
 /// @brief Gets the number of pixels that a size in layout units takes: rounded, and at least 1.
@@ -118,11 +119,14 @@ bool ECSIPanel_CanRestart(ECSPanel panel);
 /// @brief Makes a panel a placeholder that keeps the state it saves now, for a plugin that is disabled: its type's Destroy runs. ECSIPanel_Restart creates it again.
 void ECSIPanel_Unload(ECSPanel panel);
 
-/// @brief Gets the functions that a panel's type adds to its menu.
-/// @param panel The panel.
-/// @param retCount Number of functions.
-/// @return The function names, or nullptr for none. Valid while the type is registered.
-const char *const *ECSIPanel_GetMenuEntries(ECSPanel panel, usz *retCount);
+/// @brief Lists the registered panel types, sorted by plugin, then by title, for the menu Panel.
+/// @param retCount Set to the number of types.
+/// @return An array of them, which the caller frees with SDL_free, or nullptr for none or when out of memory.
+ECSIPanelType **ECSIPanels_ListTypes(usz *retCount);
+
+/// @brief Finds a registered panel type by its full name.
+/// @return The type, or nullptr if none has the name.
+ECSIPanelType *ECSIPanels_FindType(const char *name);
 
 /// @brief Removes every panel type a plugin registered. Call it before panels of those types exist.
 /// @param plugin The plugin.
@@ -175,6 +179,12 @@ void ECSIPanel_SetID(ECSPanel panel, u32 id);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation. A type that fails to save its state is reported, and the last saved state is written.
 SHUWUR SHUResult ECSIPanel_Save(ECSPanel panel, ECSValue *retSaved);
 
+/// @brief Gives what a test reads of a working panel, through its type's TestState; nil when the type has none, or the panel stopped.
+/// @param panel The panel.
+/// @param retTestState The value to fill; it starts as nil.
+/// @return SHUResult_Ok, or the type's error, which is reported.
+SHUWUR SHUResult ECSIPanel_TestState(ECSPanel panel, ECSValue *retTestState);
+
 /// @brief Places a panel. The panel is drawn again if its size changes.
 /// @param panel Panel to place.
 /// @param x Left edge in layout units.
@@ -218,6 +228,10 @@ void ECSIPanel_PostEvent(ECSPanel panel, const ECSPanelEvent *event);
 /// a popup, another application or nothing, or while a menu takes the pointer. The panel it left, if shown, gets PointerLeave.
 /// @param panel The panel, or nullptr.
 void ECSIPanels_SetPointer(ECSPanel panel);
+
+/// @brief Sets the pointer's shape, if it changed: a panel's, or the core's own, such as over a divider.
+/// @param cursor The shape.
+void ECSIPanels_ShowCursor(ECSCursor cursor);
 
 /// @brief Checks whether a panel accepts dropped data of a type. A faulted or closed panel accepts nothing.
 /// @param panel The panel.
