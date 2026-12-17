@@ -19,6 +19,11 @@ What the owner wants worked on, in no fixed order. Each one is described further
 
 ## Tasks
 
+- **Package managers, after the 1.0.0 releases of OpenECS and of ONLR,** as ONLR's owner asked on 2026-12-17; ONLR's TODO.md, Tasks, holds the plan. For distributions' own repositories, which build from source, OpenECS needs:
+  - shuild's choice to build with the system's libraries, such as SDL3, LuaJIT and libffi, in place of the submodules of `dependencies/`;
+  - an install in the system's standard places, the program in `/usr/bin`, its plugins and presets in `/usr/lib` or `/usr/share`, found there and not only next to the executable (DESIGN 16);
+  - a package of its own, `openecs`, which its tools, such as ONLR, depend on.
+
 - **ONLR's owner's feedback of 2026-12-14**, for the core and the standard plugins; its first batch done on 2026-12-15 (branch `fix/feedback-bugs`); ONLR's TODO.md holds the rest. For each, find the cause and every place that shares it, and fix them all, so every panel looks and acts alike:
   - Done on 2026-12-15:
     - The warning that the icon of `bin/presets/launcher.lua` is missing: a session read its preset's icon from the folder of the preset it was started with, the launcher's. It now reads it from its own preset's folder (DESIGN 13.4, `app.icon`); tested in OpenECS-examples' `c12_sketch`.
