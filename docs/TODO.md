@@ -102,7 +102,6 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 
 From the audit of the documents against the code; paths are OpenECS-std's.
 
-
 ## Examples
 
 The examples of [OpenECS-examples](https://github.com/omerfuyar/OpenECS-examples); DESIGN 17.6 says what an example is. From the audit; every test passes, and no preset names an undeclared setting.
@@ -159,7 +158,7 @@ What would grow it most:
 
 Recommendations from reviews of the code (updated 2026-12-15 at `60ae632` / `std` `5f7de55`), by area, the most important first. P1 is a bug, or a design flaw that gets harder to fix with each plugin; P2 is worth doing in its batch under [Next](#next); P3 when the code is touched. Each was checked at the lines it names. An item says when a run proved it or measured it: times are of a Release build, run offscreen, unless they say Debug, whose sanitizers slow C and allocations. Paths under `std/` are OpenECS-std's. Items already under [Tasks](#tasks) for the 2026-12-14 feedback are not repeated here.
 
-**Core: communication**
+### Core: communication
 
 - **P3 · The FFI wrapper calls the core three times around each call.** `src/runtime/Services.c:3103` It calls `misuses()` twice and `profiling()` once through the FFI. Reading the misuse counter and the profile flag through pointers would cost less. Not measured apart. Size: S.
 - **P3 · Event delivery frees its queue on each pass, and its order differs by kind.** `src/runtime/Events.c:415-419` The queue is freed and grown again each pass that had events; keep two arrays and swap them. A panel event posted during delivery joins the pass (`:401`), while a named event waits for the next (`:221-228`), so their order is not defined. Size: S.
@@ -167,14 +166,14 @@ Recommendations from reviews of the code (updated 2026-12-15 at `60ae632` / `std
 - **P3 · Lookups cost more as plugins grow.** `src/runtime/Services.c:2843-2864` `ECSIFfi_CallsLua` reads every function of every plugin for each wrapper, and `ECSIText_Add` (`:274-288`) copies the whole text on each add, which is quadratic for ui's definitions. Keep a flag per plugin, and grow the text with a capacity. Size: S.
 - **P3 · No example forgets a handle, or disables a plugin while another keeps its callback.** c12_sketch frees a handle while Lua holds it, with `ECSHandle_Free`, but nothing in OpenECS-examples calls `ECSHandle_Forget` or `ECSValue_SetHandle`, or disables a plugin while another keeps its callback. Add cases when those paths change. Size: M.
 
-**Core: plugins and threads**
+### Core: plugins and threads
 
 - **P3 · A worker's message is copied twice.** `src/app/Workers.c:103-127` Encoding makes a Lua string that is copied into the message, and receiving copies it into another string before decoding (`:154-156`). One reused `string.buffer` per state copies once and decodes in place. The inbox also shifts with `arrdel(inbox, 0)` (`:326`). Size: S.
 - **P3 · Each plugin's start walks its whole folder, even with reloading off.** `src/runtime/Plugins.c:704` `ECSIPlugin_NewestChange` reads every file's time (`:389-420`). Take it only when `ecs.reloadPlugins` is on. Size: S.
 - **P3 · The profile makes its maps again each second.** `src/base/Profile.c:469` With the profile on, the plugins', panels' and functions' maps and their copied names are freed each second. Keep them and zero their counts. Size: S.
 - **P3 · No example disables a plugin during its background work.** c13_workers disables its plugin while its workers count, but c12_sketch's export, which runs with `ECS_RunInBackground`, starts from a file dialog that a test cannot answer, so no test disables sketch_c during one. A worker's script that fails, a dialog from a worker's `message`, and a plugin whose start fails after it started work are untested too. Size: M.
 
-**Core: interface**
+### Core: interface
 
 - **P3 · Each frame of an OS window declares its whole interface again.** `src/interface/Window.c:2042-2046` A panel that animates makes the title bar, tabs and hint again on each frame. Measured, with a panel that draws on each frame beside seven still ones: declaring the interface takes 21.8 µs of a frame of 2662 µs, and composing the frame in the software renderer 1434 µs; the frames of three runs spread over 25 µs. Keeping Clay's commands would gain at most the 21.8 µs, within that spread, so it was not done. Size: M.
 - **P3 · The title bar's close mark changes the shared font's size each frame.** `src/interface/Window.c:894` It draws at 1.4 times the font size, and `TTF_SetFontSize` is called on the one `WINDOW.font` (`:251`, `:1163`, `:2763`). Give the large size its own copy of the font. Not measured. Size: S.
@@ -183,14 +182,14 @@ Recommendations from reviews of the code (updated 2026-12-15 at `60ae632` / `std
 - **P3 · Finding a panel's root walks every tree, several times a frame.** `src/interface/Layout.c:1640` `ECSILayout_RootOf` goes through `ECSILayout_Locate` (`:226-249`) for the interface, each popup, and each pointer move while a button is held. Keep a group pointer on each panel. Size: M.
 - **P3 · Window.c holds five modules.** `src/interface/Window.c:139-211` Now 4,580 lines (up from 2,948), holding OS windows, panel drag and drop zones, Clay declarations, popups' views, title bar hit tests, and menus' geometry. Move each to its own file with its part of `WINDOW`; the modules of `src/interface/` include one another in the order of DESIGN 2.1, which `check.sh` checks, so each new file takes its place in that order. Size: L.
 
-**std: ui, with draw**
+### std: ui, with draw
 
 - **P2 · `ui`'s per-frame closures stop LuaJIT traces.** A list's items and a section's heading click through `acts` in `std/plugins/ui/parts/elements.lua`, and a closed section's children are recycled; the tree's arrows and marks, the table's titles, `choiceElement`, `number`'s `onChange` and `onSubmit`, `path`'s browse, `search`'s clear and `describe.lua`'s callbacks still make a function each draw. Move them to `acts` too, fix `choiceElement`'s leaked text node and duplicate-label lookup, and drop `shallowCopy` double-copies. Size: M.
 - **P3 · A C panel's elements are copied three or four times on each draw.** `std/plugins/ui/header.h:397` The value tree is made and freed each draw, converted to Lua tables, copied again by `build` (`init.lua`), and once more by `element`. Measured with c3_ui's panels, a hover each draw: the C panel's draw takes 493.4 µs and the Lua twin's 400.8 µs, and `build` 77 µs of the difference, or 28 µs when it runs in a loop. Keeping the callbacks by panel and id, and giving `element` the description's props as they are where nothing changes them, took it to 493.6 µs: no gain, within the runs' spread of 43 µs, so it was not done. A Lua panel may keep its description and show it again, as s19_markdown does, so `build` cannot change the given props in place. Size: M.
 - **P3 · draw wraps the surface in an SDL surface and lays out the text again for each text.** `std/plugins/draw/Draw.c:898-917` Measured: `draw.text` takes 1.7 µs for "Remove" and 13.3 µs for 62 characters, while measuring those 62 takes 0.11 µs, so the glyphs' blending takes the time and a cache of `TTF_Text` would gain little. Keep one wrapped SDL surface per pixels surface, for text and images (`:660-686`). Size: S.
 - **P3 · A long table is built whole on each show.** `std/plugins/ui/parts/elements.lua` `elements.table`: a list and a tree build only the items in view (std DESIGN 5), but a table builds every row: it is a list inside, so it could take `count` and `first` the same way, with `ui.range`. Profiler's table is short; do it when a tool shows a long one. Size: S.
 
-**std: other plugins**
+### std: other plugins
 
 - **P2 · `settings` and `keys` still diverge from "Panels alike".** The rest was done on 2026-12-16 (`refactor/ui-consistency`): `git` passes `--` before a branch and a URL, a notice hides a URL's `user:pass@`, and a conflict's buttons wrap; `files` shows `resizeX` over its divider and starts a tile's drag at `ecs.dragThreshold`; `viewer` measures its header; `profiler`'s bar wraps; `keys`' reset is ui's icon. Left: `settings` types its numbers and colours in fields, where `ui.number` and a swatch alone would match the other panels, but its Return edits the chosen setting by `ui.edit`, which gives the keys only to a field, a key and a list, so `ui.edit` must first open a number for typing and a colour's picker; `keys`' rows are a column and a row of their own rather than `ui.property`, a change of their look to ask the owner about. Size: S.
 - **P3 · `process` has no parent-death cleanup for child processes.** `std/plugins/process/Process.c:131-162` Support optional parent-death cleanup (`PR_SET_PDEATHSIG` / Windows Job Objects) so tool runners do not orphan on crash. Size: M.
@@ -201,7 +200,7 @@ Recommendations from reviews of the code (updated 2026-12-15 at `60ae632` / `std
 - **P3 · web's queues shift on each message.** `std/plugins/web/Web.c:799` `arrdel(inbox, 0)` and `arrdel(outbox, 0)` (`:187`) move the whole queue; read from a head. Size: S.
 - **P3 · Their examples miss failure paths.** s3_network has no peer that closes or untrusted certificate; s1_terminal no scrolling past the last row or `put`; and fs's `overflow` event is untested. Size: M.
 
-**Tools and CI**
+### Tools and CI
 
 - **P2 · Duplicate `stb` submodule and undocumented vendored config headers in `dependencies/other/`.** Reuse core's `stb`/`stbSDL3.h` in `std/`, add upgrade READMEs to `dependencies/other/` and `std/dependencies/other/`, and check submodule hygiene in CI. Size: M.
 - **P3 · 80 fixed `test.wait(seconds)` calls in `examples/` slow serial Wayland runs.** The tests' own waiting loops use `test.waitUntil` (DESIGN 17.5); the fixed waits that wait for background work, rather than for a timer, could too. Size: M.

@@ -46,33 +46,33 @@ Use **Window > Add to launcher** (or **Remove from launcher**) in the title bar 
 
 OpenECS global commands use a **prefix** key (default `Alt+W`) followed by one key. Pressing the prefix shows available follow-up keys; **Escape** cancels.
 
-| After the prefix | Action                              |
-| ---------------- | ----------------------------------- |
-| Arrows           | Focus neighbouring panel            |
-| Shift+Arrows     | Move focused panel                  |
-| Tab              | Next tab in current group           |
-| M                | Maximize or restore panel           |
-| P                | Pop panel out into its own window   |
-| X                | Close panel                         |
-| Shift+X          | Close all panels in current group   |
-| L                | Lock or unlock panel group          |
-| T                | Reopen last closed panel            |
-| R                | Restart a failed panel              |
-| Ctrl+R           | Reload the panel's plugin           |
-| Shift+R          | Reset layout to preset defaults     |
-| 1 to 0           | Switch to workspace 1 to 10         |
-| Shift+1 to 0     | Move panel to workspace 1 to 10     |
-| Shift+N          | Move panel to a new workspace       |
-| W                | Open workspaces menu                |
-| A                | Open title bar menus                |
-| ,                | Open Settings window                |
-| K                | Open keybindings list               |
-| .                | Open panels list                    |
-| ;                | Open plugins list                   |
-| /                | Open launcher                       |
-| F                | Open profiler                       |
-| H                | Open undo/redo history              |
-| Q                | Quit                                |
+| After the prefix | Action                            |
+| ---------------- | --------------------------------- |
+| Arrows           | Focus neighbouring panel          |
+| Shift+Arrows     | Move focused panel                |
+| Tab              | Next tab in current group         |
+| M                | Maximize or restore panel         |
+| P                | Pop panel out into its own window |
+| X                | Close panel                       |
+| Shift+X          | Close all panels in current group |
+| L                | Lock or unlock panel group        |
+| T                | Reopen last closed panel          |
+| R                | Restart a failed panel            |
+| Ctrl+R           | Reload the panel's plugin         |
+| Shift+R          | Reset layout to preset defaults   |
+| 1 to 0           | Switch to workspace 1 to 10       |
+| Shift+1 to 0     | Move panel to workspace 1 to 10   |
+| Shift+N          | Move panel to a new workspace     |
+| W                | Open workspaces menu              |
+| A                | Open title bar menus              |
+| ,                | Open Settings window              |
+| K                | Open keybindings list             |
+| .                | Open panels list                  |
+| ;                | Open plugins list                 |
+| /                | Open launcher                     |
+| F                | Open profiler                     |
+| H                | Open undo/redo history            |
+| Q                | Quit                              |
 
 `Ctrl+Z` undoes and `Ctrl+Y` / `Ctrl+Shift+Z` redoes in the focused panel. Panel-specific keys work when that panel is focused (click to focus, or set `ecs.focus` to `"hover"`). Use the keybindings panel (`Alt+W`, `K`) to inspect, add, remove, or resolve conflicting keys (**Use this one**).
 
@@ -112,10 +112,10 @@ User data lives under a single **OpenECS folder**: `~/.local/share/OpenECS/` on 
 
 OS launcher entries live outside that folder:
 
-| OS      | Launcher location                                                                                   |
-| ------- | --------------------------------------------------------------------------------------------------- |
-| Linux   | `~/.local/share/applications/<tool id>.desktop`                                                     |
-| Windows | Start menu `<tool name>.lnk` and `%LOCALAPPDATA%\OpenECS\icons\<tool id>.ico`                    |
+| OS      | Launcher location                                                             |
+| ------- | ----------------------------------------------------------------------------- |
+| Linux   | `~/.local/share/applications/<tool id>.desktop`                               |
+| Windows | Start menu `<tool name>.lnk` and `%LOCALAPPDATA%\OpenECS\icons\<tool id>.ico` |
 
 Shipped files alongside the executable:
 

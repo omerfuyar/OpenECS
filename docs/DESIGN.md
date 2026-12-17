@@ -15,30 +15,30 @@ This document explains what OpenECS is and how it is built: its scope, its princ
 
 ## Contents
 
-| Section | Document | Code area |
-| --- | --- | --- |
-| 0. What OpenECS is | [0. What OpenECS is](#0-what-openecs-is) | Core and plugin architecture |
-| 1. Conventions | [design/01-conventions-and-structure.md](design/01-conventions-and-structure.md#1-conventions) | `include/`, `src/` |
-| 2. Program structure | [design/01-conventions-and-structure.md](design/01-conventions-and-structure.md#2-program-structure) | `src/app/`, `src/base/` |
-| 3. Main loop, timers and threads | [design/01-conventions-and-structure.md](design/01-conventions-and-structure.md#3-main-loop-timers-and-threads) | `src/app/`, `src/runtime/` |
-| 4. Panel types and panels | [design/02-interface.md](design/02-interface.md#4-panel-types-and-panels) | `src/interface/Panels.c`, `Menus.c` |
-| 5. Surfaces and rendering | [design/02-interface.md](design/02-interface.md#5-surfaces-and-rendering) | `src/interface/Window.c` |
-| 6. Layout | [design/02-interface.md](design/02-interface.md#6-layout) | `src/interface/Layout.c`, `Window.c` |
-| 7. Input, focus and keys | [design/02-interface.md](design/02-interface.md#7-input-focus-and-keys) | `src/interface/Input.c`, `Keys.c` |
-| 8. Events | [design/03-runtime.md](design/03-runtime.md#8-events) | `src/runtime/Events.c` |
-| 9. Plugins | [design/03-runtime.md](design/03-runtime.md#9-plugins) | `src/runtime/Plugins.c`, `include/OpenECS.h` |
-| 10. Services | [design/03-runtime.md](design/03-runtime.md#10-services) | `src/runtime/Services.c` |
-| 11. Lua | [design/03-runtime.md](design/03-runtime.md#11-lua) | `src/runtime/Lua.c`, `include/ecs.lua` |
-| 12. Settings | [design/04-app-and-config.md](design/04-app-and-config.md#12-settings) | `src/runtime/Settings.c`, `resources/settings.lua` |
-| 13. Presets and sessions | [design/04-app-and-config.md](design/04-app-and-config.md#13-presets-and-sessions) | `src/app/Session.c`, `Presets.c` |
-| 14. Errors and logging | [design/04-app-and-config.md](design/04-app-and-config.md#14-errors-and-logging) | `src/base/Log.c` |
-| 15. Memory and ownership | [design/04-app-and-config.md](design/04-app-and-config.md#15-memory-and-ownership) | `src/base/`, `src/runtime/` |
-| 16. Files and directories | [design/04-app-and-config.md](design/04-app-and-config.md#16-files-and-directories) | `src/base/Files.c`, `src/app/` |
-| 17. Build and dependencies | [design/05-build-and-releases.md](design/05-build-and-releases.md#17-build-and-dependencies) | `shuild.c`, `dependencies/`, `std/`, `examples/` |
-| 18. Platform notes | [design/05-build-and-releases.md](design/05-build-and-releases.md#18-platform-notes) | `src/app/`, `src/interface/` |
-| 19. Versions and releases | [design/05-build-and-releases.md](design/05-build-and-releases.md#19-versions-and-releases) | `.github/`, `include/OpenECS.h` |
-| 20. Standard plugins | [design/05-build-and-releases.md](design/05-build-and-releases.md#20-standard-plugins) | `std/` |
-| Glossary | [design/05-build-and-releases.md](design/05-build-and-releases.md#glossary) | — |
+| Section                          | Document                                                                                                        | Code area                                          |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| 0. What OpenECS is               | [0. What OpenECS is](#0-what-openecs-is)                                                                        | Core and plugin architecture                       |
+| 1. Conventions                   | [design/01-conventions-and-structure.md](design/01-conventions-and-structure.md#1-conventions)                  | `include/`, `src/`                                 |
+| 2. Program structure             | [design/01-conventions-and-structure.md](design/01-conventions-and-structure.md#2-program-structure)            | `src/app/`, `src/base/`                            |
+| 3. Main loop, timers and threads | [design/01-conventions-and-structure.md](design/01-conventions-and-structure.md#3-main-loop-timers-and-threads) | `src/app/`, `src/runtime/`                         |
+| 4. Panel types and panels        | [design/02-interface.md](design/02-interface.md#4-panel-types-and-panels)                                       | `src/interface/Panels.c`, `Menus.c`                |
+| 5. Surfaces and rendering        | [design/02-interface.md](design/02-interface.md#5-surfaces-and-rendering)                                       | `src/interface/Window.c`                           |
+| 6. Layout                        | [design/02-interface.md](design/02-interface.md#6-layout)                                                       | `src/interface/Layout.c`, `Window.c`               |
+| 7. Input, focus and keys         | [design/02-interface.md](design/02-interface.md#7-input-focus-and-keys)                                         | `src/interface/Input.c`, `Keys.c`                  |
+| 8. Events                        | [design/03-runtime.md](design/03-runtime.md#8-events)                                                           | `src/runtime/Events.c`                             |
+| 9. Plugins                       | [design/03-runtime.md](design/03-runtime.md#9-plugins)                                                          | `src/runtime/Plugins.c`, `include/OpenECS.h`       |
+| 10. Services                     | [design/03-runtime.md](design/03-runtime.md#10-services)                                                        | `src/runtime/Services.c`                           |
+| 11. Lua                          | [design/03-runtime.md](design/03-runtime.md#11-lua)                                                             | `src/runtime/Lua.c`, `include/ecs.lua`             |
+| 12. Settings                     | [design/04-app-and-config.md](design/04-app-and-config.md#12-settings)                                          | `src/runtime/Settings.c`, `resources/settings.lua` |
+| 13. Presets and sessions         | [design/04-app-and-config.md](design/04-app-and-config.md#13-presets-and-sessions)                              | `src/app/Session.c`, `Presets.c`                   |
+| 14. Errors and logging           | [design/04-app-and-config.md](design/04-app-and-config.md#14-errors-and-logging)                                | `src/base/Log.c`                                   |
+| 15. Memory and ownership         | [design/04-app-and-config.md](design/04-app-and-config.md#15-memory-and-ownership)                              | `src/base/`, `src/runtime/`                        |
+| 16. Files and directories        | [design/04-app-and-config.md](design/04-app-and-config.md#16-files-and-directories)                             | `src/base/Files.c`, `src/app/`                     |
+| 17. Build and dependencies       | [design/05-build-and-releases.md](design/05-build-and-releases.md#17-build-and-dependencies)                    | `shuild.c`, `dependencies/`, `std/`, `examples/`   |
+| 18. Platform notes               | [design/05-build-and-releases.md](design/05-build-and-releases.md#18-platform-notes)                            | `src/app/`, `src/interface/`                       |
+| 19. Versions and releases        | [design/05-build-and-releases.md](design/05-build-and-releases.md#19-versions-and-releases)                     | `.github/`, `include/OpenECS.h`                    |
+| 20. Standard plugins             | [design/05-build-and-releases.md](design/05-build-and-releases.md#20-standard-plugins)                          | `std/`                                             |
+| Glossary                         | [design/05-build-and-releases.md](design/05-build-and-releases.md#glossary)                                     | —                                                  |
 
 ---
 

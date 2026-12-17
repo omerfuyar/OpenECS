@@ -34,16 +34,16 @@ A plugin can declare its own events, such as `canvas.selectionChanged`, and emit
 
 Panels are named by their id (`ECSPanel_GetID`, `panel:getId()`); `ECSLayout_FindPanel(id)` and `ecs.layout.findPanel(id)` find them. `ECSLayout_FindByType(type)` and `ecs.layout.findByType(type)` find an open panel of a type, one in the current workspace first, so a menu entry that shows a panel focuses the open one rather than opening another. `ECSLayout_OpenOrFocus(plugin, &panel, type)`, in Lua `ecs.layout.openOrFocus(type)`, does that in one call: it focuses the open panel of the type, or opens one in the default zone, and gives the panel. `ECSPanel_GetWorkspace(panel)`, in Lua `panel.workspace`, is the number of the workspace that a panel is in, so such an entry can open one in the current workspace when the open one is in another, as the sketch example's showCanvas does.
 
-| Event                   | Value                                                                                                                                     | When                                                                      |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `ecs.panelOpened`       | `{ panel = id, type = name }`                                                                                                             | A panel enters the layout, also when a session is built                   |
-| `ecs.panelClosed`       | `{ panel = id, type = name }`                                                                                                             | A panel leaves the layout                                                 |
-| `ecs.focusChanged`      | `{ panel = id }`, or `{}` for none                                                                                                        | Another panel gets the focus                                              |
-| `ecs.workspaceSwitched` | `{ workspace = number }`                                                                                                                  | Another workspace is shown                                                |
-| `ecs.layoutChanged`     | nil                                                                                                                                       | Panels are moved, grouped, closed, maximized or locked                    |
-| `ecs.settingChanged`    | `{ name = full name }`                                                                                                                    | A setting's value in effect changes                                       |
-| `ecs.pluginsChanged`    | nil                                                                                                                                       | Plugins were enabled or disabled (9.10)                                   |
-| `ecs.logged`            | `{ time = "12:30:05.123", level = "debug"\|"info"\|"warn"\|"error", plugin = name or "ecs", message = text }`                            | A line was logged, by the core, a plugin or SDL, on any thread (14.4)     |
+| Event                   | Value                                                                                                                                                                                                                       | When                                                                      |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `ecs.panelOpened`       | `{ panel = id, type = name }`                                                                                                                                                                                               | A panel enters the layout, also when a session is built                   |
+| `ecs.panelClosed`       | `{ panel = id, type = name }`                                                                                                                                                                                               | A panel leaves the layout                                                 |
+| `ecs.focusChanged`      | `{ panel = id }`, or `{}` for none                                                                                                                                                                                          | Another panel gets the focus                                              |
+| `ecs.workspaceSwitched` | `{ workspace = number }`                                                                                                                                                                                                    | Another workspace is shown                                                |
+| `ecs.layoutChanged`     | nil                                                                                                                                                                                                                         | Panels are moved, grouped, closed, maximized or locked                    |
+| `ecs.settingChanged`    | `{ name = full name }`                                                                                                                                                                                                      | A setting's value in effect changes                                       |
+| `ecs.pluginsChanged`    | nil                                                                                                                                                                                                                         | Plugins were enabled or disabled (9.10)                                   |
+| `ecs.logged`            | `{ time = "12:30:05.123", level = "debug"\|"info"\|"warn"\|"error", plugin = name or "ecs", message = text }`                                                                                                               | A line was logged, by the core, a plugin or SDL, on any thread (14.4)     |
 | `ecs.prefix`            | `{ waiting = true, panel = id, keys = { { key = "M", ["function"] = name, text = what it does now }, ... } }`, then `{ waiting = false }`, or `{ waiting = false, panel = id, unknown = "J" }` when the key has no function | The core waits for the key after the prefix, and then waits no more (7.5) |
 
 ## 9. Plugins
@@ -55,7 +55,7 @@ Panels are named by their id (`ECSPanel_GetID`, `panel:getId()`); `ECSLayout_Fin
 
 ### 9.1 On disk
 
-```
+``` text
 plugins/
   canvas/
     manifest.lua   -- description and dependencies

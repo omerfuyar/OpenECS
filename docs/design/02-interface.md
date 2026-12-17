@@ -112,7 +112,7 @@ The core draws the tool's menus and its tooltip, for its own parts and for the p
   - `checked`: the entry is on, and shows `•` in place of its keys.
   - `entries`, a submenu's entries, which open beside it.
   - `line`, a line between entries; or `heading`, a label over the entries below it, which cannot be chosen.
-  
+
   An entry without a label and without a function is a misuse (1.4). The core copies the entries, apart from `data`, and keeps a Lua menu's `onClick` functions until the next Lua menu opens. Typing searches the menu and its submenus, as every core menu (6.8).
 - **The tool's menus.** The title bar's menus (6.11), the panel's menu (6.8) and the title bar's buttons are made of items that plugins register, and the core registers its own the same way, so the core names no plugin's function and no menu of its own is special. `ECSMenu_Add(plugin, desc)`, in Lua `ecs.menu.add(menu, item)`, adds an item (`ECSMenuItemDesc`, in Lua `ecs.MenuItem`) to a menu by name, for as long as the plugin runs:
   - `menu`: a title bar menu by its label, such as `"File"`, `"Edit"` or `"Game"`; `"ecs.panel"`, the menu of every panel; one of the plugin's own panel types, such as `"picker.panel"`, whose items follow the others in that type's panel menu, under a heading with the plugin's name; or `"ecs.titleBar"`, the title bar's buttons. Any other dotted name is a misuse (1.4).
@@ -449,11 +449,11 @@ On release, the matching operation is called. In small panels, the edge bands sh
 
 - The keys tables, from the lowest layer to the highest:
 
-  | Layer    | Keys tables                                                                                               |
-  | -------- | --------------------------------------------------------------------------------------------------------- |
+  | Layer    | Keys tables                                                                                                                |
+  | -------- | -------------------------------------------------------------------------------------------------------------------------- |
   | Defaults | The core's settings file (12.1), and the keys that plugins bind for their panel types, for themselves and after the prefix |
-  | Preset   | The preset's `keys`, and each workspace's `keys` (13.2)                                                   |
-  | User     | The user's settings file: its `keys` for every tool, and its `keys` for the tool, whose fields win (12.3) |
+  | Preset   | The preset's `keys`, and each workspace's `keys` (13.2)                                                                    |
+  | User     | The user's settings file: its `keys` for every tool, and its `keys` for the tool, whose fields win (12.3)                  |
 
 - A key press runs the binding of the highest layer that binds it. Within a layer, a panel type's keys win over its plugin's, and a plugin's over the whole tool's; of the same scope, the current workspace's keys win over the preset's own. A key that the winning binding removes goes to the focused panel.
 - `ECSKey_Bind(plugin, scope, key, function)`, and in Lua `ecs.key.bind(scope, key, function)`, give a default key to a function for one of the plugin's own panel types; with the plugin's own name as the scope, for all of its panel types, so a tool whose undo works in each of its panels binds it once; with the scope `prefix`, a key after the prefix to one of the plugin's own functions, such as the settings window's `,`. A plugin's key for one of its panel types wins over its key for all of them. With no scope (`nullptr`, nil in Lua), a key for one of the plugin's own functions in the whole tool, such as history's `Ctrl+Z`, below the preset and the user's keys. The core's keys after the prefix win over a plugin's. When two plugins give the same key in the same scope, neither runs: the clash is reported, `ECSKey_List` marks both bindings `clash`, and the key does nothing until the preset or the user binds it, so which plugin wins never depends on the order they load in.

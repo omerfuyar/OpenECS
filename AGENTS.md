@@ -6,30 +6,30 @@ This is the only file written for agents. Everything else is written for humans.
 
 ## Where things are
 
-| File                               | What it holds                                                                                                            |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| [README.md](README.md)             | Short introduction, cloning and building.                                                                                |
-| [docs/DESIGN.md](docs/DESIGN.md)   | What OpenECS is and how it is built: scope, principles (section 0), section map, and chapters in `docs/design/`.         |
-| [docs/GUIDE.md](docs/GUIDE.md)     | How to use a tool made with OpenECS: starting it, its files, and the first keys.                                         |
-| [docs/TODO.md](docs/TODO.md)       | Open questions and pending tasks, of OpenECS and the repositories it ships.                                              |
+| File                             | What it holds                                                                                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| [README.md](README.md)           | Short introduction, cloning and building.                                                                        |
+| [docs/DESIGN.md](docs/DESIGN.md) | What OpenECS is and how it is built: scope, principles (section 0), section map, and chapters in `docs/design/`. |
+| [docs/GUIDE.md](docs/GUIDE.md)   | How to use a tool made with OpenECS: starting it, its files, and the first keys.                                 |
+| [docs/TODO.md](docs/TODO.md)     | Open questions and pending tasks, of OpenECS and the repositories it ships.                                      |
 
 Before you propose or change anything, read the Contents of `docs/DESIGN.md`, then section 0 and every chapter in `docs/design/` the task touches. Read `docs/DESIGN.md` section 1 (`docs/design/01-conventions-and-structure.md`) before you write code. `std/` and `examples/` have their own AGENTS.md: read it before you work there, since not every agent loads a nested one.
 
-| Path            | What it holds                                                                                                                                                                                                                       |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `include/`      | Headers: the plugin header and the core's module headers, and `ecs.lua` for editors (`docs/DESIGN.md`, sections 1.5 and 9.6).                                                                                                       |
-| `src/`          | The core's source files.                                                                                                                                                                                                            |
-| `std/`          | Submodule: OpenECS-std, the standard plugins and first-party presets (`docs/DESIGN.md`, sections 17.7 and 20).                                                                                                                      |
-| `examples/`     | Submodule: OpenECS-examples, examples for plugin authors (`docs/DESIGN.md`, sections 17.6 and 17.7).                                                                                                                                |
-| `dependencies/` | Third-party git submodules.                                                                                                                                                                                                         |
-| `resources/`    | Files the program loads at run time.                                                                                                                                                                                                |
-| `shuild.c`      | The build script (see README.md).                                                                                                                                                                                                   |
-| `.github/`      | Checks, release workflow and their scripts, rulesets and release descriptions (`docs/DESIGN.md`, section 19).                                                                                                                       |
-| `.clang-format` | How clang-format formats the C code (`docs/DESIGN.md`, section 1.6).                                                                                                                                                                |
-| `.clang-tidy`   | What clang-tidy checks in the C code: names (`docs/DESIGN.md`, sections 1.2 and 1.6), how complex functions are, and common bugs.                                                                                                   |
+| Path            | What it holds                                                                                                                                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `include/`      | Headers: the plugin header and the core's module headers, and `ecs.lua` for editors (`docs/DESIGN.md`, sections 1.5 and 9.6).                                                                                                                                 |
+| `src/`          | The core's source files.                                                                                                                                                                                                                                      |
+| `std/`          | Submodule: OpenECS-std, the standard plugins and first-party presets (`docs/DESIGN.md`, sections 17.7 and 20).                                                                                                                                                |
+| `examples/`     | Submodule: OpenECS-examples, examples for plugin authors (`docs/DESIGN.md`, sections 17.6 and 17.7).                                                                                                                                                          |
+| `dependencies/` | Third-party git submodules.                                                                                                                                                                                                                                   |
+| `resources/`    | Files the program loads at run time.                                                                                                                                                                                                                          |
+| `shuild.c`      | The build script (see README.md).                                                                                                                                                                                                                             |
+| `.github/`      | Checks, release workflow and their scripts, rulesets and release descriptions (`docs/DESIGN.md`, section 19).                                                                                                                                                 |
+| `.clang-format` | How clang-format formats the C code (`docs/DESIGN.md`, section 1.6).                                                                                                                                                                                          |
+| `.clang-tidy`   | What clang-tidy checks in the C code: names (`docs/DESIGN.md`, sections 1.2 and 1.6), how complex functions are, and common bugs.                                                                                                                             |
 | `.agents/`      | What every agent uses: `skills/`, procedures such as releases; `hooks/`, which format each C file an agent edits and keep agents out of `dependencies/`; `hooks.json`, which runs them for Antigravity; and `notes.md`, why the tools are set up as they are. |
-| `.claude/`      | Claude Code's settings, which run the same hooks, and `skills`, a link to `.agents/skills/`.                                                                                                                                        |
-| `LICENSE.md`    | OpenECS's license, 0BSD.                                                                                                                                                                                                             |
+| `.claude/`      | Claude Code's settings, which run the same hooks, and `skills`, a link to `.agents/skills/`.                                                                                                                                                                  |
+| `LICENSE.md`    | OpenECS's license, 0BSD.                                                                                                                                                                                                                                      |
 
 ## Current stage
 
@@ -54,7 +54,7 @@ The implementation has started. Build it in small milestones, and keep `docs/DES
 
 ## Boundaries
 
-**Always**
+### Always
 
 - Write text and code for a human reader: simple, short and easy to read. Do not bloat.
 - Keep `include/OpenECS.h` and `include/ecs.lua` in step, with every reference and document (DESIGN.md, section 11.5).
@@ -64,14 +64,14 @@ The implementation has started. Build it in small milestones, and keep `docs/DES
 - When a new feature of the core would make older code of a plugin or an example simpler, change that code in the same piece of work, or add it to TODO.md.
 - Edit a README.md as any other document, and name the change in your report.
 
-**Ask first**
+### Ask first
 
 - Changing anything that is marked as decided.
 - Adding a dependency.
 - Changing submodules, except moving `std/` and `examples/` to a newer commit of their repository's `dev`, or to the head of their branch of the same name (DESIGN.md, section 17.7).
 - Editing the template's GUIDE.md. It is written for the people who make a tool: show the owner the change you propose, and edit only after the owner reviews it.
 
-**Never**
+### Never
 
 - Edit anything under `dependencies/`. Change `std/` and `examples/` in their own repositories, which follow this file too.
 - Break or invent code conventions. Follow DESIGN.md section 1.

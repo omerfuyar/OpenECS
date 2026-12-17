@@ -47,40 +47,40 @@ return {
 
 - A theme is a named set of settings, usually the core's colours. The core's settings file holds these, in its `themes` table; a preset and the user's settings file can add to them, or add themes:
 
-  | Theme               | Is                                                                                       |
-  | ------------------- | ---------------------------------------------------------------------------------------- |
-  | `dark`, `light`     | Plain greys with a blue accent: what `system` chooses from.                             |
-  | `deepDark`          | Dark, with black behind the panels, for a dark room or a screen whose black is off.      |
-  | `highContrastDark`  | White text on black, light frames and a yellow accent, each text at least 7 to 1.        |
-  | `highContrastLight` | Black text on white, dark frames and a dark blue accent, each text at least 7 to 1.      |
-  | `midnight`          | Dark, with navy greys and a light blue accent.                                           |
-  | `ember`             | Dark, with warm brown greys and an orange accent.                                        |
-  | `forest`            | Dark, with green greys and a green accent.                                               |
-  | `paper`             | Light, with warm, paper-like greys and a brown accent.                                   |
-  | `sakura`            | Dark, with plum greys and a pink accent.                                                 |
-  | `peony`             | Light, with blush greys and a magenta accent.                                            |
+  | Theme               | Is                                                                                  |
+  | ------------------- | ----------------------------------------------------------------------------------- |
+  | `dark`, `light`     | Plain greys with a blue accent: what `system` chooses from.                         |
+  | `deepDark`          | Dark, with black behind the panels, for a dark room or a screen whose black is off. |
+  | `highContrastDark`  | White text on black, light frames and a yellow accent, each text at least 7 to 1.   |
+  | `highContrastLight` | Black text on white, dark frames and a dark blue accent, each text at least 7 to 1. |
+  | `midnight`          | Dark, with navy greys and a light blue accent.                                      |
+  | `ember`             | Dark, with warm brown greys and an orange accent.                                   |
+  | `forest`            | Dark, with green greys and a green accent.                                          |
+  | `paper`             | Light, with warm, paper-like greys and a brown accent.                              |
+  | `sakura`            | Dark, with plum greys and a pink accent.                                            |
+  | `peony`             | Light, with blush greys and a magenta accent.                                       |
 
 - The setting `ecs.theme` chooses one: `system`, the default, follows the system's light or dark mode (`SDL_GetSystemTheme`) and changes with it, between `dark` and `light`; any theme's name chooses that theme. Its choices are `system`, then every theme of the settings files, by name, so a theme that the user's file adds is chosen as the core's are. A system that does not say, or a name that no theme has, gets the theme that `system` would.
 - The chosen theme is a layer of its own, between the defaults and the preset: a preset or the user can still set a colour, and it wins over every theme.
 - Plugins name a colour of the theme by its name, such as `"accent"` (5.2), so they follow the theme too.
 - The theme's colours have these jobs, which the core and the standard plugins keep, so a tool's parts look alike:
 
-  | Colour                       | Is                                                                                                   |
-  | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
-  | `background`                 | The title bar, and the room between panels.                                                          |
-  | `frame`                      | The line around each group, menu and field, and between the parts of a view.                         |
-  | `tabRow`, `tab`, `tabShown`  | Tab rows and the headers inside panels; the tabs that are not shown; the shown tab.                  |
-  | `panel`                      | What a panel's view is drawn on.                                                                     |
-  | `card`                       | Raised cards and sections, such as a folding group of settings, a subtle step from `panel` in both dark and light themes. |
-  | `field`                      | What the user types into or sets: fields, check boxes, and the tracks of sliders and scroll bars.    |
-  | `button`, `buttonHover`      | Buttons and the other controls that are clicked, and one under the pointer, a shade of `accent`.  |
-  | `hover`                      | A row, item or menu entry under the pointer, a shade of `accent` distinct from `card`.               |
-  | `selected`                   | The chosen item, menu entry or text.                                                                 |
-  | `accent`                     | The focus, links, keys, headings and what is on, such as a pressed button.                           |
-  | `text`, `textDim`            | Text, and text of less weight, such as notes and keys.                                               |
-  | `overlay`, `drop`, `placeholder` | Menus, grips and tooltips; the place where a dragged panel lands; a panel whose type is missing or that failed. |
-  | `error`, `warning`           | Errors, such as a line of the log or a value that is not valid, and warnings, as text on any of the colours above. |
-  | `info`                       | Information, such as a line of the log that tells what happened: a blue, apart from the accent of a theme that is not blue. |
+  | Colour                           | Is                                                                                                                          |
+  | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+  | `background`                     | The title bar, and the room between panels.                                                                                 |
+  | `frame`                          | The line around each group, menu and field, and between the parts of a view.                                                |
+  | `tabRow`, `tab`, `tabShown`      | Tab rows and the headers inside panels; the tabs that are not shown; the shown tab.                                         |
+  | `panel`                          | What a panel's view is drawn on.                                                                                            |
+  | `card`                           | Raised cards and sections, such as a folding group of settings, a subtle step from `panel` in both dark and light themes.   |
+  | `field`                          | What the user types into or sets: fields, check boxes, and the tracks of sliders and scroll bars.                           |
+  | `button`, `buttonHover`          | Buttons and the other controls that are clicked, and one under the pointer, a shade of `accent`.                            |
+  | `hover`                          | A row, item or menu entry under the pointer, a shade of `accent` distinct from `card`.                                      |
+  | `selected`                       | The chosen item, menu entry or text.                                                                                        |
+  | `accent`                         | The focus, links, keys, headings and what is on, such as a pressed button.                                                  |
+  | `text`, `textDim`                | Text, and text of less weight, such as notes and keys.                                                                      |
+  | `overlay`, `drop`, `placeholder` | Menus, grips and tooltips; the place where a dragged panel lands; a panel whose type is missing or that failed.             |
+  | `error`, `warning`               | Errors, such as a line of the log or a value that is not valid, and warnings, as text on any of the colours above.          |
+  | `info`                           | Information, such as a line of the log that tells what happened: a blue, apart from the accent of a theme that is not blue. |
 
 - `dark` and `light` keep one order of greys, so areas, headers and controls stand apart without lines: `background` is the darkest, then `tabRow`, then `panel`. `tabShown` is `selected`, the accent's muted shade, so the shown tab of every group stands out from the others, as a selector's chosen choice does; its text and its marks are `text` there. `field` is darker than `panel` in the dark theme and lighter in the light one, so what the user types stands out, and `button` is lighter than `panel` in both. The greys have no tint. `selected` is a muted blue, under text, and `accent` a brighter blue. `text` on `panel` has a contrast of at least 7 to 1, and `textDim`, `accent`, `error` and `warning` at least 4.5 to 1.
 - The other shipped themes keep the same jobs and the same contrasts, on `panel` and `field`, with `text` at least 4.5 to 1 on `selected` and so on `tabShown`, and tint their greys; the two of high contrast keep 7 to 1 for every text.
@@ -214,11 +214,11 @@ OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-t|--test FILE
 - `ECSSession_ListPresets(&list)`, and in Lua `ecs.session.listPresets()`, list the presets that `--preset` finds by name (13.6). A name in both folders is listed once, from the user's presets.
 - The list is sorted by name. Each entry is a table:
 
-  | Field              | Holds                                                                                   |
-  | ------------------ | --------------------------------------------------------------------------------------- |
-  | `name`             | The file's name without `.lua`, the name that `--preset` takes.                         |
-  | `path`             | The file's path.                                                                        |
-  | `appID`, `appName` | The tool's identity (13.2).                                                             |
+  | Field              | Holds                                                                                    |
+  | ------------------ | ---------------------------------------------------------------------------------------- |
+  | `name`             | The file's name without `.lua`, the name that `--preset` takes.                          |
+  | `path`             | The file's path.                                                                         |
+  | `appID`, `appName` | The tool's identity (13.2).                                                              |
   | `lastUsed`         | When the tool's last session was written, in seconds since 1970. Missing if it has none. |
 
 - A file that cannot be read is reported and left out, and so is a preset with `listed = false`.
@@ -261,21 +261,21 @@ When the command line names no preset and no session, OpenECS starts with the fi
 
 ### 14.2 Policies
 
-| Situation                                                                             | What happens                                                                                                                                                                                                                                        |
-| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Manifest unreadable or invalid                                                        | The plugin is skipped and reported, and so are its dependents.                                                                                                                                                                                      |
-| Missing dependency or version mismatch                                                | The plugin and its dependents are skipped and reported. The report names what needs the plugin (a plugin, the preset, a session or the user's settings) and, for a missing plugin, each path that was looked in.                                    |
-| Dependency cycle                                                                      | The plugins in the cycle are skipped and reported.                                                                                                                                                                                                  |
-| Plugin API version mismatch                                                           | The plugin is refused before any of its code runs.                                                                                                                                                                                                  |
-| `ECSPlugin_Init` or the plugin's Lua file fails                                       | The plugin is marked failed and its registrations are removed. Plugins that depend on it are skipped and reported.                                                                                                                                  |
-| A panel callback raises an error                                                      | The panel becomes a faulted placeholder that shows the error, wrapped to the panel's width, the traceback's long paths too. Its menu has a "Restart" entry (`ecs.panel.restart`), which recreates the panel in place from its last saved state: the state the session last saved, or the one it was created with. |
-| A panel's texture or pixels cannot be made                                            | The panel becomes a faulted placeholder, as above, so it is not tried again in every frame. The log has the reason.                                                                                                                                 |
-| A plugin callback (timer, event handler) raises an error                              | The error is reported. Repeats of the same error are counted, not reported again.                                                                                                                                                                   |
-| A panel's callback, or a popup of the panel, misuses a function (1.4)                 | When the callback returns, the panel becomes a faulted placeholder that shows the misuse, as for a panel callback that raises an error.                                                                                                              |
-| A plugin's `Init` or Lua file misuses a function                                      | The plugin fails, as when its `Init` fails.                                                                                                                                                                                                         |
-| Any other callback of a plugin misuses a function: `RestoreState`, a timer, an event handler, a setting's `changed`, work in the background or its `done`, a dialog's `done`, a worker, a key's or the preset's open function | The plugin is disabled at the end of the pass, with the plugins that depend on it (9.10). Its panels become placeholders that keep their state and show the misuse.                                                         |
-| A plugin's `Destroy` or `SaveState`, a handle type's `Destroy` or a panel's `Destroy` misuses a function | The misuse is reported. The plugin or the panel is going away already.                                                                                                                                                                             |
-| Problems while restoring a session                                                    | See 13.3.                                                                                                                                                                                                                                           |
+| Situation                                                                                                                                                                                                                     | What happens                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Manifest unreadable or invalid                                                                                                                                                                                                | The plugin is skipped and reported, and so are its dependents.                                                                                                                                                                                                                                                    |
+| Missing dependency or version mismatch                                                                                                                                                                                        | The plugin and its dependents are skipped and reported. The report names what needs the plugin (a plugin, the preset, a session or the user's settings) and, for a missing plugin, each path that was looked in.                                                                                                  |
+| Dependency cycle                                                                                                                                                                                                              | The plugins in the cycle are skipped and reported.                                                                                                                                                                                                                                                                |
+| Plugin API version mismatch                                                                                                                                                                                                   | The plugin is refused before any of its code runs.                                                                                                                                                                                                                                                                |
+| `ECSPlugin_Init` or the plugin's Lua file fails                                                                                                                                                                               | The plugin is marked failed and its registrations are removed. Plugins that depend on it are skipped and reported.                                                                                                                                                                                                |
+| A panel callback raises an error                                                                                                                                                                                              | The panel becomes a faulted placeholder that shows the error, wrapped to the panel's width, the traceback's long paths too. Its menu has a "Restart" entry (`ecs.panel.restart`), which recreates the panel in place from its last saved state: the state the session last saved, or the one it was created with. |
+| A panel's texture or pixels cannot be made                                                                                                                                                                                    | The panel becomes a faulted placeholder, as above, so it is not tried again in every frame. The log has the reason.                                                                                                                                                                                               |
+| A plugin callback (timer, event handler) raises an error                                                                                                                                                                      | The error is reported. Repeats of the same error are counted, not reported again.                                                                                                                                                                                                                                 |
+| A panel's callback, or a popup of the panel, misuses a function (1.4)                                                                                                                                                         | When the callback returns, the panel becomes a faulted placeholder that shows the misuse, as for a panel callback that raises an error.                                                                                                                                                                           |
+| A plugin's `Init` or Lua file misuses a function                                                                                                                                                                              | The plugin fails, as when its `Init` fails.                                                                                                                                                                                                                                                                       |
+| Any other callback of a plugin misuses a function: `RestoreState`, a timer, an event handler, a setting's `changed`, work in the background or its `done`, a dialog's `done`, a worker, a key's or the preset's open function | The plugin is disabled at the end of the pass, with the plugins that depend on it (9.10). Its panels become placeholders that keep their state and show the misuse.                                                                                                                                               |
+| A plugin's `Destroy` or `SaveState`, a handle type's `Destroy` or a panel's `Destroy` misuses a function                                                                                                                      | The misuse is reported. The plugin or the panel is going away already.                                                                                                                                                                                                                                            |
+| Problems while restoring a session                                                                                                                                                                                            | See 13.3.                                                                                                                                                                                                                                                                                                         |
 
 ### 14.3 Error convention
 
@@ -306,19 +306,19 @@ When the command line names no preset and no session, OpenECS starts with the fi
 
 Everything of the user's is in one folder, OpenECS's, the same tree on every system: `$XDG_DATA_HOME/OpenECS/` on Linux (default `~/.local/share/OpenECS/`), and SDL's pref path, `%APPDATA%\OpenECS\`, on Windows. So nothing of a tool is spread over the system's folders.
 
-| What                                    | Where                                                    |
-| --------------------------------------- | -------------------------------------------------------- |
-| The user's settings for every tool      | `settings.lua` in OpenECS's folder (12.3)                |
-| The user's presets                      | `presets/` in OpenECS's folder                           |
-| The user's plugins                      | `plugins/` in OpenECS's folder                           |
-| The log                                 | `OpenECS.log` in OpenECS's folder                        |
-| A tool's folder                         | `tools/<app id>/` in OpenECS's folder                    |
-| The user's settings for the tool        | `settings.lua` in the tool's folder (12.3)               |
-| The tool's last session                 | `session.lua` in the tool's folder (13.4)                |
-| What the tool's plugins keep            | `data/` in the tool's folder                             |
-| First-party plugins and presets         | `plugins/` and `presets/` next to the executable         |
-| Examples                                | `examples/` next to the executable                       |
-| The core's settings                     | `resources/settings.lua` next to the executable          |
+| What                               | Where                                            |
+| ---------------------------------- | ------------------------------------------------ |
+| The user's settings for every tool | `settings.lua` in OpenECS's folder (12.3)        |
+| The user's presets                 | `presets/` in OpenECS's folder                   |
+| The user's plugins                 | `plugins/` in OpenECS's folder                   |
+| The log                            | `OpenECS.log` in OpenECS's folder                |
+| A tool's folder                    | `tools/<app id>/` in OpenECS's folder            |
+| The user's settings for the tool   | `settings.lua` in the tool's folder (12.3)       |
+| The tool's last session            | `session.lua` in the tool's folder (13.4)        |
+| What the tool's plugins keep       | `data/` in the tool's folder                     |
+| First-party plugins and presets    | `plugins/` and `presets/` next to the executable |
+| Examples                           | `examples/` next to the executable               |
+| The core's settings                | `resources/settings.lua` next to the executable  |
 
 - A tool's folder is named by its app id, which no other tool has, so two tools of the same name never share one.
 - `ECSPath_GetData()`, in Lua `ecs.path.data()`, gives the tool's data folder, full and ending with `/`, which every plugin of the tool shares for what it makes or downloads, such as runtimes. It is made when it is first asked for, so a tool whose plugins keep nothing has none. Without a folder for OpenECS, as when neither `XDG_DATA_HOME` nor `HOME` is set, it gives nothing.
