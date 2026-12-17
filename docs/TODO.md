@@ -19,7 +19,7 @@ What the owner wants worked on, in no fixed order. Each one is described further
 
 ## Tasks
 
-- **Package managers, for later,** as ONLR's owner asked on 2026-12-17; ONLR's TODO.md, Tasks, holds the plan. For distributions' own repositories, which build from source, OpenECS needs:
+- **Package managers, after the 1.0.0 releases of OpenECS and of ONLR,** as ONLR's owner asked on 2026-12-17; ONLR's TODO.md, Tasks, holds the plan. For distributions' own repositories, which build from source, OpenECS needs:
   - shuild's choice to build with the system's libraries, such as SDL3, LuaJIT and libffi, in place of the submodules of `dependencies/`;
   - an install in the system's standard places, the program in `/usr/bin`, its plugins and presets in `/usr/lib` or `/usr/share`, found there and not only next to the executable (DESIGN 16);
   - a package of its own, `openecs`, which its tools, such as ONLR, depend on.
