@@ -16,7 +16,7 @@ The [template repo](https://github.com/omerfuyar/OpenECS-template) provides a bl
 
 See the [guide file](docs/GUIDE.md) to learn more about how to use a generic OpenECS editor.
 
-See [ONLR](https://github.com/ONLR), a Love2D engine and editor made with OpenECS.
+See [ONLR](https://github.com/omerfuyar/ONLR), a Love2D engine and editor made with OpenECS.
 
 ## Documents
 
@@ -33,23 +33,23 @@ Download the archive for your system from [Releases](https://github.com/omerfuya
 
 ``` text
 ❯ ./OpenECS -h
+Starts OpenECS with a preset or session, or the launcher if none is given.
+Each FILE is passed to the preset's open function.
+
 Usage: OpenECS [OPTION...] [FILE...]
 
-Starts the launcher, which lists the presets of the presets folders,
-or the tool of a preset or a session. The preset's open function opens each FILE.
-
 Options:
-  -p, --preset NAME|FILE  Start from a preset: a name from the presets folders, or a file
-  -s, --session FILE      Open a session that a tool saved
-  -f, --fresh             Run as on a new computer: OpenECS's folder starts empty, and goes at quit
-  -t, --test FILE         Run a test
-  -d, --definitions DIR   Write the plugin interface and every plugin's definitions into DIR, and exit
-  -i, --install           Add the preset's tool to the system's launcher, and exit
-  -u, --uninstall         Remove the preset's tool from the system's launcher, and exit
-  -c, --clean             Remove everything OpenECS keeps on this computer, after asking, and exit
-  -y, --yes               With --clean, do not ask first
-  -v, --version           Print the version and exit
-  -h, --help              Print this help and exit
+  -p, --preset NAME|FILE  Start from a preset name or file path. (default 'launcher')
+  -s, --session FILE      Open a saved tool session.
+  -f, --fresh             Start fresh with an empty temporary data folder, deleted on exit.
+  -t, --test FILE         Run a test script and exit.
+  -d, --definitions DIR   Write plugin interface and definition files into DIR and exit.
+  -i, --install           Add the preset's tool to the system's launcher and exit.
+  -u, --uninstall         Remove the preset's tool from the system's launcher and exit.
+  -c, --clean             Remove all OpenECS user data on this computer (after confirming) and exit.
+  -y, --yes               Skip confirmation prompt for --clean.
+  -v, --version           Show version and exit.
+  -h, --help              Show this help message and exit.
 ```
 
 ### Writing plugins
@@ -162,26 +162,26 @@ gcc shuild.c -o shuild.exe -O3
 
 ``` text
 ❯ ./shuild.exe -h
+Builds OpenECS, its dependencies, and optionally the standard plugins and examples.
+
 Usage: ./shuild.exe [FLAG...]
 
 Flags:
-  -b, --build TYPE         Build type:
-                           Debug           the default, with the static analyzer and the sanitizers
-                           Release         an optimized build
-                           RelWithDebInfo  a release with debug information
-                           MinSizeRel      a small release
-  -n, --no-std             Do not build the standard plugins of std/
-  -e, --examples           Also build the examples of examples/, into bin/examples/
-  -t, --test [EXAMPLE...]  Build with the examples, then run the tests of the examples named, such as c12_sketch,
-                           or of every example. Prints pass or FAIL for each, and fails when a test fails or its output has a sanitizer's report
-  -j, --jobs N             How many tests run at once, up to 64; 0, the default, runs as many as the computer has processors.
-                           The tests of one example run one after another
-  -l, --limit SECONDS      How many seconds a test may run before it is stopped and fails: 300, the default, or 0 for no limit
-  -o, --output FOLDER      Where the build goes, named from this folder: build/, the default, or another, such as ../out/.
-                           Each build type has a folder in it, such as ../out/Debug/
-  -c, --compiler CC        The compiler: gcc (default for linux), clang, or on Windows LLVM-MinGW's clang (default for windows).
-                           A cross compiler, such as x86_64-w64-mingw32-gcc, builds for its system into TYPE-SYSTEM/ of the output folder
-  -h, --help               Show this help
+  -b, --build TYPE         Build type. (default 'Debug')
+                           Debug           debug build with static analyzer and sanitizers
+                           Release         optimized build
+                           RelWithDebInfo  optimized build with debug information
+                           MinSizeRel      size-optimized release build
+  -n, --no-std             Do not build the standard plugins in std/.
+  -e, --examples           Also build the examples in examples/ into bin/examples/.
+  -t, --test [EXAMPLE...]  Build with examples, then run tests for the named examples (such as c12_sketch) or all examples.
+                           Prints pass or FAIL for each, and fails on test errors or sanitizer reports.
+  -j, --jobs N             How many tests run at once, up to 64; 0 runs as many as the computer has processors.
+                           Tests of the same example run sequentially. (default 0)
+  -l, --limit SECONDS      Maximum seconds a test may run before failing; 0 disables the limit. (default 300)
+  -o, --output FOLDER      Output folder relative to this folder; each build type gets its own subfolder (e.g. ../out/Debug/). (default 'build/')
+  -c, --compiler CC        Compiler or cross-compiler (such as x86_64-w64-mingw32-gcc, outputting to TYPE-SYSTEM/). (default 'gcc' on Linux, 'clang' on Windows)
+  -h, --help               Show this help message.
 ```
 
 So we can build the program in release mode together with examples and then run it like this:
@@ -196,16 +196,38 @@ Shuild also writes the editor helper files (`.luarc.json` & `compile_commands.js
 
 ### Testing
 
-The examples are the tests. Each example has tests, which any build runs with `--test`. You can run specific tests by giving a list of them.
-
-### Checks
-
-GitHub CI/CD checks every pull request. These commands run the same builds and tests on your computer:
+The examples under `examples/` are the tests. Each example has `test*.lua` scripts that run automatically after building with `-t` (in Debug mode, failing on test assertions or sanitizer reports):
 
 ``` shell
 ./shuild.exe -t
-SDL_VIDEO_DRIVER=wayland ./shuild.exe -t
-./shuild.exe -b release -e
+./shuild.exe -t c12_sketch s5_files
 ```
 
-The checks also format the C files with clang-format 18, as `.clang-format` says.
+On Linux, tests run on SDL's offscreen video driver by default. To test popups and pop-out OS windows under Wayland, pass `-j 1` so tiling compositors don't resize concurrent test windows:
+
+``` shell
+SDL_VIDEO_DRIVER=wayland ./shuild.exe -j 1 -t
+```
+
+You can also run a single test file directly:
+
+``` shell
+./build/Debug/bin/OpenECS --test build/Debug/bin/examples/c12_sketch/test.lua
+```
+
+### Checks
+
+GitHub CI checks every pull request across:
+- **Format:** checks C formatting with `clang-format` 18 (`.clang-format`).
+- **Linux Debug:** builds with the static analyzer and sanitizers, checks C with `clang-tidy` (`.clang-tidy`), runs tests offscreen and on Wayland (`-j 1`), verifies `--install`/`--uninstall`, and compiles generated `--definitions`.
+- **Windows:** builds Debug with LLVM-MinGW `clang`, runs tests, and verifies desktop install/definitions.
+- **Lua:** checks Lua files with [LuaLS](https://luals.github.io) (`.github/luarc.json`).
+- **Release:** builds Release targets on Linux and Windows for `main` and release runs.
+
+Local build and test commands:
+
+``` shell
+./shuild.exe -t
+SDL_VIDEO_DRIVER=wayland ./shuild.exe -j 1 -t
+./shuild.exe -b release -e
+```

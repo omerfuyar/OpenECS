@@ -18,23 +18,22 @@
 #define OPENECS_DEFAULT_PRESET "launcher"
 
 /// @brief What --help prints, with the colours of its headings (H), options (O) and values (V), and the code that ends a colour (R).
-#define OPENECS_USAGE(H, O, V, R)                                                                                                                        \
-    H "Usage:" R " OpenECS [" O "OPTION" R "...] [" V "FILE" R "...]\n"                                                                                  \
-      "\n"                                                                                                                                               \
-      "Starts the launcher, which lists the presets of the presets folders,\n"                                                                           \
-      "or the tool of a preset or a session. The preset's open function opens each " V "FILE" R ".\n"                                                    \
-      "\n" H "Options:\n" R                                                                                                                              \
-      "  " O "-p" R ", " O "--preset" R " " V "NAME" R "|" V "FILE" R "  Start from a preset: a name from the presets folders, or a file\n"              \
-      "  " O "-s" R ", " O "--session" R " " V "FILE" R "      Open a session that a tool saved\n"                                                       \
-      "  " O "-f" R ", " O "--fresh" R "             Run as on a new computer: OpenECS's folder starts empty, and goes at quit\n"                        \
-      "  " O "-t" R ", " O "--test" R " " V "FILE" R "         Run a test\n"                                                                             \
-      "  " O "-d" R ", " O "--definitions" R " " V "DIR" R "   Write the plugin interface and every plugin's definitions into " V "DIR" R ", and exit\n" \
-      "  " O "-i" R ", " O "--install" R "           Add the preset's tool to the system's launcher, and exit\n"                                         \
-      "  " O "-u" R ", " O "--uninstall" R "         Remove the preset's tool from the system's launcher, and exit\n"                                    \
-      "  " O "-c" R ", " O "--clean" R "             Remove everything OpenECS keeps on this computer, after asking, and exit\n"                         \
-      "  " O "-y" R ", " O "--yes" R "               With --clean, do not ask first\n"                                                                   \
-      "  " O "-v" R ", " O "--version" R "           Print the version and exit\n"                                                                       \
-      "  " O "-h" R ", " O "--help" R "              Print this help and exit\n"
+#define OPENECS_USAGE(H, O, V, R)                                                                                                        \
+    "Starts OpenECS with a preset or session, or the launcher if none is given.\n"                                                       \
+    "Each " V "FILE" R " is passed to the preset's open function.\n"                                                                     \
+    "\n" H "Usage:" R " OpenECS [" O "OPTION" R "...] [" V "FILE" R "...]\n"                                                             \
+    "\n" H "Options:\n" R                                                                                                                \
+    "  " O "-p" R ", " O "--preset" R " " V "NAME" R "|" V "FILE" R "  Start from a preset name or file path. (default 'launcher')\n"    \
+    "  " O "-s" R ", " O "--session" R " " V "FILE" R "      Open a saved tool session.\n"                                               \
+    "  " O "-f" R ", " O "--fresh" R "             Start fresh with an empty temporary data folder, deleted on exit.\n"                  \
+    "  " O "-t" R ", " O "--test" R " " V "FILE" R "         Run a test script and exit.\n"                                              \
+    "  " O "-d" R ", " O "--definitions" R " " V "DIR" R "   Write plugin interface and definition files into " V "DIR" R " and exit.\n" \
+    "  " O "-i" R ", " O "--install" R "           Add the preset's tool to the system's launcher and exit.\n"                           \
+    "  " O "-u" R ", " O "--uninstall" R "         Remove the preset's tool from the system's launcher and exit.\n"                      \
+    "  " O "-c" R ", " O "--clean" R "             Remove all OpenECS user data on this computer (after confirming) and exit.\n"         \
+    "  " O "-y" R ", " O "--yes" R "               Skip confirmation prompt for --clean.\n"                                              \
+    "  " O "-v" R ", " O "--version" R "           Show version and exit.\n"                                                             \
+    "  " O "-h" R ", " O "--help" R "              Show this help message and exit.\n"
 
 /// @brief One option of the command line.
 typedef struct ECSIOption
