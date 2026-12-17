@@ -19,10 +19,10 @@ typedef enum BuildType
 
 // the build types as the flag -b takes them, case aside, and as the build folders are named
 static const SHUFlagChoice BUILD_TYPES[] = {
-    {"Debug", "the default, with the static analyzer and the sanitizers"},
-    {"Release", "an optimized build"},
-    {"RelWithDebInfo", "a release with debug information"},
-    {"MinSizeRel", "a small release"},
+    {"Debug", "debug build with static analyzer and sanitizers"},
+    {"Release", "optimized build"},
+    {"RelWithDebInfo", "optimized build with debug information"},
+    {"MinSizeRel", "size-optimized release build"},
     {NULL, NULL},
 };
 #define BuildType_String(buildType) BUILD_TYPES[(buildType)].name
@@ -90,24 +90,21 @@ static struct
 
 // the flags, which shuild reads and prints the help of
 static const SHUFlag FLAGS[] = {
-    SHU_FLAG_CHOICE("-b", "--build", "TYPE", &CONFIG.FLAGS.type, BUILD_TYPES, "Build type:"),
-    SHU_FLAG_SWITCH("-n", "--no-std", &CONFIG.FLAGS.noStd, "Do not build the standard plugins of std/"),
-    SHU_FLAG_SWITCH("-e", "--examples", &CONFIG.FLAGS.examples, "Also build the examples of examples/, into bin/examples/"),
+    SHU_FLAG_CHOICE("-b", "--build", "TYPE", &CONFIG.FLAGS.type, BUILD_TYPES, "Build type. (default 'Debug')"),
+    SHU_FLAG_SWITCH("-n", "--no-std", &CONFIG.FLAGS.noStd, "Do not build the standard plugins in std/."),
+    SHU_FLAG_SWITCH("-e", "--examples", &CONFIG.FLAGS.examples, "Also build the examples in examples/ into bin/examples/."),
     SHU_FLAG_LIST("-t", "--test", "EXAMPLE", &CONFIG.FLAGS.tests,
-                  "Build with the examples, then run the tests of the examples named, such as c12_sketch,\n"
-                  "or of every example. Prints pass or FAIL for each, and fails when a test fails or its output has a sanitizer's report"),
+                  "Build with examples, then run tests for the named examples (such as c12_sketch) or all examples.\n"
+                  "Prints pass or FAIL for each, and fails on test errors or sanitizer reports."),
     SHU_FLAG_STRING("-j", "--jobs", "N", &CONFIG.FLAGS.jobs,
-                    "How many tests run at once, up to 64; 0, the default, runs as many as the computer has processors.\n"
-                    "The tests of one example run one after another"),
-    SHU_FLAG_STRING("-l", "--limit", "SECONDS", &CONFIG.FLAGS.limit,
-                    "How many seconds a test may run before it is stopped and fails: 300, the default, or 0 for no limit"),
+                    "How many tests run at once, up to 64; 0 runs as many as the computer has processors.\n"
+                    "Tests of the same example run sequentially. (default 0)"),
+    SHU_FLAG_STRING("-l", "--limit", "SECONDS", &CONFIG.FLAGS.limit, "Maximum seconds a test may run before failing; 0 disables the limit. (default 300)"),
     SHU_FLAG_STRING("-o", "--output", "FOLDER", &CONFIG.FLAGS.output,
-                    "Where the build goes, named from this folder: build/, the default, or another, such as ../out/.\n"
-                    "Each build type has a folder in it, such as ../out/Debug/"),
+                    "Output folder relative to this folder; each build type gets its own subfolder (e.g. ../out/Debug/). (default 'build/')"),
     SHU_FLAG_STRING("-c", "--compiler", "CC", &CONFIG.FLAGS.compiler,
-                    "The compiler: gcc (default for linux), clang, or on Windows LLVM-MinGW's clang (default for windows).\n"
-                    "A cross compiler, such as x86_64-w64-mingw32-gcc, builds for its system into TYPE-SYSTEM/ of the output folder"),
-    SHU_FLAG_SWITCH("-h", "--help", &CONFIG.FLAGS.help, "Show this help"),
+                    "Compiler or cross-compiler (such as x86_64-w64-mingw32-gcc, outputting to TYPE-SYSTEM/). (default 'gcc' on Linux, 'clang' on Windows)"),
+    SHU_FLAG_SWITCH("-h", "--help", &CONFIG.FLAGS.help, "Show this help message."),
 };
 
 #pragma endregion Setup
@@ -146,6 +143,7 @@ int main(int argc, char **argv)
 
     if (CONFIG.FLAGS.help)
     {
+        printf("Builds OpenECS, its dependencies, and optionally the standard plugins and examples.\n\n");
         SHU_FlagsPrintHelp(FLAGS);
         return 0;
     }
