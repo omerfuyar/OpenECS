@@ -441,8 +441,8 @@ function Popup:setItems(items) end
 ---@field y? number For pointer, wheel, dragOver and drop events.
 ---@field button? integer For pointerDown and pointerUp.
 ---@field clicks? integer For pointerDown and pointerUp: the press's place in a row of quick presses there, as the system counts them; 2 for a double click.
----@field scrollX? number For wheel events.
----@field scrollY? number For wheel events.
+---@field scrollX? number For wheel events: positive is to the right; Shift turns a wheel's up and down into it (DESIGN 7.2).
+---@field scrollY? number For wheel events: positive is away from the user.
 ---@field key? string SDL's key name, for keyDown and keyUp.
 ---@field width? number For shown and resized.
 ---@field height? number For shown and resized.

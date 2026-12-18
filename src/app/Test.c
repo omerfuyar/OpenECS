@@ -523,7 +523,7 @@ static int ECSITest_Drag(lua_State *state)
     return lua_yield(state, 0);
 }
 
-/// @brief test.wheel(x, y, amount): turns the wheel; a positive amount is away from the user.
+/// @brief test.wheel(x, y, amount, modifiers): turns the wheel; a positive amount is away from the user.
 static int ECSITest_Wheel(lua_State *state)
 {
     f32 x = 0.0f;
@@ -535,7 +535,9 @@ static int ECSITest_Wheel(lua_State *state)
     event.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
     event.wheel.mouse_x = x;
     event.wheel.mouse_y = y;
+    TEST.held = ECSITest_CheckModifiers(state, 4);
     ECSITest_Send(event);
+    TEST.held = SDL_KMOD_NONE;
 
     return lua_yield(state, 0);
 }

@@ -125,14 +125,25 @@ static f32 ECSIInput_GetWheelDirection(const SDL_MouseWheelEvent *wheel)
     return wheel->direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
 }
 
-/// @brief Makes a wheel event at a position in a panel's or a popup's surface. Positive amounts are always away from the user.
+/// @brief Makes a wheel event at a position in a panel's or a popup's surface. Positive amounts are away from the user and to the right. A wheel that turns
+/// only up and down, with Shift held, scrolls across: towards the user is to the right (7.2).
 static ECSPanelEvent ECSIInput_MakeWheelEvent(const SDL_MouseWheelEvent *wheel, f32 x, f32 y)
 {
     f32 direction = ECSIInput_GetWheelDirection(wheel);
+    SDL_Keymod keys = SDL_GetModState();
+    f32 scrollX = wheel->x * direction;
+    f32 scrollY = wheel->y * direction;
+
+    if ((keys & SDL_KMOD_SHIFT) != 0 && scrollX == 0.0f)
+    {
+        scrollX = -scrollY;
+        scrollY = 0.0f;
+    }
+
     return (ECSPanelEvent){
         .type = ECSPanelEventType_Wheel,
-        .modifiers = ECSIInput_ConvertModifiers(SDL_GetModState()),
-        .wheel = {.x = x, .y = y, .scrollX = wheel->x * direction, .scrollY = wheel->y * direction},
+        .modifiers = ECSIInput_ConvertModifiers(keys),
+        .wheel = {.x = x, .y = y, .scrollX = scrollX, .scrollY = scrollY},
     };
 }
 
