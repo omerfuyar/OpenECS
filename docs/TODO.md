@@ -19,6 +19,21 @@ What the owner wants worked on, in no fixed order. Each one is described further
 
 ## Tasks
 
+- **Windows release feedback of 2026-12-18 (core and standard plugins):**
+  - **Console windows flashing on background subprocesses (`std/plugins/process/Process.c`):** `ProcessCreate` calls `SDL_CreateProcessWithProperties` without `SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN` (`true`, which passes `CREATE_NO_WINDOW` on Windows), so running commands such as `git` (repository init, commits, save-triggered refreshes) or other background CLI calls flashes 10–20 console windows. Set `SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN` for background/CLI subprocesses and audit every `SDL_CreateProcess` and `SDL_CreateProcessWithProperties` call in the core (`src/main.c`) and `std`.
+  - **Code editor launch false warning on Windows (`std/plugins/console/init.lua`, `std/plugins/process/Process.c`):** Launching a `.cmd`/`.bat` editor shim (such as VS Code's `code.cmd`) fails `CreateProcess` and logs `the program cannot start: CreateProcess:` along with `The code editor did not start`, even though the `process.openPath` fallback immediately opens the editor. Support `.cmd`/`.bat` launchers cleanly on Windows without flashing a console window or logging false warnings.
+  - **Git panel errors, scrolling, tree view, ignores, submodules, and repository settings (`std/plugins/git/init.lua`):**
+    - Send transient errors and warnings to the Console log instead of showing inline notices inside the panel (which push all panel content down), and make the panel body scrollable.
+    - Display changed files as a folder tree view instead of a flat list.
+    - Add ignored-file and submodule management (e.g., a button to open `.gitignore`, ignore actions, and UI to add, update, and remove submodules).
+    - Add a repository settings view or section to manage repo config, remotes, user identity, and related options.
+  - **History panel clear action (`std/plugins/history/init.lua`):** `history.clear` exists as a service, but the History panel has no button or action to clear the active history.
+  - **Consistent Lock toggle placement (`std/plugins/files/init.lua`):** `files` places its Lock toggle at top-left while other lockable panels place theirs at top-right. Standardize on one corner (top-right of the header bar) across `files` and other lockable panels.
+  - **Toolbar background color mismatch (`std/plugins/ui`):** `STYLES.bar` draws a different background color behind toolbar elements than the panel background color, creating a visible seam inside `ui.scroll`-wrapped bars. Align `STYLES.bar` and panel/toolbar surfaces across `std` and tool panels.
+  - **Horizontal scrolling with `Shift` + mouse wheel (`std/plugins/ui`):** Treat `Shift` + vertical wheel as horizontal scrolling across `ui.scroll` and scrollable views (such as `viewer`).
+  - **Color property control consistency (`std/plugins/settings/init.lua`):** Color settings in `settings` differ visually from swatch-only `ui.color` rows in other panels (also listed under Review, `std: other plugins`); unify `ui.color` controls everywhere.
+  - **Friendlier core menu search (`src/interface/Menus.c`):** Improve search matching and ranking in core menus (multi-word/fuzzy matching, keywords/descriptions) so nested actions and helpers are easier to find.
+
 - **Package managers, after the 1.0.0 releases of OpenECS and of ONLR,** as ONLR's owner asked on 2026-12-17; ONLR's TODO.md, Tasks, holds the plan. For distributions' own repositories, which build from source, OpenECS needs:
   - shuild's choice to build with the system's libraries, such as SDL3, LuaJIT and libffi, in place of the submodules of `dependencies/`;
   - an install in the system's standard places, the program in `/usr/bin`, its plugins and presets in `/usr/lib` or `/usr/share`, found there and not only next to the executable (DESIGN 16);
