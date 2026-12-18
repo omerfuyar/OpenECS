@@ -50,7 +50,11 @@ typedef enum ECSIMenuPass
 {
     ECSIMenuPass_Starts = 0, // those whose labels start with the search
     ECSIMenuPass_Holds,      // those whose labels hold it elsewhere
-    ECSIMenuPass_Place,      // those whose labels do not hold it, in a submenu whose label, or one above it, holds it
+    ECSIMenuPass_Words,      // those whose labels hold each of its words, in any order
+    ECSIMenuPass_Place,      // those that hold each word in their labels or the labels of the submenus they are in
+    ECSIMenuPass_Tooltip,    // those that hold each word in those or in their tooltips, which say what they do
+    ECSIMenuPass_Letters,    // those whose labels hold its letters in its order, others between them, such as "tws" in "tweens"
+    ECSIMenuPass_Count,
 } ECSIMenuPass;
 
 /// @brief An entry of a menu: it runs a function or a plugin's Click, shows a tab or opens a submenu; or a heading or a line sets entries apart.
@@ -73,6 +77,7 @@ typedef struct ECSIMenuEntry
     struct ECSIMenuEntry *submenu; // stb_ds array of the entries of the submenu it opens, or nullptr
     char *place;                   // an entry that a search found: the labels of the submenus it is in, which it owns, or nullptr
     bool search;                   // the search line of a menu that a search filters, a heading that shows the search
+    bool named;                    // it makes something that the search names: a search's list shows it first, with the search as its place
 } ECSIMenuEntry;
 
 /// @brief An open menu: the first menu or a submenu. The window shows it and keeps its highlighted entry.
@@ -123,6 +128,7 @@ static struct
 
     // the search typed into the menus (DESIGN 6.8): the first menu shows the entries of every level that match it, in one list
     char *search;         // the text, or nullptr while none is typed
+    char *ran;            // the search of the entry that runs, kept while it runs after the menus closed, or nullptr
     ECSIMenuEntry *found; // stb_ds array: the search line, then the entries found, which share the menu's texts and own only their places
 
     // the entry under the pointer, whose tooltip shows once the pointer rested on it
@@ -514,7 +520,11 @@ static void ECSIMenus_Run(usz level, usz index)
     ECSPlugin owner = entry->plugin;
     ECSPanel panel = ECSIMenus_GetPanel();
     bool plugins = MENUS.panel != nullptr;
+    // the search outlives the menus while the entry runs, so ECSMenu_GetSearch gives the name of what an entry with named makes
+    char *ran = MENUS.search != nullptr ? SDL_strdup(MENUS.search) : nullptr;
     ECSIMenus_CloseFrom(0);
+    SDL_free(MENUS.ran);
+    MENUS.ran = ran;
 
     if (tab != nullptr)
     {
@@ -547,6 +557,13 @@ static void ECSIMenus_Run(usz level, usz index)
 
     SDL_free(function);
     SDL_free(panelType);
+    SDL_free(MENUS.ran);
+    MENUS.ran = nullptr;
+}
+
+const char *ECSMenu_GetSearch(void)
+{
+    return MENUS.ran;
 }
 
 /// @brief Closes the open menus, and shows a menu at a point with its first entry highlighted. The menu's entries are taken over.
@@ -1933,30 +1950,120 @@ bool ECSIMenus_IsOpen(void)
     return arrlenu(MENUS.levels) > 0;
 }
 
-/// @brief Whether an entry's label, in the submenus of a place, is one that a pass of the search finds; case does not matter, by SDL's folding
-/// of UTF-8.
-static bool ECSIMenus_Matches(const char *label, const char *place, ECSIMenuPass pass)
+/// @brief Whether every word of the search, the parts between its spaces, is in one of the texts, case-insensitive, by SDL's folding of UTF-8.
+/// @param texts The texts that a word may be in; a nullptr one holds nothing.
+static bool ECSIMenus_HoldsWords(const char *const *texts, usz count)
 {
-    bool prefix = SDL_strncasecmp(label, MENUS.search, SDL_strlen(MENUS.search)) == 0;
-    bool holds = prefix || SDL_strcasestr(label, MENUS.search) != nullptr;
+    const char *word = MENUS.search;
 
-    switch (pass)
+    while (*word != '\0')
     {
-    case ECSIMenuPass_Starts:
-        return prefix;
-    case ECSIMenuPass_Holds:
-        return holds && !prefix;
-    case ECSIMenuPass_Place:
-        return !holds && place != nullptr && SDL_strcasestr(place, MENUS.search) != nullptr;
+        while (*word == ' ')
+        {
+            word++;
+        }
+
+        const char *space = SDL_strchr(word, ' ');
+        usz length = space != nullptr ? (usz)(space - word) : SDL_strlen(word);
+
+        if (length == 0)
+        {
+            break;
+        }
+
+        char *part = SDL_strndup(word, length);
+        bool held = false;
+
+        for (usz i = 0; part != nullptr && i < count && !held; i++)
+        {
+            held = texts[i] != nullptr && SDL_strcasestr(texts[i], part) != nullptr;
+        }
+
+        SDL_free(part);
+
+        if (!held)
+        {
+            return false;
+        }
+
+        word += length;
     }
 
-    return false;
+    return true;
+}
+
+/// @brief Whether a label holds the search's letters, its spaces left out, in their order, with others between them, case-insensitive. A
+/// search of fewer than three letters does not, as most labels would.
+static bool ECSIMenus_HoldsLetters(const char *label)
+{
+    const char *search = MENUS.search;
+    usz letters = 0;
+    u32 want = 0;
+
+    while ((want = SDL_StepUTF8(&search, nullptr)) == ' ')
+    {
+    }
+
+    while (want != 0)
+    {
+        u32 have = SDL_StepUTF8(&label, nullptr);
+
+        if (have == 0)
+        {
+            return false;
+        }
+
+        if (SDL_tolower((int)have) == SDL_tolower((int)want))
+        {
+            letters++;
+
+            while ((want = SDL_StepUTF8(&search, nullptr)) == ' ')
+            {
+            }
+        }
+    }
+
+    return letters >= 3;
+}
+
+/// @brief The first pass of the search that finds an entry, from its label, the labels of the submenus it is in and its tooltip, or
+/// ECSIMenuPass_Count when none does. The passes go from the closest match to the loosest, so the list shows the closest first.
+static ECSIMenuPass ECSIMenus_PassOf(const char *label, const char *place, const char *tooltip)
+{
+    if (SDL_strncasecmp(label, MENUS.search, SDL_strlen(MENUS.search)) == 0)
+    {
+        return ECSIMenuPass_Starts;
+    }
+
+    if (SDL_strcasestr(label, MENUS.search) != nullptr)
+    {
+        return ECSIMenuPass_Holds;
+    }
+
+    const char *texts[] = {label, place, tooltip};
+
+    if (ECSIMenus_HoldsWords(texts, 1))
+    {
+        return ECSIMenuPass_Words;
+    }
+
+    if (ECSIMenus_HoldsWords(texts, 2))
+    {
+        return ECSIMenuPass_Place;
+    }
+
+    if (ECSIMenus_HoldsWords(texts, 3))
+    {
+        return ECSIMenuPass_Tooltip;
+    }
+
+    return ECSIMenus_HoldsLetters(label) ? ECSIMenuPass_Letters : ECSIMenuPass_Count;
 }
 
 /// @brief Adds the entries of a menu and its submenus that match the search to the entries found, each with the submenus it is in. Headings, lines
 /// and the entries that open submenus are not found.
 /// @param place The labels of the submenus the menu is in, or nullptr for the first menu.
-/// @param pass Which entries: those whose labels start with the search, those whose labels hold it elsewhere, or those whose places hold it.
+/// @param pass Which entries: those that this pass finds first (ECSIMenuPass).
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 static SHUResult ECSIMenus_Find(const ECSIMenuEntry *entries, const char *place, ECSIMenuPass pass)
 {
@@ -1984,12 +2091,39 @@ static SHUResult ECSIMenus_Find(const ECSIMenuEntry *entries, const char *place,
             continue;
         }
 
-        if (ECSIMenus_Matches(entry->label, place, pass))
+        if (!entry->named && ECSIMenus_PassOf(entry->label, place, entry->tooltip) == pass)
         {
             ECSIMenuEntry found = *entry;
             found.place = place != nullptr ? SDL_strdup(place) : nullptr;
 
             if (place != nullptr && found.place == nullptr)
+            {
+                return SHUResult_ErrAllocation;
+            }
+
+            arrput(MENUS.found, found);
+        }
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief Adds the entries of a menu and its submenus that make something named by the search to the entries found, each with the search,
+/// quoted, as its place.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+static SHUResult ECSIMenus_FindNamed(const ECSIMenuEntry *entries)
+{
+    for (usz i = 0; i < arrlenu(entries); i++)
+    {
+        const ECSIMenuEntry *entry = &entries[i];
+        SHU_ReturnResult(entry->submenu != nullptr ? ECSIMenus_FindNamed(entry->submenu) : SHUResult_Ok);
+
+        if (entry->named)
+        {
+            ECSIMenuEntry found = *entry;
+            found.place = nullptr;
+
+            if (SDL_asprintf(&found.place, "\u201C%s\u201D", MENUS.search) < 0)
             {
                 return SHUResult_ErrAllocation;
             }
@@ -2026,13 +2160,24 @@ static void ECSIMenus_ShowSearch(void)
         return;
     }
 
-    // those whose labels start with the search come first, then those that hold it, then those whose submenus' labels hold it, each in the
-    // menu's order, so a search for a submenu's name, such as a package's, finds what it holds
+    // the closest matches come first, pass by pass, each in the menu's order: those whose labels start with the search, then hold it, then
+    // hold its words, then those whose submenus hold the rest of its words, so a search for a package's name finds what it holds, then those
+    // whose tooltips do, then those that hold its letters (DESIGN 6.8)
     ECSIMenuEntry line = {.label = MENUS.search, .heading = true, .search = true};
     arrput(MENUS.found, line);
 
-    if (ECSIMenus_Find(MENUS.entries, nullptr, ECSIMenuPass_Starts) || ECSIMenus_Find(MENUS.entries, nullptr, ECSIMenuPass_Holds) ||
-        ECSIMenus_Find(MENUS.entries, nullptr, ECSIMenuPass_Place))
+    for (ECSIMenuPass pass = ECSIMenuPass_Starts; pass < ECSIMenuPass_Count; pass++)
+    {
+        if (ECSIMenus_Find(MENUS.entries, nullptr, pass))
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The menu's search is not complete: out of memory.");
+            break;
+        }
+    }
+
+    // an entry that makes something named by the search comes after what the search finds, so Return still takes the closest one, with
+    // the search, quoted, as its place (ecs.MenuEntry's named)
+    if (ECSIMenus_FindNamed(MENUS.entries))
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The menu's search is not complete: out of memory.");
     }
@@ -2317,6 +2462,7 @@ static SHUResult ECSIMenus_CopyEntry(ECSIMenuEntry **retEntries, const ECSMenuEn
     const char *tooltip = source->tooltip != nullptr ? source->tooltip : why;
     ECSIMenuEntry *entry = ECSIMenus_Add(retEntries, label, keys, source->function);
     entry->heading = source->heading;
+    entry->named = source->named && source->entries == nullptr;
     entry->disabled = source->disabled || why != nullptr;
     entry->checked = source->checked;
     entry->tooltip = tooltip != nullptr ? SDL_strdup(tooltip) : nullptr;

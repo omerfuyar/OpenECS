@@ -279,6 +279,7 @@ function Panel:openPopup(desc) end
 ---@field entries? ecs.MenuEntry[] A submenu's entries, which open beside it.
 ---@field line? boolean true: a line between entries, which has nothing else.
 ---@field heading? boolean true: its label names the entries below it, which a line sets apart; it cannot be chosen.
+---@field named? boolean true: it makes something named by the search, such as a new file. A search's list shows it after what the search found, with the search after its label, and ecs.menu.search gives the search while it runs.
 
 ---Opens a menu of entries at the pointer, over the shown panel, as its right click would, or near the panel's top left corner when the pointer is
 ---not over it. The core draws it as it draws its own menus, and closes any other menu of the core. Long menus scroll, and typing searches the menu
@@ -801,6 +802,10 @@ ecs.menu = {}
 ---@param item ecs.MenuItem The item.
 ---An item with neither a function nor entries, or a panel type that is not the plugin's, is a misuse (ecs.check).
 function ecs.menu.add(menu, item) end
+
+---Gives what was typed into the menus' search while the chosen entry runs, such as the name of what an entry with named makes (DESIGN 6.8).
+---@return string? search The search, or nil when nothing was typed or no entry runs.
+function ecs.menu.search() end
 
 -- Keys
 
