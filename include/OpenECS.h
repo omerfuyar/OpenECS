@@ -201,7 +201,7 @@ typedef struct ECSPanelEvent
         {
             f32 x;       // pointer position in surface pixels
             f32 y;       // pointer position in surface pixels
-            f32 scrollX; // scrolled amount; positive is to the right
+            f32 scrollX; // scrolled amount; positive is to the right, which Shift with a wheel that turns up and down gives too (7.2)
             f32 scrollY; // scrolled amount; positive is away from the user
         } wheel;
 
