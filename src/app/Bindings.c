@@ -2073,6 +2073,7 @@ static ECSMenuEntry *ECSIBindings_ReadMenuEntries(lua_State *state, int index, E
             .checked = ECSIBindings_GetOptionalBoolField(state, item, "checked", false),
             .line = ECSIBindings_GetOptionalBoolField(state, item, "line", false),
             .heading = ECSIBindings_GetOptionalBoolField(state, item, "heading", false),
+            .named = ECSIBindings_GetOptionalBoolField(state, item, "named", false),
         };
 
         if (lua_getfield(state, item, "onClick") == LUA_TFUNCTION)
@@ -2369,6 +2370,22 @@ static int ECSIBindings_RefFunctionField(lua_State *state, int index, const char
     return luaL_ref(state, LUA_REGISTRYINDEX);
 }
 
+/// @brief ecs.menu.search().
+static int ECSIBindings_MenuSearch(lua_State *state)
+{
+    const char *search = ECSMenu_GetSearch();
+    if (search != nullptr)
+    {
+        lua_pushstring(state, search);
+    }
+    else
+    {
+        lua_pushnil(state);
+    }
+
+    return 1;
+}
+
 /// @brief ecs.menu.add(menu, item).
 static int ECSIBindings_MenuAdd(lua_State *state)
 {
@@ -2433,6 +2450,7 @@ static int ECSIBindings_MenuAdd(lua_State *state)
 
 static const luaL_Reg OPENECS_BINDINGS_MENU[] = {
     {"add", ECSIBindings_MenuAdd},
+    {"search", ECSIBindings_MenuSearch},
     {nullptr, nullptr},
 };
 

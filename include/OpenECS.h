@@ -10,7 +10,7 @@
 #define OPENECS_VERSION "0.10.0-dev"
 
 /// @brief Version of this plugin interface. The core refuses a plugin whose manifest names another version.
-#define OPENECS_API_VERSION 9
+#define OPENECS_API_VERSION 10
 
 #if defined(_WIN32)
 #ifdef OPENECS_CORE
@@ -352,6 +352,7 @@ typedef struct ECSMenuEntry
     bool checked;                       // it is on: it shows a mark in place of its keys
     bool line;                          // a line between entries, which has nothing else
     bool heading;                       // its label names the entries below it, which a line sets apart; it cannot be chosen
+    bool named;                         // it makes something named by the search: a search's list shows it after what the search found, with the search after its label, and ECSMenu_GetSearch gives the search while it runs
     const struct ECSMenuEntry *entries; // a submenu's entries, which open beside it, or nullptr
     usz count;                          // number of the submenu's entries
 } ECSMenuEntry;
@@ -719,6 +720,12 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPanelType_Register(ECSPlugin plugin, const EC
 /// plugin's types, or SHUResult_ErrAllocation.
 /// @lua ecs.menu.add
 OPENECS_EXPORT SHUWUR SHUResult ECSMenu_Add(ECSPlugin plugin, const ECSMenuItemDesc *desc);
+
+/// @brief Gives what was typed into the menus' search while the chosen entry runs, such as the name of what an entry with named makes (DESIGN 6.8).
+/// Main thread only.
+/// @return The search, valid while the entry runs, or nullptr when nothing was typed or no entry runs.
+/// @lua ecs.menu.search
+OPENECS_EXPORT const char *ECSMenu_GetSearch(void);
 
 /// @brief Lists the registered panel types, so a plugin can offer to open them. Main thread only.
 /// @param retList The value to set to a list sorted by plugin, then by title. Each entry is a table: name, title, plugin (the name of the plugin that registered it), and description (that plugin's description, from its manifest).

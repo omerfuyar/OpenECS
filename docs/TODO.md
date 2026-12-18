@@ -20,12 +20,10 @@ What the owner wants worked on, in no fixed order. Each one is described further
 ## Tasks
 
 - **Windows release feedback of 2026-12-18 (core and standard plugins):**
-  - **Git panel errors, scrolling, tree view, ignores, submodules, and repository settings (`std/plugins/git/init.lua`):**
-    - Send transient errors and warnings to the Console log instead of showing inline notices inside the panel (which push all panel content down), and make the panel body scrollable.
+  - **Git panel tree view, ignores, submodules, and repository settings (`std/plugins/git/init.lua`):**
     - Display changed files as a folder tree view instead of a flat list.
     - Add ignored-file and submodule management (e.g., a button to open `.gitignore`, ignore actions, and UI to add, update, and remove submodules).
     - Add a repository settings view or section to manage repo config, remotes, user identity, and related options.
-  - **Friendlier core menu search (`src/interface/Menus.c`):** Improve search matching and ranking in core menus (multi-word/fuzzy matching, keywords/descriptions) so nested actions and helpers are easier to find.
 
 - **Package managers, after the 1.0.0 releases of OpenECS and of ONLR,** as ONLR's owner asked on 2026-12-17; ONLR's TODO.md, Tasks, holds the plan. For distributions' own repositories, which build from source, OpenECS needs:
   - shuild's choice to build with the system's libraries, such as SDL3, LuaJIT and libffi, in place of the submodules of `dependencies/`;
