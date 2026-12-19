@@ -20,7 +20,6 @@ What the owner wants worked on, in no fixed order. Each one is described further
 ## Tasks
 
 - **Windows release feedback of 2026-12-18 (core and standard plugins):**
-  - **A colour row shows its hex code again (`std/plugins/ui`, `std/plugins/settings/init.lua`):** asked by the owner on 2026-12-19, in place of the swatch alone that every panel took on 2026-12-18. `ui.color` shows the swatch with a small field of its hex code at its right, `#RRGGBB` or `#RRGGBBAA` with `alpha`, as wide as that text, so it does not grow with the row; typing a code and Return sets the colour, and the swatch still opens the picker. Settings and every panel's colours get it from `ui.color`. Test it in OpenECS-examples, from C and from Lua.
   - **Git panel tree view, ignores, submodules, and repository settings (`std/plugins/git/init.lua`):**
     - Display changed files as a folder tree view instead of a flat list.
     - Add ignored-file and submodule management (e.g., a button to open `.gitignore`, ignore actions, and UI to add, update, and remove submodules).
@@ -102,7 +101,6 @@ The plugins of [OpenECS-std](https://github.com/omerfuyar/OpenECS-std); [its DES
 
 The owner's ideas of 2026-12-01, not chosen or planned yet:
 
-- **ui: hex in the colour picker.** A field in the picker where a colour is typed as `#RRGGBB` or `#RRGGBBAA`.
 - **settings: a path setting's button.** A setting of the type `path` shows a button beside its field that opens the system's file dialog, as ONLR's `onlr.love` wants.
 - **launcher: clearing the folders that OpenECS keeps.** Opening them is done on 2026-12-05: the launcher's Folders section opens OpenECS's folder, the tool's, the user's presets and plugins, the log and the program's folder (std DESIGN 13). Left: a button that clears one, such as the tools' sessions, settings and data, after asking; with the item above on removing everything OpenECS stores.
 - **ui: a row's overflow in a popup.** A row with `wrap` could put what does not fit its height into a » button at its end, which opens the hidden controls in a popup, for any tool's bar. For now, a bar's row wraps onto more lines.
