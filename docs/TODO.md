@@ -19,6 +19,11 @@ What the owner wants worked on, in no fixed order. Each one is described further
 
 ## Tasks
 
+- **A tool's services from outside the tool, planned with ONLR's owner on 2026-12-19.** So people's scripts, CI and agents use a tool as a user does, through the same functions. A tool is not built around agents: nothing is for them alone. The decisions:
+  - **Marked services.** A service's registration says that it is offered outside the tool, in C and in Lua alike, such as `outside = true`. Only marked services are, so a plugin's helpers and the services that take panels, surfaces or callbacks stay inside. Its description and its parameters' (DESIGN 10.1) describe it outside too.
+  - **`--headless`** runs a tool from its preset, or its session, with no windows, as `--definitions` loads plugins without a display (DESIGN 10.10). Panels are not made; services and timers run.
+  - **`--call SERVICE ARGS...`** calls one marked service once the tool is built, prints its result and exits, with a status that says whether it failed (DESIGN 10.8). How its arguments are written on the command line, such as JSON for a table, is still to decide.
+  - **std's `mcp` plugin** serves the marked services of the tool as an MCP server, the Model Context Protocol, over the standard input and output that the agent starts the tool with, each with its signature as its schema; and, as resources, files that the preset names, such as a tool's instructions. It knows no tool. Its test in OpenECS-examples calls a service of an example's plugin from C and from Lua alike.
 - **Windows release feedback of 2026-12-18 (core and standard plugins):**
   - **Git panel tree view, ignores, submodules, and repository settings (`std/plugins/git/init.lua`):**
     - Display changed files as a folder tree view instead of a flat list.
