@@ -20,6 +20,7 @@ What the owner wants worked on, in no fixed order. Each one is described further
 ## Tasks
 
 - **Windows release feedback of 2026-12-18 (core and standard plugins):**
+  - **A colour row shows its hex code again (`std/plugins/ui`, `std/plugins/settings/init.lua`):** asked by the owner on 2026-12-19, in place of the swatch alone that every panel took on 2026-12-18. `ui.color` shows the swatch with a small field of its hex code at its right, `#RRGGBB` or `#RRGGBBAA` with `alpha`, as wide as that text, so it does not grow with the row; typing a code and Return sets the colour, and the swatch still opens the picker. Settings and every panel's colours get it from `ui.color`. Test it in OpenECS-examples, from C and from Lua.
   - **Git panel tree view, ignores, submodules, and repository settings (`std/plugins/git/init.lua`):**
     - Display changed files as a folder tree view instead of a flat list.
     - Add ignored-file and submodule management (e.g., a button to open `.gitignore`, ignore actions, and UI to add, update, and remove submodules).
