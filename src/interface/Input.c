@@ -680,24 +680,33 @@ static void ECSIInput_EndPrefix(const char *unknown)
     ECSIInput_EmitPrefix(false, unknown);
 }
 
-/// @brief Starts waiting for the key after the prefix.
+/// @brief Starts waiting for the key after the prefix, closing open menus first (DESIGN 6.8, 7.4).
 static void ECSIInput_StartPrefix(void)
 {
+    ECSIMenus_CloseAll();
+    ECSIPopups_CloseMenus();
     INPUT.prefixActive = true;
     ECSIInput_EmitPrefix(true, nullptr);
 }
 
 /// @brief Runs the function of the key pressed after the core prefix. Escape cancels. A key without a function does nothing, and ecs.prefix names it (DESIGN 7.5).
+/// A key whose function cannot run now ends the prefix and runs nothing, matching the list of prefix keys.
 static void ECSIInput_RunPrefixKey(SDL_Keycode key, u32 modifiers)
 {
     const ECSIKeyBinding *keys = ECSIKeys_GetPrefixKeys();
+    ECSPanel focus = ECSILayout_GetFocus();
 
     for (usz i = 0; key != SDLK_ESCAPE && i < arrlenu(keys); i++)
     {
         if (keys[i].key == key && keys[i].modifiers == modifiers)
         {
             ECSIInput_EndPrefix(nullptr);
-            ECSIServices_CallBound(keys[i].function, ECSILayout_GetFocus());
+
+            if (ECSIMenus_Offers(keys[i].function, focus))
+            {
+                ECSIServices_CallBound(keys[i].function, focus);
+            }
+
             return;
         }
     }
@@ -935,20 +944,10 @@ static void ECSIInput_TurnWheel(const SDL_MouseWheelEvent *wheel)
     }
 }
 
-/// @brief Handles a key that the core uses: a key after the prefix, Escape while something is dragged, and the prefix itself.
+/// @brief Handles a key that the core uses: Escape while something is dragged.
 /// @return true if the core used the key.
-static bool ECSIInput_PressCoreKey(const SDL_KeyboardEvent *key, u32 modifiers)
+static bool ECSIInput_PressCoreKey(const SDL_KeyboardEvent *key)
 {
-    if (INPUT.prefixActive)
-    {
-        if (!ECSIInput_IsModifierKey(key->key) && !key->repeat)
-        {
-            ECSIInput_RunPrefixKey(key->key, modifiers);
-        }
-
-        return true;
-    }
-
     if (key->key == SDLK_ESCAPE && INPUT.dragType != nullptr)
     {
         ECSIInput_EndDataDrag();
@@ -960,9 +959,43 @@ static bool ECSIInput_PressCoreKey(const SDL_KeyboardEvent *key, u32 modifiers)
         return true;
     }
 
-    // the prefix is read when a key is pressed, so a changed prefix always wins
-    if (ECSIKeys_IsPrefix(key->key, modifiers))
+    return false;
+}
+
+/// @brief Handles the core prefix and the key after it before open menus and popups (DESIGN 4.6, 7.4).
+/// @return true if the event was used.
+static bool ECSIInput_HandlePrefix(const SDL_Event *event)
+{
+    if (event->type == SDL_EVENT_KEY_UP && INPUT.prefixActive)
     {
+        INPUT.swallowText = false;
+        return true;
+    }
+
+    if (event->type != SDL_EVENT_KEY_DOWN)
+    {
+        return false;
+    }
+
+    // AltGr is never part of a key combination, so a key pressed with AltGr held never matches the prefix
+    u32 modifiers = ECSIInput_ConvertModifiers(event->key.mod);
+
+    if (INPUT.prefixActive)
+    {
+        INPUT.swallowText = true;
+
+        if (!ECSIInput_IsModifierKey(event->key.key) && !event->key.repeat)
+        {
+            ECSIInput_RunPrefixKey(event->key.key, modifiers);
+        }
+
+        return true;
+    }
+
+    // the prefix is read when a key is pressed, so a changed prefix always wins
+    if (ECSIKeys_IsPrefix(event->key.key, modifiers))
+    {
+        INPUT.swallowText = true;
         ECSIInput_StartPrefix();
         return true;
     }
@@ -979,7 +1012,7 @@ static void ECSIInput_PressKey(const SDL_KeyboardEvent *key)
     // a key that the core or a binding uses types no text; only a key the focused panel gets does
     INPUT.swallowText = true;
 
-    if (ECSIInput_PressCoreKey(key, modifiers))
+    if (ECSIInput_PressCoreKey(key))
     {
         return;
     }
@@ -1232,6 +1265,12 @@ bool ECSIInput_Handle(const SDL_Event *event)
     if (window != nullptr)
     {
         ECSIWindow_SetEventWindow(SDL_GetWindowID(window));
+    }
+
+    // the core prefix comes before open menus and plugin menu popups, closing them (DESIGN 4.6, 6.8, 7.4)
+    if (ECSIInput_HandlePrefix(event))
+    {
+        return true;
     }
 
     // text typed while the core's menus are open is their search (DESIGN 6.8), unless the key that typed it was used, such as the key that opened them

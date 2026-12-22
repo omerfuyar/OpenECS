@@ -162,6 +162,16 @@ void ECSIPopups_CloseAll(void)
     }
 }
 
+void ECSIPopups_CloseMenus(void)
+{
+    ECSPopup menu = nullptr;
+
+    while ((menu = ECSIPopups_GetMenu()) != nullptr)
+    {
+        ECSPopup_Close(&menu);
+    }
+}
+
 void ECSIPopups_CloseHidden(void)
 {
     for (usz i = arrlenu(POPUPS.open); i > 0; i--)

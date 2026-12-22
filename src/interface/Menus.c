@@ -1097,7 +1097,7 @@ static void ECSIMenus_Restart(void)
 {
     ECSPanel focus = ECSILayout_GetFocus();
 
-    if (focus != nullptr && ECSIPanel_Restart(focus))
+    if (focus != nullptr && ECSIPanel_CanRestart(focus) && ECSIPanel_Restart(focus))
     {
         ECSILayout_RequestFrame();
     }
@@ -1211,16 +1211,52 @@ static void ECSIMenus_ShowWorkspaces(void)
     ECSIMenus_SelectCurrentWorkspace();
 }
 
-/// @brief Defines the core's two functions for a workspace number: switching to the workspace, and moving the focused panel to it.
-#define ECSIMenus_WorkspaceFunctions(number)            \
-    static void ECSIMenus_Workspace##number(void)       \
-    {                                                   \
-        ECSWorkspace_Switch(number);                    \
-    }                                                   \
-                                                        \
-    static void ECSIMenus_MoveToWorkspace##number(void) \
-    {                                                   \
-        ECSILayout_MoveToWorkspace(number);             \
+/// @brief Why a function that acts on the focused panel and its group cannot now: no panel has the focus, or the group is locked.
+static const char *ECSIMenus_WhyNotPanel(ECSPanel panel)
+{
+    return panel == nullptr ? "No panel has the focus." : ECSILayout_IsLocked(panel) ? "The group is locked."
+                                                                                     : nullptr;
+}
+
+/// @brief Why switching to a workspace number cannot run now.
+static const char *ECSIMenus_WhyNotSwitch(usz number)
+{
+    return ECSWorkspace_GetName(number) == nullptr ? "That workspace does not exist."
+           : number == ECSWorkspace_GetCurrent()   ? "Already on that workspace."
+                                                   : nullptr;
+}
+
+/// @brief Why moving the focused panel to a workspace number cannot run now.
+static const char *ECSIMenus_WhyNotMoveTo(usz number, ECSPanel panel)
+{
+    const char *why = ECSIMenus_WhyNotPanel(panel);
+    return why != nullptr                            ? why
+           : ECSWorkspace_GetName(number) == nullptr ? "That workspace does not exist."
+           : number == ECSWorkspace_GetCurrent()     ? "The panel is already on that workspace."
+                                                     : nullptr;
+}
+
+/// @brief Defines the core's functions for a workspace number: switching to the workspace, moving the focused panel to it, and why each cannot run now.
+#define ECSIMenus_WorkspaceFunctions(number)                          \
+    static void ECSIMenus_Workspace##number(void)                     \
+    {                                                                 \
+        ECSWorkspace_Switch(number);                                  \
+    }                                                                 \
+                                                                      \
+    static const char *ECSIMenus_WhyNotSwitch##number(ECSPanel panel) \
+    {                                                                 \
+        (void)panel;                                                  \
+        return ECSIMenus_WhyNotSwitch(number);                        \
+    }                                                                 \
+                                                                      \
+    static void ECSIMenus_MoveToWorkspace##number(void)               \
+    {                                                                 \
+        ECSILayout_MoveToWorkspace(number);                           \
+    }                                                                 \
+                                                                      \
+    static const char *ECSIMenus_WhyNotMoveTo##number(ECSPanel panel) \
+    {                                                                 \
+        return ECSIMenus_WhyNotMoveTo(number, panel);                 \
     }
 
 // clang-format off
@@ -1235,13 +1271,6 @@ ECSIMenus_WorkspaceFunctions(8)
 ECSIMenus_WorkspaceFunctions(9)
 ECSIMenus_WorkspaceFunctions(10)
 // clang-format on
-
-/// @brief Why a function that acts on the focused panel and its group cannot now: no panel has the focus, or the group is locked.
-static const char *ECSIMenus_WhyNotPanel(ECSPanel panel)
-{
-    return panel == nullptr ? "No panel has the focus." : ECSILayout_IsLocked(panel) ? "The group is locked."
-                                                                                     : nullptr;
-}
 
 static const char *ECSIMenus_WhyNotRestart(ECSPanel panel)
 {
@@ -1289,10 +1318,10 @@ static const char *ECSIMenus_LabelLock(ECSPanel panel)
 }
 
 /// @brief The entries of the core function table for a workspace number.
-#define ECSIMenus_WorkspaceEntries(number)                                                                                               \
-    {"ecs.workspace.switch" #number, ECSIMenus_Workspace##number, "Workspace " #number, nullptr, nullptr},                               \
-    {                                                                                                                                    \
-        "ecs.layout.moveToWorkspace" #number, ECSIMenus_MoveToWorkspace##number, "To workspace " #number, ECSIMenus_WhyNotPanel, nullptr \
+#define ECSIMenus_WorkspaceEntries(number)                                                                                                        \
+    {"ecs.workspace.switch" #number, ECSIMenus_Workspace##number, "Workspace " #number, ECSIMenus_WhyNotSwitch##number, nullptr},                 \
+    {                                                                                                                                             \
+        "ecs.layout.moveToWorkspace" #number, ECSIMenus_MoveToWorkspace##number, "To workspace " #number, ECSIMenus_WhyNotMoveTo##number, nullptr \
     }
 
 /// @brief The core's bindable functions, in the order lists show them (DESIGN 7.5): name, function, description, why it cannot act now, and its
@@ -1948,6 +1977,11 @@ static usz ECSIMenus_Step(usz level, usz from, usz step)
 bool ECSIMenus_IsOpen(void)
 {
     return arrlenu(MENUS.levels) > 0;
+}
+
+void ECSIMenus_CloseAll(void)
+{
+    ECSIMenus_CloseFrom(0);
 }
 
 /// @brief Whether every word of the search, the parts between its spaces, is in one of the texts, case-insensitive, by SDL's folding of UTF-8.

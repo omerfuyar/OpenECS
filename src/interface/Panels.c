@@ -1216,7 +1216,7 @@ bool ECSIPanel_CanRestart(ECSPanel panel)
 {
     SDL_assert(panel != nullptr);
 
-    return panel->fault != nullptr || panel->type == nullptr;
+    return panel->fault != nullptr;
 }
 
 bool ECSIPanel_Restart(ECSPanel panel)
@@ -1225,7 +1225,7 @@ bool ECSIPanel_Restart(ECSPanel panel)
 
     ECSIPanelType *type = ECSIPanelType_Find(panel->typeName);
 
-    if (!ECSIPanel_CanRestart(panel) || type == nullptr)
+    if ((panel->fault == nullptr && panel->type != nullptr) || type == nullptr)
     {
         SDL_Log("'%s' cannot be restarted%s.", panel->title, type == nullptr ? "; its type is still missing" : "");
         return false;

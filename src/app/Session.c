@@ -1413,7 +1413,7 @@ SHUResult ECSISession_Apply(const char *path, const ECSIPresetInfo *info)
     // plugins get their state before panels are created, so panels find their data
     ECSIPlugins_RestoreStates(ECSValue_GetTableField(info->file, "pluginState"));
     SHU_ReturnResult(ECSISession_ReadWorkspaces(path, info->file));
-    ECSILayout_WorkspaceSwitch(ECSISession_GetCurrentWorkspace(info->file));
+    ECSILayout_ShowFirst(ECSISession_GetCurrentWorkspace(info->file));
     return SHUResult_Ok;
 }
 
