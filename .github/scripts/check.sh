@@ -2,6 +2,7 @@
 # Formats OpenECS's C files with clang-format and checks them with clang-tidy (.clang-format, .clang-tidy), and checks its Lua files with the Lua
 # language server when it is installed, for agents before they commit.
 # With no files named, it takes the C files of src/ and include/ and the Lua files that differ from dev, committed or not.
+# Of the files named, it takes only C files and Lua files, so a document named with them is left as it is.
 # CLANG_FORMAT names clang-format, as format.sh's does, clang-format if it is not set.
 # It also checks that each module of the core includes only the modules before it in DESIGN.md, section 2.1.
 # It prints only the problems, and fails when clang-tidy, the Lua language server or the order of the includes finds one.
@@ -23,7 +24,7 @@ lua=
 for file in "$@"; do
     case "$file" in
     *.lua) [ -f "$file" ] && lua="$lua $file" ;;
-    *) [ -f "$file" ] && files="$files $file" ;;
+    *.c | *.h) [ -f "$file" ] && files="$files $file" ;;
     esac
 done
 
