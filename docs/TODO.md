@@ -31,12 +31,6 @@ every job has `timeout - minutes`; the `lua` jobs no longer clone OpenECS's subm
   - **`--headless`** runs a tool from its preset, or its session, with no windows, as `--definitions` loads plugins without a display (DESIGN 10.10). Panels are not made; services and timers run.
   - **`--call SERVICE ARGS...`** calls one marked service once the tool is built, prints its result and exits, with a status that says whether it failed (DESIGN 10.8). How its arguments are written on the command line, such as JSON for a table, is still to decide.
   - **std's `mcp` plugin** serves the marked services of the tool as an MCP server, the Model Context Protocol, over the standard input and output that the agent starts the tool with, each with its signature as its schema; and, as resources, files that the preset names, such as a tool's instructions. It knows no tool. Its test in OpenECS-examples calls a service of an example's plugin from C and from Lua alike.
-- **Windows release feedback of 2026-12-18 (core and standard plugins):**
-  - **Git panel tree view, ignores, submodules, and repository settings (`std/plugins/git/init.lua`):**
-    - Display changed files as a folder tree view instead of a flat list.
-    - Add ignored-file and submodule management (e.g., a button to open `.gitignore`, ignore actions, and UI to add, update, and remove submodules).
-    - Add a repository settings view or section to manage repo config, remotes, user identity, and related options.
-
 - **Package managers, after the 1.0.0 releases of OpenECS and of ONLR,** as the owner asked on 2026-12-17;
 ONLR 's TODO.md, Tasks, holds the plan. For distributions' own repositories, which build from source, OpenECS needs : -shuild 's choice to build with the system' s libraries, such as SDL3, LuaJIT and libffi, in place of the submodules of `dependencies /`;
 - an install in the system's standard places, the program in `/usr/bin`, its plugins and presets in `/usr/lib` or `/usr/share`, found there and not only next to the executable (DESIGN 16); - a package of its own, `openecs`, which its tools, such as ONLR, depend on.
