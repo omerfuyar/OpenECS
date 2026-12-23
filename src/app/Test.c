@@ -1702,9 +1702,9 @@ bool ECSITest_Step(void)
     }
     else
     {
-        luaL_traceback(state, TEST.thread, lua_tostring(TEST.thread, -1), 0);
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The test failed: %s", lua_tostring(state, -1));
-        lua_pop(state, 1);
+        // the thread writes its own trace, as compat-5.3 asks the thread that gets the text for the functions of the other one's stack
+        luaL_traceback(TEST.thread, TEST.thread, lua_tostring(TEST.thread, -1), 0);
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The test failed: %s", lua_tostring(TEST.thread, -1));
         TEST.failed = true;
     }
 
