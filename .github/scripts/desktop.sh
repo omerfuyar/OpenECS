@@ -12,7 +12,7 @@ mkdir -p "$folder"
 cp examples/s17_notify/alerts/icon.png "$folder/icon.png"
 cat > "$folder/preset.lua" << 'PRESET'
 return {
-  format = 3,
+  format = 5,
   name = "desktop-check",
   version = "0.1.0",
   app = { id = "openecs.check.desktop", name = "Desktop Check", icon = "icon.png", categories = { "Utility" }, mimeTypes = { "image/png" } },

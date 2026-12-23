@@ -17,7 +17,7 @@
 
 #pragma region Source Only
 
-/// @brief Version of the preset and session format that this core writes.
+/// @brief Version of the preset and session format that this core writes. A new one goes into the presets of std/ and examples/ too (DESIGN 13.2).
 #define OPENECS_SESSION_FORMAT 5
 
 /// @brief Longest path to a part of a file that a problem report names.
@@ -1250,6 +1250,35 @@ SHUResult ECSISession_FindPreset(char **retPath, const char *nameOrPath, const c
     return SDL_asprintf(retPath, "%spresets/%s.lua", SDL_GetBasePath(), nameOrPath) < 0 ? SHUResult_ErrAllocation : SHUResult_Ok;
 }
 
+char *ECSISession_NamePreset(const char *path, const char *userFolder)
+{
+    SDL_assert(path != nullptr);
+
+    const char *slash = ECSPath_FindLastSeparator(path);
+    const char *file = slash == nullptr ? path : slash + 1;
+    const char *ending = SDL_strrchr(file, '.');
+    char *name = SDL_strndup(file, ending == nullptr ? SDL_strlen(file) : (usz)(ending - file));
+    char *absolute = ECSIPath_GetAbsolute(path);
+    char *found = nullptr;
+    char *foundAbsolute = nullptr;
+    char *foundFull = nullptr;
+    char *full = nullptr;
+
+    // the name is the preset's when looking it up gives this very file, and not another preset of the same name
+    if (name != nullptr && absolute != nullptr && ECSISession_FindPreset(&found, name, userFolder) == SHUResult_Ok)
+    {
+        foundAbsolute = ECSIPath_GetAbsolute(found);
+    }
+
+    bool same = foundAbsolute != nullptr && ECSPath_GetFull(&foundFull, foundAbsolute) == SHUResult_Ok && ECSPath_GetFull(&full, absolute) == SHUResult_Ok && SDL_strcmp(foundFull, full) == 0;
+    SDL_free(found);
+    SDL_free(foundAbsolute);
+    SDL_free(foundFull);
+    SDL_free(full);
+    SDL_free(same ? absolute : name);
+    return same ? name : absolute;
+}
+
 char *ECSISession_GetLastPath(const char *toolsFolder, const char *appID)
 {
     SDL_assert(appID != nullptr);
@@ -1376,10 +1405,9 @@ SHUResult ECSISession_JoinPreset(const char *path, ECSIPresetInfo *session, cons
     result = result ? result : ECSValue_Create(&joined);
     result = result ? result : ECSISession_JoinFiles(joined, session->file, preset.file);
 
-    // a path is kept absolute, so the session finds its preset from any folder; a name stays a name, so it is found when OpenECS moves
     if (!result)
     {
-        *retPreset = isPath ? ECSIPath_GetAbsolute(found) : SDL_strdup(named);
+        *retPreset = ECSISession_NamePreset(found, presetsFolder);
         result = *retPreset == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
     }
 

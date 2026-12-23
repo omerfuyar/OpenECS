@@ -835,8 +835,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     ECSIApp_ExitOnFailure(ECSISession_FindPreset(&APP.presetPath, presetName, APP.presetsFolder), "finding the preset", presetName);
     ECSIApp_ExitOnFailure(ECSISession_ReadInfo(APP.presetPath, &APP.preset), "reading the preset", APP.presetPath);
 
-    // a saved session names the preset by its name, so it is found when OpenECS moves, or by its absolute path, so it is found from any folder
-    APP.savedPreset = ECSISession_IsPresetPath(presetName) ? ECSIPath_GetAbsolute(APP.presetPath) : SDL_strdup(presetName);
+    APP.savedPreset = ECSISession_NamePreset(APP.presetPath, APP.presetsFolder);
     ECSIApp_ExitOnFailure(APP.savedPreset == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok, "naming the preset", presetName);
     SDL_free(testPreset);
 
@@ -938,9 +937,11 @@ int ECSIApp_Install(const ECSIArguments *arguments)
     result = result ? result : ECSISession_FindPreset(&APP.presetPath, arguments->preset, APP.presetsFolder);
     result = result ? result : ECSISession_ReadInfo(APP.presetPath, &APP.preset);
 
-    // a preset named by its name keeps working when OpenECS moves its presets
-    const char *name = ECSISession_IsPresetPath(arguments->preset) ? nullptr : arguments->preset;
+    // a preset that its name finds keeps working when OpenECS moves its presets
+    char *named = result ? nullptr : ECSISession_NamePreset(APP.presetPath, APP.presetsFolder);
+    const char *name = named == nullptr || ECSISession_IsPresetPath(named) ? nullptr : named;
     result = result ? result : (arguments->install ? ECSIDesktop_Install(&APP.preset, APP.presetPath, name, false) : ECSIDesktop_Uninstall(&APP.preset));
+    SDL_free(named);
 
     if (result)
     {

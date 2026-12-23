@@ -147,8 +147,8 @@ or
 
 ``` shell
 git clone https://github.com/omerfuyar/OpenECS
-git submodule update --init --recursive
 cd OpenECS/
+git submodule update --init --recursive
 ```
 
 ### Building
@@ -184,10 +184,10 @@ Flags:
   -h, --help               Show this help message.
 ```
 
-So we can build the program in release mode together with examples and then run it like this:
+So we can build the program in release mode together with examples and then run one of them, by its preset beside the program, where its plugins are built:
 
 ``` shell
-./shuild.exe -e -b release && ./build/Release/bin/OpenECS -f -p examples/c12_sketch
+./shuild.exe -e -b release && ./build/Release/bin/OpenECS -f -p build/Release/bin/examples/c12_sketch/preset.lua
 ```
 
 Shuild builds dependencies only once. And compiles again only the files that changed in its source code. Everything is recompiled when the flags in `shuild.c` or the compiler change. To compile everything anyway, delete `.shu/` which holds all cache files.
@@ -212,7 +212,7 @@ SDL_VIDEO_DRIVER=wayland ./shuild.exe -j 1 -t
 You can also run a single test file directly:
 
 ``` shell
-./build/Debug/bin/OpenECS --test build/Debug/bin/examples/c12_sketch/test.lua
+./build/Debug/bin/OpenECS --test build/Debug/bin/examples/c12_sketch/test-clear.lua
 ```
 
 ### Checks
