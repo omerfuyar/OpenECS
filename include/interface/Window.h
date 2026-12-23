@@ -184,6 +184,9 @@ ECSPanel ECSIWindow_TabRowAt(f32 x, f32 y);
 /// @return true if the point is on a tab row.
 bool ECSIWindow_WheelTabs(f32 x, f32 y, f32 steps);
 
+/// @brief Checks whether the main pointer button holds a divider, or a panel by its tab or grip.
+bool ECSIWindow_IsDragging(void);
+
 /// @brief Stops dragging a panel without moving it.
 /// @return true if a panel was being dragged.
 bool ECSIWindow_CancelDrag(void);

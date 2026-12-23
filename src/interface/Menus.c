@@ -1218,22 +1218,18 @@ static const char *ECSIMenus_WhyNotPanel(ECSPanel panel)
                                                                                      : nullptr;
 }
 
-/// @brief Why switching to a workspace number cannot run now.
+/// @brief Why switching to a workspace number cannot run now. A number that no workspace has makes one (DESIGN 6.5).
 static const char *ECSIMenus_WhyNotSwitch(usz number)
 {
-    return ECSWorkspace_GetName(number) == nullptr ? "That workspace does not exist."
-           : number == ECSWorkspace_GetCurrent()   ? "Already on that workspace."
-                                                   : nullptr;
+    return number == ECSWorkspace_GetCurrent() ? "Already on that workspace." : nullptr;
 }
 
-/// @brief Why moving the focused panel to a workspace number cannot run now.
+/// @brief Why moving the focused panel to a workspace number cannot run now. A number that no workspace has makes one (DESIGN 6.5).
 static const char *ECSIMenus_WhyNotMoveTo(usz number, ECSPanel panel)
 {
     const char *why = ECSIMenus_WhyNotPanel(panel);
-    return why != nullptr                            ? why
-           : ECSWorkspace_GetName(number) == nullptr ? "That workspace does not exist."
-           : number == ECSWorkspace_GetCurrent()     ? "The panel is already on that workspace."
-                                                     : nullptr;
+    return why != nullptr ? why : number == ECSWorkspace_GetCurrent() ? "The panel is already on that workspace."
+                                                                      : nullptr;
 }
 
 /// @brief Defines the core's functions for a workspace number: switching to the workspace, moving the focused panel to it, and why each cannot run now.

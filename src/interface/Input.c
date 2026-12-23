@@ -26,10 +26,12 @@ static struct
     ECSPanel pointerPanel; // panel that got the press; it gets pointer events until the last held button is released
     u32 pointerPanelID;
     u32 pointerButtons;    // SDL's mask of the buttons whose press the panel got and that are still held
-    ECSPopup pointerPopup; // popup that got the press; it gets pointer events until the release
+    ECSPopup pointerPopup; // popup that got the press; it gets pointer events until the last held button is released
     u32 pointerPopupID;
-    char *dragType;         // type of the data a panel drags, or nullptr
+    u32 popupButtons;       // SDL's mask of the buttons whose press the popup got and that are still held
+    char *dragType;         // type of the data a panel or a popup drags, or nullptr
     ECSValue *dragValue;    // the dragged data
+    u32 dragButtons;        // SDL's mask of the buttons that were held as the drag started and still are; the data drops with the last of them
     ECSPanel dragOverPanel; // the panel that accepts the dragged data and got DragOver last, until it gets DragLeave
     u32 dragOverPanelID;
     bool externalDrag;   // another application is dragging files or text over the window
@@ -210,18 +212,30 @@ static ECSPopup ECSIInput_PopupAt(f32 windowX, f32 windowY, f32 *retX, f32 *retY
     return count == 0 ? nullptr : ECSIWindow_PopupAt(windowX, windowY, retX, retY);
 }
 
-/// @brief Gives a press to the popup under the pointer. A press outside every popup, while a menu is open, closes them.
-/// @return true if the popup under the pointer got the press, or a menu was open, so the press goes nowhere else.
+/// @brief Gives a press to the popup that holds the pointer, as a panel gets the press of another button (DESIGN 7.2), or else to the popup under the
+/// pointer. A press outside every popup, while a menu is open, closes them.
+/// @return true if a popup got the press, or a menu was open, so the press goes nowhere else.
 static bool ECSIInput_PressPopups(const SDL_MouseButtonEvent *button)
 {
     f32 x = 0.0f;
     f32 y = 0.0f;
-    ECSPopup popup = ECSIInput_PopupAt(button->x, button->y, &x, &y);
+    ECSPopup popup = ECSIInput_PointerPopup();
+
+    if (popup != nullptr)
+    {
+        ECSIWindow_ToPopup(popup, button->x, button->y, &x, &y);
+    }
+    else
+    {
+        popup = ECSIInput_PopupAt(button->x, button->y, &x, &y);
+        INPUT.popupButtons = 0;
+    }
 
     if (popup != nullptr)
     {
         INPUT.pointerPopup = popup;
         INPUT.pointerPopupID = popup->id;
+        INPUT.popupButtons |= SDL_BUTTON_MASK(button->button);
         ECSIInput_SendPopupPointer(popup, ECSPanelEventType_PointerDown, x, y, button->button, button->clicks);
         return true;
     }
@@ -261,22 +275,25 @@ static bool ECSIInput_MovePopupPointer(const SDL_MouseMotionEvent *motion)
     return popup != nullptr;
 }
 
-/// @brief Gives a release of the pointer to the popup that got the press.
+/// @brief Gives a release of a button to the popup that got its press. The popup keeps the pointer until the last button it got is released.
 /// @return true if a popup got the release.
 static bool ECSIInput_ReleasePopupPointer(const SDL_MouseButtonEvent *button)
 {
-    ECSPopup pressed = ECSIInput_PointerPopup();
-    INPUT.pointerPopup = nullptr;
+    ECSPopup popup = ECSIInput_PointerPopup();
 
-    if (pressed != nullptr)
+    if (popup == nullptr || (INPUT.popupButtons & SDL_BUTTON_MASK(button->button)) == 0)
     {
-        f32 x = 0.0f;
-        f32 y = 0.0f;
-        ECSIWindow_ToPopup(pressed, button->x, button->y, &x, &y);
-        ECSIInput_SendPopupPointer(pressed, ECSPanelEventType_PointerUp, x, y, button->button, button->clicks);
+        return false;
     }
 
-    return pressed != nullptr;
+    INPUT.popupButtons &= ~SDL_BUTTON_MASK(button->button);
+    INPUT.pointerPopup = INPUT.popupButtons == 0 ? nullptr : popup;
+
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    ECSIWindow_ToPopup(popup, button->x, button->y, &x, &y);
+    ECSIInput_SendPopupPointer(popup, ECSPanelEventType_PointerUp, x, y, button->button, button->clicks);
+    return true;
 }
 
 /// @brief Gives a turn of the mouse wheel to the popup under the pointer.
@@ -321,12 +338,11 @@ static bool ECSIInput_SendMenuKey(const SDL_KeyboardEvent *key)
     return menu != nullptr;
 }
 
-static void ECSIInput_LeaveDragOver(void);
 static void ECSIInput_MoveDataDrag(f32 x, f32 y);
 static void ECSIInput_EndDataDrag(void);
-static void ECSIInput_Drop(f32 x, f32 y, const char *type, const ECSValue *value);
+static void ECSIInput_ReleaseData(f32 x, f32 y, u8 button);
 
-/// @brief Handles an event while a popup drags data: a move moves the data, a release drops it and goes to the popup, and Escape cancels it.
+/// @brief Handles an event while a popup drags data: a move moves the data, a release may drop it and goes to the popup, and Escape cancels it.
 /// @return true if the event was used.
 static bool ECSIInput_DragFromPopup(const SDL_Event *event)
 {
@@ -347,9 +363,7 @@ static bool ECSIInput_DragFromPopup(const SDL_Event *event)
         f32 x = event->button.x;
         f32 y = event->button.y;
         ECSIWindow_EventToWindow(&x, &y);
-        ECSIInput_LeaveDragOver();
-        ECSIInput_Drop(x, y, INPUT.dragType, INPUT.dragValue);
-        ECSIInput_EndDataDrag();
+        ECSIInput_ReleaseData(x, y, event->button.button);
         return ECSIInput_ReleasePopupPointer(&event->button);
     }
 
@@ -518,6 +532,19 @@ static void ECSIInput_Drop(f32 x, f32 y, const char *type, const ECSValue *value
     else
     {
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "No panel takes the dropped data of type '%s'.", type);
+    }
+}
+
+/// @brief Lets go of dragged data with one of the buttons that hold it: the data lands on the panel under the pointer, after its DragLeave, with the last of them.
+static void ECSIInput_ReleaseData(f32 x, f32 y, u8 button)
+{
+    INPUT.dragButtons &= ~SDL_BUTTON_MASK(button);
+
+    if (INPUT.dragType != nullptr && INPUT.dragButtons == 0)
+    {
+        ECSIInput_LeaveDragOver();
+        ECSIInput_Drop(x, y, INPUT.dragType, INPUT.dragValue);
+        ECSIInput_EndDataDrag();
     }
 }
 
@@ -899,29 +926,22 @@ static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
 /// @brief Handles a release of a mouse button: it drops dragged data, ends what the window drags, and goes to the panel that got the press.
 static void ECSIInput_ReleasePointer(const SDL_MouseButtonEvent *button)
 {
-    // dragged data lands on the panel under the pointer, after its DragLeave; the panel it came from still gets its release
-    if (INPUT.dragType != nullptr)
-    {
-        ECSIInput_LeaveDragOver();
-        ECSIInput_Drop(button->x, button->y, INPUT.dragType, INPUT.dragValue);
-        ECSIInput_EndDataDrag();
-    }
+    // the panel that dragged the data gets its release after the drop
+    ECSIInput_ReleaseData(button->x, button->y, button->button);
 
     if (button->button == SDL_BUTTON_LEFT)
     {
         ECSIWindow_PointerUp();
     }
 
-    // the panel keeps the pointer until the last button it got is released
-    if (ECSIInput_PointerPanel() != nullptr && (INPUT.pointerButtons & SDL_BUTTON_MASK(button->button)) != 0)
-    {
-        ECSIInput_SendPointer(INPUT.pointerPanel, ECSPanelEventType_PointerUp, button->x, button->y, button->button, button->clicks);
-        INPUT.pointerButtons &= ~SDL_BUTTON_MASK(button->button);
+    ECSPanel panel = ECSIInput_PointerPanel();
 
-        if (INPUT.pointerButtons == 0)
-        {
-            INPUT.pointerPanel = nullptr;
-        }
+    // the panel keeps the pointer until the last button it got is released
+    if (panel != nullptr && (INPUT.pointerButtons & SDL_BUTTON_MASK(button->button)) != 0)
+    {
+        INPUT.pointerButtons &= ~SDL_BUTTON_MASK(button->button);
+        INPUT.pointerPanel = INPUT.pointerButtons == 0 ? nullptr : panel;
+        ECSIInput_SendPointer(panel, ECSPanelEventType_PointerUp, button->x, button->y, button->button, button->clicks);
     }
 }
 
@@ -1248,6 +1268,14 @@ static bool ECSIInput_IsDoubledRepeat(const SDL_Event *event)
     return INPUT.inputMethodRepeatKey != SDLK_UNKNOWN && event->key.key == INPUT.inputMethodRepeatKey;
 }
 
+/// @brief Tells whether an event is the press of a button while another one drags data, a panel or a divider, which does nothing (DESIGN 7.2).
+static bool ECSIInput_IsOtherPress(const SDL_Event *event)
+{
+    u32 dragging = INPUT.dragType != nullptr ? INPUT.dragButtons : ECSIWindow_IsDragging() ? SDL_BUTTON_LMASK
+                                                                                           : 0;
+    return event->type == SDL_EVENT_MOUSE_BUTTON_DOWN && dragging != 0 && (dragging & SDL_BUTTON_MASK(event->button.button)) == 0;
+}
+
 bool ECSIInput_Handle(const SDL_Event *event)
 {
     SDL_assert(event != nullptr);
@@ -1306,7 +1334,7 @@ bool ECSIInput_Handle(const SDL_Event *event)
     }
 
     // a move that the menus or a popup take leaves the panels
-    if (menusTake || ECSIInput_HandlePopups(event))
+    if (menusTake || ECSIInput_IsOtherPress(event) || ECSIInput_HandlePopups(event))
     {
         ECSIInput_LeavePanels(event->type == SDL_EVENT_MOUSE_MOTION);
         return true;
@@ -1408,11 +1436,12 @@ void ECSIInput_UpdateTextInput(void)
     INPUT.textArea = area;
 }
 
-/// @brief Starts dragging data, from a panel or a popup that holds the press.
-static SHUResult ECSIInput_StartDataDrag(const char *type, const ECSValue *value)
+/// @brief Starts dragging data, from a panel or a popup that holds the press of the buttons in SDL's mask.
+static SHUResult ECSIInput_StartDataDrag(const char *type, const ECSValue *value, u32 buttons)
 {
     // a new drag replaces one started before in the same press
     ECSIInput_EndDataDrag();
+    INPUT.dragButtons = buttons;
     INPUT.dragType = SDL_strdup(type);
     SHUResult result = INPUT.dragType == nullptr ? SHUResult_ErrAllocation : ECSValue_Create(&INPUT.dragValue);
     result = result || value == nullptr ? result : ECSValue_Copy(INPUT.dragValue, value);
@@ -1435,7 +1464,7 @@ SHUResult ECSPanel_StartDrag(ECSPanel panel, const char *type, const ECSValue *v
     ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
 
-    return ECSIInput_PointerPanel() != panel ? SHUResult_Err : ECSIInput_StartDataDrag(type, value);
+    return ECSIInput_PointerPanel() != panel ? SHUResult_Err : ECSIInput_StartDataDrag(type, value, INPUT.pointerButtons);
 }
 
 SHUResult ECSPopup_StartDrag(ECSPopup popup, const char *type, const ECSValue *value)
@@ -1443,5 +1472,5 @@ SHUResult ECSPopup_StartDrag(ECSPopup popup, const char *type, const ECSValue *v
     ECSILog_Check(popup != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
 
-    return ECSIInput_PointerPopup() != popup ? SHUResult_Err : ECSIInput_StartDataDrag(type, value);
+    return ECSIInput_PointerPopup() != popup ? SHUResult_Err : ECSIInput_StartDataDrag(type, value, INPUT.popupButtons);
 }
