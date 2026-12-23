@@ -57,6 +57,9 @@ SHUWUR SHUResult ECSIPopup_OpenCore(ECSPanel panel, ECSPopup *retPopup, const EC
 /// @brief Closes every open popup, as a press outside them does.
 void ECSIPopups_CloseAll(void);
 
+/// @brief Closes every open menu popup, as the core prefix does before waiting for its key.
+void ECSIPopups_CloseMenus(void);
+
 /// @brief Closes the popups whose panel closed, failed or is hidden. Call it before closed panels are destroyed, then deliver the events, so their Closed functions run while the panels live.
 void ECSIPopups_CloseHidden(void);
 

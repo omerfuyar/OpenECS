@@ -277,7 +277,7 @@ While a panel is dragged, the zones are checked in this order:
 4. In the outer quarter of a panel, at most `ecs.splitDepth` layout units deep: split toward that side.
 5. Anywhere else over a panel: group with it.
 
-On release, the matching operation is called. In small panels, the edge bands shrink so that the centre stays at least a third of the panel.
+On release, the matching operation is called.
 
 - A press on a tab or a grip starts a drag once the pointer moves `ecs.dragThreshold` layout units. A press on the empty part of a tab row drags the whole group the same way. Escape cancels the drag.
 - A drop that would change nothing is not highlighted and does nothing: a panel on its own group or next to its own tab, a whole group on itself, or a group that fills the OS window on an edge of it.
@@ -349,7 +349,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 - The keys that move focus or panels (7.5) act within the focused panel's OS window. Focusing a panel in another OS window raises that window (7.1). When an OS window gets the system's focus, the panel that had the focus last in it gets it.
 - The core's menus show in the OS window of the focused panel.
 - Switching workspaces hides the pop-out windows of the old workspace and shows those of the new one.
-- A session's `windows` list holds the main window's tree first, then one tree for each pop-out window (13.2). A pop-out window's tree also has `width` and `height`, its size in layout units. When the main window has no panels but pop-out windows do, its tree is an empty table. Positions are not saved, because Wayland does not let them be chosen.
+- A session's `windows` list holds the main window's tree first, then one tree for each pop-out window (13.2). A pop-out window's tree also has `width` and `height`, its size in layout units. A file whose main window is an empty table with pop-out windows is read with the first pop-out window moved into the main window (6.10). Positions are not saved, because Wayland does not let them be chosen.
 
 ## 7. Input, focus and keys
 
@@ -393,7 +393,7 @@ On release, the matching operation is called. In small panels, the edge bands sh
 - The prefix is the setting `ecs.prefix`. It is one key combination, never a whole modifier.
 - The keys after the prefix are the `prefix` tables of the keys tables (7.8). Each layer adds to the keys of the layers below, and `false` removes a key. So presets and the user can add keys that run service functions.
 - Plugins give their own functions keys after the prefix (7.8), below the core's settings file, so the core's keys win.
-- While the core waits for the key after the prefix, it emits `ecs.prefix` (8.4) with the focused panel and the keys with what they do now, in the order of the core's functions below, then the others by key. Like the menus (6.8), it leaves out what cannot be done now. A plugin lists them: the standard plugin keys shows them in a popup at the bottom right of the focused panel's OS window, in sections ([OpenECS-std DESIGN.md](https://github.com/omerfuyar/OpenECS-std/blob/dev/docs/DESIGN.md), the key list). When the key comes, or the prefix is cancelled, the core emits `ecs.prefix` again, that it waits no more. A key that has no function after the prefix does nothing: that event then names it, as `unknown`, with the focused panel, and the standard plugin keys says so in its popup for a moment. A key that is only a modifier is not the key after the prefix, and Escape cancels.
+- While the core waits for the key after the prefix, it emits `ecs.prefix` (8.4) with the focused panel and the keys with what they do now, in the order of the core's functions below, then the others by key. Like the menus (6.8), it leaves out what cannot be done now, and pressing a bound key whose function cannot run now ends the prefix and runs nothing. A plugin lists them: the standard plugin keys shows them in a popup at the bottom right of the focused panel's OS window, in sections ([OpenECS-std DESIGN.md](https://github.com/omerfuyar/OpenECS-std/blob/dev/docs/DESIGN.md), the key list). When the key comes, or the prefix is cancelled, the core emits `ecs.prefix` again, that it waits no more. A key that has no function after the prefix does nothing: that event then names it, as `unknown`, with the focused panel, and the standard plugin keys says so in its popup for a moment. A key that is only a modifier is not the key after the prefix, and Escape cancels.
 - The prefix and the key after it are the only key sequence the core handles.
 - The core's functions after the prefix, in the order the list shows them. Their keys are in the `prefix` table of the core's settings file (12.1).
 

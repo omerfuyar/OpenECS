@@ -2455,23 +2455,19 @@ SHUResult ECSILayout_Save(ECSValue *retWorkspaces, usz *retCurrent)
         SHU_ReturnResult(ECSValue_SetTableField(saved, "windows", &windows));
         ECSValue_SetTable(windows);
 
-        // the main window's tree first, empty if it has no panels and pop-out windows follow; a pop-out window's tree also has its size
+        // the main window's tree first, then any pop-out windows; a pop-out window's tree also has its size
         for (usz j = 0; j < arrlenu(workspace->roots); j++)
         {
             const ECSIRoot *root = workspace->roots[j];
 
-            if (root->tree == nullptr && arrlenu(workspace->roots) == 1)
+            if (root->tree == nullptr)
             {
                 break;
             }
 
             SHU_ReturnResult(ECSValue_AddListItem(windows, &field));
             ECSValue_SetTable(field);
-
-            if (root->tree != nullptr)
-            {
-                SHU_ReturnResult(ECSILayout_SaveNode(root, root->tree, field));
-            }
+            SHU_ReturnResult(ECSILayout_SaveNode(root, root->tree, field));
 
             if (j > 0)
             {

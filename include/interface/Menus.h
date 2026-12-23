@@ -98,6 +98,9 @@ bool ECSIMenus_GetItems(ECSPopupItem **retItems, const char ***retPlaces, const 
 /// @brief Checks whether the core's menus are open, which take every pointer event.
 bool ECSIMenus_IsOpen(void);
 
+/// @brief Closes the core's open menus, as the core prefix does before waiting for its key.
+void ECSIMenus_CloseAll(void);
+
 /// @brief Types text into the search of the open menus, which shows the entries of every level that match it in one list (DESIGN 6.8). A search
 /// starts with no space.
 void ECSIMenus_Type(const char *text);
