@@ -3290,27 +3290,16 @@ static int ECSIBindings_Require(lua_State *state)
         return 1;
     }
 
-    // paths are built on the Lua stack, so an error frees them
-    const char *folder = lua_tostring(state, lua_upvalueindex(3));
-    const char *module = luaL_gsub(state, name, ".", "/");
-    const char *path = lua_pushfstring(state, "%s%s.lua", folder, module);
+    lua_settop(state, 1);
+    ECSPlugin plugin = lua_touserdata(state, lua_upvalueindex(5));
 
-    if (!SDL_GetPathInfo(path, nullptr))
+    if (ECSILua_LoadModule(state, ECSIPlugin_GetName(plugin), lua_tostring(state, lua_upvalueindex(3)), name))
     {
-        path = lua_pushfstring(state, "%s%s/init.lua", folder, module);
-    }
-
-    if (SDL_GetPathInfo(path, nullptr))
-    {
-        if (luaL_loadfilex(state, path, "t") != LUA_OK)
-        {
-            return lua_error(state);
-        }
-
+        // the module's function gets its name and its path, as Lua's require gives them
         lua_pushvalue(state, lua_upvalueindex(2));
-        lua_setfenv(state, -2);
+        lua_setfenv(state, 2);
         lua_pushvalue(state, 1);
-        lua_pushstring(state, path);
+        lua_insert(state, 3);
         lua_call(state, 2, 1);
 
         // like Lua's require, a module that returns nothing gives true
@@ -3326,12 +3315,11 @@ static int ECSIBindings_Require(lua_State *state)
     }
 
     // a plugin's name gives its functions, by local name
-    lua_settop(state, 1);
     ECSPlugin provider = ECSIPlugins_Get(name);
 
     if (provider != nullptr)
     {
-        SHUResult result = ECSIServices_PushPlugin(lua_touserdata(state, lua_upvalueindex(5)), provider);
+        SHUResult result = ECSIServices_PushPlugin(plugin, provider);
         if (result)
         {
             ECSIServices_Raise(state, result, "the functions of '%s' are not available", name);
@@ -3393,18 +3381,18 @@ void ECSIBindings_Terminate(void)
     SDL_zero(BINDINGS);
 }
 
-SHUResult ECSIBindings_StartPlugin(ECSPlugin plugin, const char *folder, const char *path)
+SHUResult ECSIBindings_StartPlugin(ECSPlugin plugin, const char *folder, const char *file)
 {
     SDL_assert(plugin != nullptr);
     SDL_assert(folder != nullptr);
-    SDL_assert(path != nullptr);
+    SDL_assert(file != nullptr);
 
     lua_State *state = ECSILua_GetState();
     int top = lua_gettop(state);
 
-    if (luaL_loadfilex(state, path, "t") != LUA_OK)
+    if (!ECSILua_LoadFile(state, ECSIPlugin_GetName(plugin), folder, file))
     {
-        ECS_Log(plugin, ECSLogLevel_Error, "Cannot load '%s': %s", path, lua_tostring(state, -1));
+        ECS_Log(plugin, ECSLogLevel_Error, "Cannot load its code: %s", lua_tostring(state, -1));
         lua_settop(state, top);
         return SHUResult_ErrFile;
     }

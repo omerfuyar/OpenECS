@@ -625,7 +625,7 @@ OPENECS_EXPORT const char *ECSPath_GetKnown(ECSKnownPath path);
 /// @lua ecs.plugin.register
 OPENECS_EXPORT SHUWUR SHUResult ECSPlugin_Register(ECSPlugin plugin, const ECSPluginDesc *desc);
 
-/// @brief Lists every plugin in the plugin folders (DESIGN 9.3), loaded or not; a plugin whose manifest is not valid is reported in the log and left out. For each, a table of its name, version, description, enabled, failed, depends, a list of the names it depends on, and origin, the folder it comes from: "tool", the preset's own plugins, "user", the user's plugin folder, or "openecs", the plugins that OpenECS ships. Main thread only.
+/// @brief Lists every plugin in the plugin folders (DESIGN 9.3), loaded or not; a plugin whose manifest is not valid is reported in the log and left out. For each, a table of its name, version, description, enabled, failed, depends, a list of the names it depends on, origin, the folder it comes from: "tool", the preset's own plugins, "user", the user's plugin folder, or "openecs", the plugins that OpenECS ships, and folder, its own folder's path, ending with a separator. Main thread only.
 /// @param retList The value to fill with the list.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.plugins.list

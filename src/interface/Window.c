@@ -102,7 +102,7 @@ typedef enum ECSIColor
 
 /// @brief The window's core settings; their values are in the core's settings file. The colours come first, in the order of ECSIColor.
 static const ECSSettingDesc OPENECS_WINDOW_SETTINGS[] = {
-    {.name = "ecs.colorBackground", .type = ECSSettingType_Color, .description = "Background colour of the title bar and gaps between panels (eg. \"#1B1B1B\")"},
+    {.name = "ecs.colorBackground", .type = ECSSettingType_Color, .description = "Background colour of the title bar and gaps between panels (e.g. \"#1B1B1B\")"},
     {.name = "ecs.colorTabRow", .type = ECSSettingType_Color, .description = "Background colour of tab rows and panel headers"},
     {.name = "ecs.colorTab", .type = ECSSettingType_Color, .description = "Background colour of inactive tabs"},
     {.name = "ecs.colorTabShown", .type = ECSSettingType_Color, .description = "Background colour of the active tab"},
@@ -2192,7 +2192,7 @@ static SDL_Renderer *ECSIWindow_CreateRenderer(SDL_Window *window)
     // said once: each popup is a transparent window, which SDL's GPU API cannot present to, so a tool would say it at every tooltip
     if (renderer == nullptr && WINDOW.gpu.device != nullptr && !WINDOW.gpu.cannotPresentSaid)
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The GPU cannot present to a window (%s); it uses SDL's default renderer, and shows copies of GPU panels. Said once.", SDL_GetError());
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The GPU cannot present to a window (%s); it uses SDL's default renderer, and shows copies of GPU panels.", SDL_GetError());
         WINDOW.gpu.cannotPresentSaid = true;
     }
 
@@ -2212,7 +2212,7 @@ static void ECSIWindow_ApplyIcon(ECSIOSWindow *osWindow)
     // said once and only for debugging: many Wayland compositors take no window's icon, and show the desktop entry's
     if (!SDL_SetWindowIcon(osWindow->window, WINDOW.icon) && !WINDOW.iconRefusedSaid)
     {
-        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "The system takes no window's icon (%s); it shows its own. Said once.", SDL_GetError());
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "The system takes no window's icon (%s); it shows its own.", SDL_GetError());
         WINDOW.iconRefusedSaid = true;
     }
 }

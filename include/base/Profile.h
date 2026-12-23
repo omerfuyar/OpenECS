@@ -35,11 +35,11 @@ typedef struct ECSIProfileScope
 
 #pragma endregion Types
 
-/// @brief Finds the plugin whose folder holds a file.
-/// @param path The file's full path.
-/// @param retFolderLength Set to the length of the plugin's folder, at the start of the path.
-/// @return The plugin's name, or nullptr if no plugin's folder holds the file.
-typedef const char *(*ECSIProfileFindPluginFunction)(const char *path, usz *retFolderLength);
+/// @brief Finds the plugin of a Lua file, by the name that ECSILua_LoadFile gives the file, such as "canvas/init.lua".
+/// @param file The file's name.
+/// @param retLength Set to the length of the plugin's name and the separator after it, which the file's name starts with.
+/// @return The plugin's name, or nullptr if the file is no plugin's.
+typedef const char *(*ECSIProfileFindPluginFunction)(const char *file, usz *retLength);
 
 #pragma region Declarations
 

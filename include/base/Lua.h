@@ -176,6 +176,24 @@ lua_State *ECSILua_GetCaller(void);
 /// @return SHUResult_Ok with the results pushed, or SHUResult_Err with the error message and a stack trace pushed instead.
 SHUWUR SHUResult ECSILua_Call(lua_State *state, int argumentCount, int resultCount);
 
+/// @brief Loads a Lua file as a function, which errors and tracebacks name by its owner and its place in the folder, such as "canvas/init.lua", since
+/// LuaJIT shortens a name of 60 characters or more, as most paths in a user's folder are, to one that names no file.
+/// @param state The state, whose stack gets the function.
+/// @param owner The name before the file's, such as the plugin's whose folder it is.
+/// @param folder The folder's path, ending with a separator.
+/// @param file The file's path in the folder.
+/// @return Whether it is loaded; if not, the stack gets why instead.
+bool ECSILua_LoadFile(lua_State *state, const char *owner, const char *folder, const char *file);
+
+/// @brief Loads a module of a folder, such as "parts.shapes" from parts/shapes.lua or parts/shapes/init.lua, as ECSILua_LoadFile loads a file. Raises
+/// an error if its code cannot be loaded.
+/// @param state The state, whose stack gets the function, then the file's path.
+/// @param owner The name before the file's, such as the plugin's whose folder it is.
+/// @param folder The folder's path, ending with a separator.
+/// @param module The module's name.
+/// @return Whether the folder has the module; if not, the stack stays as it was.
+bool ECSILua_LoadModule(lua_State *state, const char *owner, const char *folder, const char *module);
+
 /// @brief Runs a data file and copies the table it returns into a value. The file runs without access to the core. Integer keys from 1 up to the first missing one become list items, and text keys named fields, in the order of their names. Other keys, and functions and other values that are not data, are skipped and reported.
 /// @param path Path of the file.
 /// @param retValue The value to set to the table.

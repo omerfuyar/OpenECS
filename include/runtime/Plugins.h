@@ -11,9 +11,9 @@
 /// @brief Runs a plugin's Lua code.
 /// @param plugin The plugin.
 /// @param folder The plugin's folder, ending with a separator, where its require finds its modules.
-/// @param path Path of its Lua file.
+/// @param file The file in the folder that its code starts in.
 /// @return SHUResult_Ok, or an error to mark the plugin failed.
-typedef SHUResult (*ECSIPluginStartLuaFunction)(ECSPlugin plugin, const char *folder, const char *path);
+typedef SHUResult (*ECSIPluginStartLuaFunction)(ECSPlugin plugin, const char *folder, const char *file);
 
 /// @brief Removes everything a failed plugin registered: panel types, settings, functions and timers.
 /// @param plugin The plugin.
@@ -100,11 +100,11 @@ SHUWUR SHUResult ECSIPlugins_SaveStates(ECSValue *states);
 /// @return The name its manifest gives.
 const char *ECSIPlugin_GetName(ECSPlugin plugin);
 
-/// @brief Finds the plugin whose folder holds a file, for the profile's Lua functions (DESIGN 3.5).
-/// @param path The file's full path.
-/// @param retFolderLength Set to the length of the plugin's folder, at the start of the path.
-/// @return The plugin's name, or nullptr if no plugin's folder holds the file.
-const char *ECSIPlugin_FindByPath(const char *path, usz *retFolderLength);
+/// @brief Finds the plugin of a Lua file by the file's name, such as "canvas/init.lua" (DESIGN 9.6), for the profile's Lua functions (3.5).
+/// @param file The file's name.
+/// @param retLength Set to the length of the plugin's name and the separator after it, which the file's name starts with.
+/// @return The plugin's name, or nullptr if the file is no plugin's.
+const char *ECSIPlugin_FindByFile(const char *file, usz *retLength);
 
 /// @brief Gets a plugin's description, from its manifest.
 /// @param plugin The plugin.

@@ -133,6 +133,7 @@ OPENECS_PLUGIN SHUResult ECSPlugin_Init(ECSPlugin plugin);
 - `include/ecs.lua` describes the `ecs` module for editors: every function's parameters, results and documentation, in LuaLS annotations. It changes with the bindings.
 - It also describes the files plugin authors write: `ecs.Manifest`, `ecs.Preset`, `ecs.Session` and `ecs.SettingsFile`. `---@type ecs.Preset` above a file's `return` gives editors completion and checks for its fields. A plugin's author adds the build's `include/` folder to `workspace.library` in the plugin's `.luarc.json`.
 - A Lua plugin's `init.lua` runs once, in a protected call. An error fails the plugin.
+- An error and its stack trace name a file by its plugin and its path in the plugin's folder, such as `canvas/parts/shapes.lua:12`, in a worker (3.4) too. LuaJIT shortens a name of 60 characters or more, so a full path in a user's folder would name no file. `ecs.plugins.list` gives each plugin's folder (9.10), where such a name is found.
 
 ### 9.7 Lifecycle
 
@@ -155,7 +156,7 @@ OPENECS_PLUGIN SHUResult ECSPlugin_Init(ECSPlugin plugin);
 
 ### 9.10 Enabling and disabling plugins
 
-- A plugin that loaded is enabled. While OpenECS runs, `ECSPlugins_Disable(name)` and `ECSPlugins_Enable(name)` disable and enable it, and `ECSPlugins_List` lists every plugin in the plugin folders (9.3), loaded or not, each with the folder it comes from: the tool's own, the user's or OpenECS's (9.3); a plugin whose manifest is not valid (9.2) is reported in the log and left out. Lua: `ecs.plugins.disable`, `ecs.plugins.enable` and `ecs.plugins.list`.
+- A plugin that loaded is enabled. While OpenECS runs, `ECSPlugins_Disable(name)` and `ECSPlugins_Enable(name)` disable and enable it, and `ECSPlugins_List` lists every plugin in the plugin folders (9.3), loaded or not, each with its own folder and with where it comes from: the tool's own plugins, the user's or OpenECS's (9.3); a plugin whose manifest is not valid (9.2) is reported in the log and left out. Lua: `ecs.plugins.disable`, `ecs.plugins.enable` and `ecs.plugins.list`.
 - The change happens when the current pass of the main loop ends, so no plugin's code is running, and a plugin may disable itself. Then the core emits `ecs.pluginsChanged`.
 - A plugin that an enabled plugin depends on is not disabled: the core reports it, and names a plugin that depends on it. So the plugins that use a plugin are disabled before it, and no enabled plugin holds a function or an object of a disabled one.
 - The core asks about the unsaved work in the plugin's panels (4.5); Cancel keeps it enabled. Then every popup closes, and:

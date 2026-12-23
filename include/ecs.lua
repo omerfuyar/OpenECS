@@ -679,6 +679,7 @@ function ecs.app.quit() end
 ---@field failed boolean Its code failed to start.
 ---@field depends string[] The names of the plugins it depends on.
 ---@field origin "tool"|"user"|"openecs" The folder it comes from: the preset's own plugins, the user's plugin folder, or the plugins that OpenECS ships.
+---@field folder string Its own folder's path, ending with a separator.
 
 ---@class ecs.plugins
 ecs.plugins = {}

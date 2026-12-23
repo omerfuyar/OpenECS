@@ -210,11 +210,11 @@ static int ECSIProfile_CompareSamples(const void *first, const void *second)
 /// @brief Fills a list's item with a Lua function: its name from its plugin's folder, its plugin, its samples and its seconds.
 static SHUResult ECSIProfile_SetFunction(ECSValue *item, const ECSIProfileFunctionSamples *function)
 {
-    usz folder = 0;
-    const char *plugin = PROFILE.FindPlugin != nullptr ? PROFILE.FindPlugin(function->key, &folder) : nullptr;
+    usz length = 0;
+    const char *plugin = PROFILE.FindPlugin != nullptr ? PROFILE.FindPlugin(function->key, &length) : nullptr;
     ECSValue *field = nullptr;
     SHU_ReturnResult(ECSValue_SetTableField(item, "name", &field));
-    SHU_ReturnResult(ECSValue_SetString(field, function->key + (plugin != nullptr ? folder : 0)));
+    SHU_ReturnResult(ECSValue_SetString(field, function->key + (plugin != nullptr ? length : 0)));
     SHU_ReturnResult(ECSValue_SetTableField(item, "plugin", &field));
     SHU_ReturnResult(ECSValue_SetString(field, plugin != nullptr ? plugin : "ecs"));
     SHU_ReturnResult(ECSValue_SetTableField(item, "samples", &field));
