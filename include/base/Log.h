@@ -18,6 +18,16 @@
         }                                                                          \
     } while (0)
 
+/// @brief Checks that a public function which is for the main thread only runs there, as ECSILog_Check does. It comes before the function's other checks.
+#define ECSILog_CheckMainThread(...)                                                                                       \
+    do                                                                                                                     \
+    {                                                                                                                      \
+        if (!ECS_Check(nullptr, SDL_IsMainThread(), "%s runs on the main thread only; use ECS_RunOnMainThread", __func__)) \
+        {                                                                                                                  \
+            return __VA_ARGS__;                                                                                            \
+        }                                                                                                                  \
+    } while (0)
+
 /// @brief A line of the log that waits for the main loop, which emits it as ecs.logged.
 typedef struct ECSILogLine
 {

@@ -136,7 +136,11 @@ void ECSIDialogs_Terminate(void)
 
 SHUResult ECSDialog_Show(ECSPlugin plugin, const ECSDialogDesc *desc)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(desc != nullptr && desc->Done != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(desc->filters != nullptr || desc->filterCount == 0, SHUResult_ErrAssertion);
+
     return ECSIDialogs_Show(plugin, desc);
 }
 
@@ -423,6 +427,7 @@ static i32 ECSIDialogs_Ask(const char *title, const char *message, const char *c
 
 SHUResult ECSDialog_ShowMessage(const char *title, const char *message, const char *const *buttons, usz buttonCount, usz *retButton)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(title != nullptr && message != nullptr && retButton != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(buttons != nullptr && buttonCount > 0, SHUResult_ErrAssertion);
 

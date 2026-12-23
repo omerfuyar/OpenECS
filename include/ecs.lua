@@ -628,12 +628,12 @@ ecs.workspace = {}
 function ecs.workspace.getCount() end
 
 ---Gives the workspace that shows.
----@return integer number The shown workspace, from 1.
+---@return integer number The shown workspace, from 1; 0 while the tool starts, before its workspaces are there.
 function ecs.workspace.getCurrent() end
 
 ---Gives a workspace's name.
----@param number integer From 1.
----@return string? name The workspace's name, or nil if there is no such workspace.
+---@param number integer From 1 to 10; another is a misuse (ecs.check).
+---@return string? name The workspace's name, or nil if no workspace has the number.
 function ecs.workspace.getName(number) end
 
 ---A workspace, as ecs.workspace.list gives it.
@@ -645,8 +645,9 @@ function ecs.workspace.getName(number) end
 ---@return ecs.WorkspaceEntry[] workspaces In the order of their numbers.
 function ecs.workspace.list() end
 
----Shows a workspace. Keys run it as ecs.workspace.switch1 to switch10.
----@param number integer From 1.
+---Shows a workspace. Keys run it as ecs.workspace.switch1 to switch10. A number that no workspace has makes an empty one, which goes again once
+---another is shown, unless a panel was put in it.
+---@param number integer From 1 to 10; another is a misuse (ecs.check).
 function ecs.workspace.switch(number) end
 
 -- App
@@ -996,7 +997,8 @@ ecs.clipboard = {}
 
 ---Puts text on the system's clipboard.
 ---@param text string The text, UTF-8.
----@return boolean ok true if the clipboard took the text.
+---@return true|nil ok true if the clipboard took the text.
+---@return string? message Why it did not.
 function ecs.clipboard.setText(text) end
 
 ---Gives the text on the system's clipboard.
@@ -1006,12 +1008,14 @@ function ecs.clipboard.getText() end
 ---Puts data of a type on the system's clipboard, such as a PNG image.
 ---@param mimeType string Such as "image/png".
 ---@param bytes string|string.buffer|ffi.cdata* The data.
----@return boolean ok true if the clipboard took the data.
+---@return true|nil ok true if the clipboard took the data.
+---@return string? message Why it did not.
 function ecs.clipboard.setData(mimeType, bytes) end
 
 ---Gives the clipboard's data of a type.
 ---@param mimeType string Such as "image/png".
 ---@return string? bytes The data, or nil if the clipboard holds none of that type.
+---@return string? message Why there is none.
 function ecs.clipboard.getData(mimeType) end
 
 -- Paths
@@ -1063,6 +1067,7 @@ function ecs.dialog.show(desc, done) end
 ---@param message string The message.
 ---@param buttons? string[] { "OK" } if missing.
 ---@return integer? button The pressed button's position, from 1; nil if the dialog cannot be shown.
+---@return string? message Why it cannot be shown.
 function ecs.dialog.showMessage(title, message, buttons) end
 
 -- Files: the shapes of manifests, presets, sessions and settings files, for editors. Write ---@type ecs.Manifest, for example, above the file's return.

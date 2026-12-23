@@ -832,9 +832,11 @@ static int ECSITest_Panel(lua_State *state)
         lua_setfield(state, -2, "badgeColor");
     }
 
+    // what the panel's place shows (DESIGN 9.10)
     if (panel->fault != nullptr || panel->type == nullptr)
     {
-        lua_pushstring(state, panel->fault != nullptr ? panel->fault : "the panel's type is missing");
+        const char *why = panel->fault != nullptr ? panel->fault : ECSIPlugins_GetMisuse(panel->typeName);
+        lua_pushstring(state, why != nullptr ? why : "the panel's type is missing");
         lua_setfield(state, -2, "fault");
     }
 

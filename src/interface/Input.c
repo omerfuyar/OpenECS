@@ -1461,6 +1461,7 @@ static SHUResult ECSIInput_StartDataDrag(const char *type, const ECSValue *value
 
 SHUResult ECSPanel_StartDrag(ECSPanel panel, const char *type, const ECSValue *value)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
 
@@ -1469,6 +1470,7 @@ SHUResult ECSPanel_StartDrag(ECSPanel panel, const char *type, const ECSValue *v
 
 SHUResult ECSPopup_StartDrag(ECSPopup popup, const char *type, const ECSValue *value)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(popup != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
 

@@ -314,6 +314,8 @@ void ECSIPath_Terminate(void)
 
 const char *ECSPath_GetData(void)
 {
+    ECSILog_CheckMainThread(nullptr);
+
     // the folder is made when it is first asked for, so a tool whose plugins keep nothing has none
     if (PATHS.data != nullptr && !PATHS.made)
     {

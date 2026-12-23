@@ -740,6 +740,7 @@ char *ECSIKeys_BoundTextOf(const char *panelType, const char *function)
 
 SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope, const char *key, const char *function)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(key != nullptr && function != nullptr, SHUResult_ErrAssertion);
 
@@ -803,7 +804,7 @@ SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope, const char *key, cons
 SHUResult ECSKey_List(ECSValue *retList)
 {
     ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
 
     ECSIKeysTable tables[OPENECS_KEYS_TABLE_COUNT];
     ECSIKeys_GetTables(tables);
@@ -848,7 +849,7 @@ SHUResult ECSKey_List(ECSValue *retList)
 SHUResult ECSKey_Set(const char *scope, const char *key, const ECSValue *function)
 {
     ECSILog_Check(key != nullptr, SHUResult_ErrAssertion);
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
 
     u32 code = 0;
     u32 modifiers = 0;
@@ -873,6 +874,6 @@ SHUResult ECSKey_Set(const char *scope, const char *key, const ECSValue *functio
 SHUResult ECSKey_ListFunctions(ECSValue *retList)
 {
     ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     return ECSIServices_ListBindable(retList);
 }

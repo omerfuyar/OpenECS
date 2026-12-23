@@ -2491,6 +2491,7 @@ SHUResult ECSILayout_Save(ECSValue *retWorkspaces, usz *retCurrent)
 
 SHUResult ECSLayout_Open(ECSPlugin plugin, ECSPanel *retPanel, const char *type, const ECSValue *state, ECSPanel target, ECSZone zone)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(retPanel != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
@@ -2542,6 +2543,7 @@ SHUResult ECSLayout_Open(ECSPlugin plugin, ECSPanel *retPanel, const char *type,
 
 SHUResult ECSLayout_Move(ECSPanel panel, ECSPanel target, ECSZone zone)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(target != nullptr || zone == ECSZone_Window, SHUResult_ErrAssertion);
 
@@ -2591,6 +2593,7 @@ SHUResult ECSLayout_Move(ECSPanel panel, ECSPanel target, ECSZone zone)
 
 bool ECSLayout_Close(ECSPanel panel)
 {
+    ECSILog_CheckMainThread(false);
     ECSILog_Check(panel != nullptr, false);
 
     if (!ECSILayout_CheckUnfrozen() || !ECSILayout_HasPanel(panel) || !ECSIPanels_ConfirmClose(&panel, 1, false))
@@ -2604,6 +2607,7 @@ bool ECSLayout_Close(ECSPanel panel)
 
 void ECSLayout_Focus(ECSPanel panel)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(panel != nullptr);
 
     ECSIWorkspace *workspace = nullptr;
@@ -2622,6 +2626,8 @@ void ECSLayout_Focus(ECSPanel panel)
 
 ECSPanel ECSLayout_FindPanel(u32 id)
 {
+    ECSILog_CheckMainThread(nullptr);
+
     // every panel is in a group, so a search of every workspace finds it
     ECSPanel *panels = ECSILayout_GetPanels();
     ECSPanel found = nullptr;
@@ -2664,6 +2670,7 @@ ECSPanel ECSILayout_FindByTypeInCurrent(const char *type)
 
 ECSPanel ECSLayout_FindByType(const char *type)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(type != nullptr, nullptr);
 
     ECSPanel found = ECSILayout_FindByTypeInCurrent(type);
@@ -2686,6 +2693,7 @@ ECSPanel ECSLayout_FindByType(const char *type)
 
 SHUResult ECSLayout_OpenOrFocus(ECSPlugin plugin, ECSPanel *retPanel, const char *type)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr && retPanel != nullptr && type != nullptr, SHUResult_ErrAssertion);
 
     // only the current workspace: a closed panel reopens here rather than jumping to another workspace (DESIGN 6.8)
@@ -2702,6 +2710,7 @@ SHUResult ECSLayout_OpenOrFocus(ECSPlugin plugin, ECSPanel *retPanel, const char
 
 usz ECSPanel_GetWorkspace(ECSPanel panel)
 {
+    ECSILog_CheckMainThread(0);
     ECSILog_Check(panel != nullptr, 0);
 
     usz found = 0;
@@ -2728,28 +2737,49 @@ usz ECSPanel_GetWorkspace(ECSPanel panel)
 
 ECSPanel ECSLayout_GetFocus(void)
 {
+    ECSILog_CheckMainThread(nullptr);
+
     return ECSILayout_GetFocus();
 }
 
 usz ECSWorkspace_GetCount(void)
 {
+    ECSILog_CheckMainThread(0);
+
     return arrlenu(LAYOUT.workspaces);
 }
 
 usz ECSWorkspace_GetCurrent(void)
 {
+    ECSILog_CheckMainThread(0);
+
     ECSIWorkspace *workspace = ECSILayout_GetCurrent();
     return workspace == nullptr ? 0 : workspace->number;
 }
 
+/// @brief Checks the number of a workspace that a plugin gives, from 1 to OPENECS_WORKSPACE_LIMIT.
+/// @return true if it is one, whether a workspace has it or not; else a misuse was reported.
+static bool ECSILayout_CheckNumber(usz number)
+{
+    return ECS_Check(nullptr, number >= 1 && number <= OPENECS_WORKSPACE_LIMIT, "A workspace's number is from 1 to %d, not %zu.", OPENECS_WORKSPACE_LIMIT, (size_t)number);
+}
+
 const char *ECSWorkspace_GetName(usz number)
 {
+    ECSILog_CheckMainThread(nullptr);
+
+    if (!ECSILayout_CheckNumber(number))
+    {
+        return nullptr;
+    }
+
     usz index = ECSILayout_WorkspaceIndexOf(number);
     return index == SIZE_MAX ? nullptr : LAYOUT.workspaces[index].name;
 }
 
 SHUResult ECSWorkspace_List(ECSValue *retList)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
 
     ECSValue_SetTable(retList);
@@ -2771,7 +2801,9 @@ SHUResult ECSWorkspace_List(ECSValue *retList)
 
 void ECSWorkspace_Switch(usz number)
 {
-    if (number == 0 || number > OPENECS_WORKSPACE_LIMIT || arrlenu(LAYOUT.workspaces) == 0)
+    ECSILog_CheckMainThread();
+
+    if (!ECSILayout_CheckNumber(number) || arrlenu(LAYOUT.workspaces) == 0)
     {
         return;
     }

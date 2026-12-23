@@ -61,13 +61,7 @@ SHUWUR SHUResult ECSILua_GetValue(lua_State *state, int index, ECSValue *retValu
 /// @param value The value, or nullptr for nil.
 void ECSILua_PushValue(lua_State *state, const ECSValue *value);
 
-/// @brief Raises a Lua argument error if a field of a table is neither a function nor nil. Check every field before allocating, then reference them.
-/// @param state The state.
-/// @param index Index of the table.
-/// @param name Name of the field.
-void ECSILua_CheckFunctionField(lua_State *state, int index, const char *name);
-
-/// @brief Takes a registry reference to a function field of a table, which ECSILua_CheckFunctionField checked.
+/// @brief Takes a registry reference to a function field of a table, which ECSILua_OptFunctionField checked.
 /// @param state The state.
 /// @param index Index of the table.
 /// @param name Name of the field.
@@ -149,6 +143,45 @@ void ECSILua_CheckType(lua_State *state, int argument, int type);
 void ECSILua_CheckAny(lua_State *state, int argument);
 void *ECSILua_CheckUdata(lua_State *state, int argument, const char *typeName);
 int ECSILua_CheckOption(lua_State *state, int argument, const char *fallback, const char *const options[]);
+
+/// @brief Reads an argument that is a list of texts.
+/// @param retTexts The texts, valid while the table holds them, in an array that a nullptr ends, to free with SDL_free; nullptr for an empty list.
+/// @return How many texts there are.
+usz ECSILua_CheckStrings(lua_State *state, int argument, const char ***retTexts);
+
+/// @brief The checks of a field of a table that a function takes, such as a description. A wrong field is a misuse that names it: "bad field 'name' in a
+/// table given to 'registerType' (string expected, got nil)". They leave the stack as it was. Check every field before allocating, as a misuse raises an error.
+/// @param state The state.
+/// @param index Index of the table.
+/// @param name Name of the field.
+/// @return The field. A text is the table's own, so it must be a string, not a number, and stays valid while the table holds it.
+const char *ECSILua_CheckStringField(lua_State *state, int index, const char *name);
+const char *ECSILua_OptStringField(lua_State *state, int index, const char *name, const char *fallback);
+i64 ECSILua_OptIntegerField(lua_State *state, int index, const char *name, i64 fallback);
+f64 ECSILua_OptNumberField(lua_State *state, int index, const char *name, f64 fallback);
+bool ECSILua_OptBoolField(lua_State *state, int index, const char *name, bool fallback);
+
+/// @brief Checks a field that is one of some texts, as ECSILua_CheckOption checks an argument.
+/// @param fallback The text of a missing field, or nullptr if the field must be there.
+/// @param options The texts, which a nullptr ends.
+/// @return The position of the field's text among the options.
+int ECSILua_CheckOptionField(lua_State *state, int index, const char *name, const char *fallback, const char *const options[]);
+
+/// @brief Checks a field that is a function or nil. ECSILua_ReferenceFunctionField takes it.
+/// @return Whether it is a function.
+bool ECSILua_OptFunctionField(lua_State *state, int index, const char *name);
+
+/// @brief Pushes a field that is a table or nil.
+/// @return Whether it is a table. The field stays on the stack either way.
+bool ECSILua_PushTableField(lua_State *state, int index, const char *name);
+
+/// @brief Reads a field that is a list of texts or nil, as ECSILua_CheckStrings reads an argument.
+usz ECSILua_OptStringsField(lua_State *state, int index, const char *name, const char ***retTexts);
+
+/// @brief Raises the misuse of a wrong field, for a check of its own.
+/// @param name Name of the field.
+/// @param message What is wrong with it.
+[[noreturn]] void ECSILua_FieldError(lua_State *state, const char *name, const char *message);
 #define ECSILua_ArgCheck(state, condition, argument, message) ((void)((condition) || (ECSILua_ArgError((state), (argument), (message)), 0)))
 
 /// @brief Gives where Lua's wrappers of C functions write the function they call through the FFI, or nullptr between their calls (DESIGN 10.4).

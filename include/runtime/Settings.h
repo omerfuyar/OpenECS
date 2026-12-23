@@ -90,15 +90,9 @@ void ECSISettings_Terminate(void);
 
 /// @brief Declares a setting of the core. Its name starts with "ecs.", and its default is its value in the core's settings file, or else in the file's dark theme; the description's default fields are not used.
 /// @param desc Description of the setting.
-/// @return SHUResult_Ok, SHUResult_ErrBadData if the description is invalid, the name is taken, or the core's settings file gives no value of the setting's type, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the description is invalid, the name is taken, or the file's value is not of the setting's type,
+/// SHUResult_ErrBadData if the file gives none, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISettings_DeclareCore(const ECSSettingDesc *desc);
-
-/// @brief Declares a plugin's setting, like ECSSetting_Declare, with its default given as a value. The Bindings module uses it for Lua.
-/// @param plugin The plugin that owns the setting.
-/// @param desc Description of the setting; its default fields are ignored if defaultValue is given, except the choices.
-/// @param defaultValue The default, or nullptr to take it from the description.
-/// @return SHUResult_Ok, SHUResult_ErrBadData if the description or the default is invalid or the name is taken, or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSISettings_DeclarePlugin(ECSPlugin plugin, const ECSSettingDesc *desc, const ECSValue *defaultValue);
 
 /// @brief Removes from a table of settings the values of the wrong type for a declared setting, which the settings ignore, so a session that keeps them
 /// does not keep them: it is written without them.

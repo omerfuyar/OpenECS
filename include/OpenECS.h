@@ -452,12 +452,13 @@ typedef struct ECSSettingDesc
     ECSSettingType type;
     const char *description; // one line, for the settings window
     bool hidden;             // hidden from the settings window, such as internal run-only state
-    // the default, in the field of the setting's type; a list or table setting starts empty
+    // the default, in the field of the setting's type
     bool defaultBool;
     i64 defaultInteger;
     f64 defaultNumber;
-    const char *defaultString;  // string, path, folder, choice, key and color settings
-    const char *const *choices; // choice settings: the allowed strings, ending with nullptr
+    const char *defaultString;    // string, path, folder, choice, key and color settings
+    const ECSValue *defaultValue; // any setting: the default as a value, in place of the fields above; without one, a list or table setting starts empty
+    const char *const *choices;   // choice settings: the allowed strings, ending with nullptr
     // integer and number settings: the least and the greatest value that the setting takes, both 0 for no limits; INFINITY leaves a side open
     f64 min;
     f64 max;
@@ -562,39 +563,39 @@ OPENECS_PLUGIN SHUResult ECSPlugin_Init(ECSPlugin plugin);
 /// @lua none: the field ecs.plugin.folder
 OPENECS_EXPORT const char *ECSPlugin_GetFolder(ECSPlugin plugin);
 
-/// @brief Tells whether a character separates the folders of a path: '/', or on Windows '\' too.
+/// @brief Tells whether a character separates the folders of a path: '/', or on Windows '\' too. Thread-safe.
 /// @param character The character.
 /// @return true if it is a separator.
 /// @lua none: Lua code gives paths to the functions that take them
 OPENECS_EXPORT bool ECSPath_IsSeparator(char character);
 
-/// @brief Tells whether a path is absolute: it starts with a separator, or on Windows with a drive, such as C:\ or C:/.
+/// @brief Tells whether a path is absolute: it starts with a separator, or on Windows with a drive, such as C:\ or C:/. Thread-safe.
 /// @param path The path.
 /// @return true if it is absolute.
 /// @lua none: Lua code gives paths to the functions that take them
 OPENECS_EXPORT bool ECSPath_IsAbsolute(const char *path);
 
-/// @brief Finds the last separator of a path.
+/// @brief Finds the last separator of a path. Thread-safe.
 /// @param path The path.
 /// @return The separator in the path, or nullptr if it has none.
 /// @lua none: Lua code gives paths to the functions that take them
 OPENECS_EXPORT const char *ECSPath_FindLastSeparator(const char *path);
 
 /// @brief Makes a path absolute and plain: a relative path starts at the program's folder; / separates its folders, the . and .. it
-/// passes through are left out, and it ends with / only when it ended with a separator, so two paths of one file compare equal.
+/// passes through are left out, and it ends with / only when it ended with a separator, so two paths of one file compare equal. Thread-safe.
 /// @param retFullPath The absolute path. Free it with ECSPath_Free.
 /// @param path The path.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.path.full
 OPENECS_EXPORT SHUWUR SHUResult ECSPath_GetFull(char **retFullPath, const char *path);
 
-/// @brief Frees a path that ECSPath_GetFull gave.
+/// @brief Frees a path that ECSPath_GetFull gave. Thread-safe.
 /// @param path The path, or nullptr.
 /// @lua none: Lua code gives paths to the functions that take them
 OPENECS_EXPORT void ECSPath_Free(char *path);
 
 /// @brief Gets the tool's data folder, where its plugins keep what they make or download for the tool, such as runtimes: data/ in the tool's
-/// folder of OpenECS's folder (DESIGN 16). Every plugin of the tool shares it; it is made when this is first called.
+/// folder of OpenECS's folder (DESIGN 16). Every plugin of the tool shares it; it is made when this is first called. Main thread only.
 /// @return The folder, full as ECSPath_GetFull makes it and ending with /, valid until the program exits; or nullptr if there is no folder for OpenECS,
 /// as when neither XDG_DATA_HOME nor HOME is set, or it cannot be made.
 /// @lua ecs.path.data
@@ -612,7 +613,7 @@ typedef enum ECSKnownPath
     ECSKnownPath_Count,
 } ECSKnownPath;
 
-/// @brief Gives a folder or a file of OpenECS (DESIGN 16), such as for a launcher that opens it in the system's file manager.
+/// @brief Gives a folder or a file of OpenECS (DESIGN 16), such as for a launcher that opens it in the system's file manager. Main thread only.
 /// @param path Which one.
 /// @return Its path, a folder's ending with a separator, valid while OpenECS runs; nullptr if there is none, as OpenECS's own folders in a test.
 /// @lua ecs.path.known, which names it "openecs", "presets", "plugins", "tool", "install" or "log"
@@ -710,6 +711,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECS_RunOnMainThread(ECSTaskFunction function, vo
 
 /// @brief Registers a panel type. The core copies the description and its texts. Each name in redrawOn is matched when an event is emitted, so the event
 /// may be declared later or never; an event declared now by a plugin that the type's plugin does not depend on is a misuse, as ECSEvent_Subscribe's is.
+/// Main thread only.
 /// @param plugin The plugin that provides the panel type.
 /// @param desc Description of the panel type, with its local name; the core adds the plugin's name and a dot.
 /// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the description is invalid, or SHUResult_ErrAllocation.
@@ -737,7 +739,8 @@ OPENECS_EXPORT const char *ECSMenu_GetSearch(void);
 /// @lua ecs.panel.listTypes
 OPENECS_EXPORT SHUWUR SHUResult ECSPanelType_List(ECSValue *retList);
 
-/// @brief Creates a nil value, for a plugin that passes a value to the core or to a service. Main thread only.
+/// @brief Creates a nil value, for a plugin that passes a value to the core or to a service. Main thread only, as every function that reads or changes
+/// a value is.
 /// @param retValue The new value. Destroy it with ECSValue_Destroy.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 OPENECS_EXPORT SHUWUR SHUResult ECSValue_Create(ECSValue **retValue);
@@ -1094,13 +1097,13 @@ OPENECS_EXPORT ECSPanel ECSLayout_FindByType(const char *type);
 OPENECS_EXPORT usz ECSWorkspace_GetCount(void);
 
 /// @brief Gets the current workspace. Main thread only.
-/// @return Its number; workspaces are numbered from 1.
+/// @return Its number; workspaces are numbered from 1. 0 while the tool starts, before its workspaces are there.
 /// @lua ecs.workspace.getCurrent
 OPENECS_EXPORT usz ECSWorkspace_GetCurrent(void);
 
 /// @brief Gets a workspace's name. Main thread only.
-/// @param number Number of the workspace, starting at 1.
-/// @return The name, or nullptr if there is no such workspace. Valid until the workspace goes away.
+/// @param number Number of the workspace, from 1 to 10; another is a misuse.
+/// @return The name, or nullptr if no workspace has the number. Valid until the workspace goes away.
 /// @lua ecs.workspace.getName
 OPENECS_EXPORT const char *ECSWorkspace_GetName(usz number);
 
@@ -1112,7 +1115,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSWorkspace_List(ECSValue *retList);
 
 /// @brief Switches to a workspace. Main thread only.
 /// @param number Number of the workspace, from 1 to 10: ECSWorkspace_Switch(10) switches to workspace 10. A number that no workspace has makes an empty one, which goes
-/// again once another is shown, unless a panel was put in it. Ignored for a number out of that range.
+/// again once another is shown, unless a panel was put in it. A number out of that range is a misuse.
 /// @lua ecs.workspace.switch
 OPENECS_EXPORT void ECSWorkspace_Switch(usz number);
 
@@ -1150,6 +1153,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSApp_OpenURL(const char *url);
 
 /// @brief Tells whether OpenECS runs fresh, started with --fresh (DESIGN 13.6): its folder is an empty temporary one, removed at quit, so nothing of the user's is read
 /// and nothing the run keeps lasts. A plugin that keeps files of its own elsewhere, such as in a project, neither reads nor writes them in a fresh run.
+/// Main thread only.
 /// @return true in a fresh run.
 /// @lua ecs.app.isFresh
 OPENECS_EXPORT bool ECSApp_IsFresh(void);
@@ -1272,7 +1276,7 @@ OPENECS_EXPORT ECSCursor ECSPanel_GetCursor(ECSPanel panel);
 /// @lua panel.unsaved
 OPENECS_EXPORT bool ECSPanel_GetUnsaved(ECSPanel panel);
 
-/// @brief Asks the core to draw the panel again.
+/// @brief Asks the core to draw the panel again. Main thread only.
 /// @param panel Panel to draw.
 /// @lua panel:redraw
 OPENECS_EXPORT void ECSPanel_Redraw(ECSPanel panel);
@@ -1323,13 +1327,13 @@ OPENECS_EXPORT void *ECSGpu_GetDevice(void);
 /// @lua none: Lua gives colours as these texts, and services with color parameters read them
 OPENECS_EXPORT bool ECSColor_Parse(const char *text, ECSColor *retColor);
 
-/// @brief Gets the panel's title, shown in its tab.
+/// @brief Gets the panel's title, shown in its tab. Main thread only.
 /// @param panel Panel to read.
 /// @return The title. Valid until the title changes.
 /// @lua panel.title
 OPENECS_EXPORT const char *ECSPanel_GetTitle(ECSPanel panel);
 
-/// @brief Sets the panel's title, shown in its tab. The core copies the text.
+/// @brief Sets the panel's title, shown in its tab. The core copies the text. Main thread only.
 /// @param panel Panel to change.
 /// @param title New title.
 /// @lua panel.title
@@ -1553,13 +1557,13 @@ OPENECS_EXPORT void ECSPanel_HideTooltip(ECSPanel panel);
 /// @lua popup:hideTooltip
 OPENECS_EXPORT void ECSPopup_HideTooltip(ECSPopup popup);
 
-/// @brief Gets the type of dragged or dropped data.
+/// @brief Gets the type of dragged or dropped data. Main thread only.
 /// @param data The data of a DragOver or Drop event.
 /// @return The type, such as "color". Valid during the event.
 /// @lua none: a Lua panel's dragOver and drop events have the field dataType.
 OPENECS_EXPORT const char *ECSDropData_GetType(ECSDropData data);
 
-/// @brief Gets dragged or dropped data.
+/// @brief Gets dragged or dropped data. Main thread only.
 /// @param data The data of a DragOver or Drop event.
 /// @return The value; a nil value if the drag gave none. Valid during the event.
 /// @lua none: a Lua panel's dragOver and drop events have the field value.

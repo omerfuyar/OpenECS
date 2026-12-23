@@ -685,6 +685,7 @@ static SHUResult ECSIApp_WritePluginDefinitions(ECSPlugin plugin, void *data)
 
 const char *ECSPath_GetKnown(ECSKnownPath path)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(path >= 0 && path < ECSKnownPath_Count, nullptr);
 
     switch (path)
@@ -708,6 +709,7 @@ const char *ECSPath_GetKnown(ECSKnownPath path)
 
 SHUResult ECSApp_OpenURL(const char *url)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(url != nullptr, SHUResult_ErrAssertion);
 
     // a test opens no program of the system's, which would outlive it
@@ -728,6 +730,8 @@ SHUResult ECSApp_OpenURL(const char *url)
 
 void ECSApp_Quit(void)
 {
+    ECSILog_CheckMainThread();
+
     // the main loop asks about unsaved work, as when the system or the main window's close button asks to quit
     SDL_Event event = {.type = SDL_EVENT_QUIT};
     SDL_PushEvent(&event);
@@ -1037,6 +1041,8 @@ int ECSIApp_Clean(const ECSIArguments *arguments)
 
 bool ECSApp_IsFresh(void)
 {
+    ECSILog_CheckMainThread(false);
+
     return APP.fresh;
 }
 
@@ -1399,17 +1405,25 @@ static SHUResult ECSIApp_RequestPlugin(const char *name, bool enable, bool reloa
 
 SHUResult ECSPlugins_Enable(const char *name)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+
     return ECSIApp_RequestPlugin(name, true, false);
 }
 
 SHUResult ECSPlugins_Disable(const char *name)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+
     return ECSIApp_RequestPlugin(name, false, false);
 }
 
 SHUResult ECSPlugins_Reload(const char *name)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+
     return ECSIApp_RequestPlugin(name, false, true);
 }
 
@@ -1460,6 +1474,7 @@ static void ECSIApp_ReadReloadSettings(void *data)
 
 SHUResult ECSPlugins_List(ECSValue *retList)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
     return ECSIPlugins_List(APP.pluginFolders, APP.pluginOrigins, APP.pluginFolderCount, retList);
 }

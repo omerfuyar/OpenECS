@@ -496,7 +496,7 @@ void ECSIProfile_Terminate(void)
 SHUResult ECSProfile_Get(ECSValue *retProfile)
 {
     ECSILog_Check(retProfile != nullptr, SHUResult_ErrAssertion);
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
 
     if (!PROFILE.on)
     {

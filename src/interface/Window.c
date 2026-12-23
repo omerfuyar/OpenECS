@@ -3153,6 +3153,8 @@ void ECSIWindow_Terminate(void)
 
 void *ECSGpu_GetDevice(void)
 {
+    ECSILog_CheckMainThread(nullptr);
+
     return WINDOW.gpu.device;
 }
 
@@ -3839,6 +3841,7 @@ const ECSIDrawnTitleItem *ECSIWindow_GetTitleBar(usz number, usz *retCount)
 
 void ECSPanel_GetPlace(ECSPanel panel, ECSPanelPlace *retPlace)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(panel != nullptr && retPlace != nullptr);
 
     *retPlace = (ECSPanelPlace){0};

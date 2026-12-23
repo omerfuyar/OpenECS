@@ -56,6 +56,7 @@ void ECSIClipboard_Terminate(void)
 
 SHUResult ECSClipboard_SetText(const char *text)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(text != nullptr, SHUResult_ErrAssertion);
 
     ECSIClipboard_Forget();
@@ -71,6 +72,8 @@ SHUResult ECSClipboard_SetText(const char *text)
 
 const char *ECSClipboard_GetText(void)
 {
+    ECSILog_CheckMainThread("");
+
     ECSIClipboard_Forget();
     CLIPBOARD.held = SDL_GetClipboardText();
     return CLIPBOARD.held == nullptr ? "" : CLIPBOARD.held;
@@ -78,6 +81,7 @@ const char *ECSClipboard_GetText(void)
 
 SHUResult ECSClipboard_SetData(const char *mimeType, SHUSliceView data)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(mimeType != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(data.data != nullptr || data.size == 0, SHUResult_ErrAssertion);
 
@@ -111,6 +115,7 @@ SHUResult ECSClipboard_SetData(const char *mimeType, SHUSliceView data)
 
 SHUResult ECSClipboard_GetData(const char *mimeType, SHUSlice *retData)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(mimeType != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(retData != nullptr, SHUResult_ErrAssertion);
 

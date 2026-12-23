@@ -620,20 +620,6 @@ void ECSILua_PushValue(lua_State *state, const ECSValue *value)
     ECSILua_Push(state, value);
 }
 
-void ECSILua_CheckFunctionField(lua_State *state, int index, const char *name)
-{
-    SDL_assert(state != nullptr);
-    SDL_assert(name != nullptr);
-
-    int type = lua_getfield(state, index, name);
-    if (type != LUA_TFUNCTION && type != LUA_TNIL)
-    {
-        luaL_typerror(state, index, lua_pushfstring(state, "%s as a function or nil", name));
-    }
-
-    lua_pop(state, 1);
-}
-
 int ECSILua_ReferenceFunctionField(lua_State *state, int index, const char *name)
 {
     SDL_assert(state != nullptr);
@@ -713,22 +699,30 @@ void ECSILua_ArgError(lua_State *state, int argument, const char *message)
     ECSILua_ArgErrorAt(state, 0, argument, message);
 }
 
+/// @brief Names the function at a level of the stack, for a misuse of it.
+/// @param retInfo What lua_getinfo's "nS" says of it; the name lives in it.
+/// @return The name, or "?" when Lua knows none.
+static const char *ECSILua_NameFunction(lua_State *state, int level, lua_Debug *retInfo)
+{
+    if (!lua_getstack(state, level, retInfo))
+    {
+        SDL_zerop(retInfo);
+        return "?";
+    }
+
+    lua_getinfo(state, "nS", retInfo);
+
+    // a function called without a name, such as through pcall, is named by its chunk when the core named the chunk after it, as a wrapper's is
+    return retInfo->name != nullptr                                                                         ? retInfo->name
+           : SDL_strcmp(retInfo->what, "C") != 0 && retInfo->source != nullptr && retInfo->source[0] == '=' ? retInfo->source + 1
+                                                                                                            : "?";
+}
+
 void ECSILua_ArgErrorAt(lua_State *state, int level, int argument, const char *message)
 {
     // as luaL_argerror: a method's self is not counted
     lua_Debug info;
-
-    if (!lua_getstack(state, level, &info))
-    {
-        ECSILua_MisuseAt(state, level + 1, "bad argument #%d (%s)", argument, message);
-    }
-
-    lua_getinfo(state, "nS", &info);
-
-    // a function called without a name, such as through pcall, is named by its chunk when the core named the chunk after it, as a wrapper's is
-    const char *name = info.name != nullptr                                                                 ? info.name
-                       : SDL_strcmp(info.what, "C") != 0 && info.source != nullptr && info.source[0] == '=' ? info.source + 1
-                                                                                                            : "?";
+    const char *name = ECSILua_NameFunction(state, level, &info);
 
     if (info.namewhat != nullptr && SDL_strcmp(info.namewhat, "method") == 0 && --argument == 0)
     {
@@ -743,12 +737,18 @@ void ECSILua_TypeError(lua_State *state, int argument, const char *typeName)
     ECSILua_TypeErrorAt(state, 0, argument, argument, typeName);
 }
 
-void ECSILua_TypeErrorAt(lua_State *state, int level, int argument, int index, const char *typeName)
+/// @brief Pushes what is wrong with a value of another type, as "string expected, got nil".
+static const char *ECSILua_PushExpected(lua_State *state, int index, const char *typeName)
 {
     const char *given = luaL_getmetafield(state, index, "__name") == LUA_TSTRING ? lua_tostring(state, -1)
                         : lua_type(state, index) == LUA_TLIGHTUSERDATA           ? "light userdata"
                                                                                  : luaL_typename(state, index);
-    ECSILua_ArgErrorAt(state, level, argument, lua_pushfstring(state, "%s expected, got %s", typeName, given));
+    return lua_pushfstring(state, "%s expected, got %s", typeName, given);
+}
+
+void ECSILua_TypeErrorAt(lua_State *state, int level, int argument, int index, const char *typeName)
+{
+    ECSILua_ArgErrorAt(state, level, argument, ECSILua_PushExpected(state, index, typeName));
 }
 
 /// @brief The function that ECSILua_PushBytesOf pushes. A cdata gives its bytes if it is an array or a struct, which its type's name tells once for each
@@ -955,19 +955,211 @@ void *ECSILua_CheckUdata(lua_State *state, int argument, const char *typeName)
     return data;
 }
 
-int ECSILua_CheckOption(lua_State *state, int argument, const char *fallback, const char *const options[])
+/// @brief Finds a text among some options.
+/// @return Its position, or -1 if it is none of them; what is wrong is on the stack then, such as "\"menu\" or \"tooltip\" expected, got \"window\"".
+static int ECSILua_FindOption(lua_State *state, const char *text, const char *const options[])
 {
-    const char *name = fallback != nullptr ? ECSILua_OptString(state, argument, fallback) : ECSILua_CheckString(state, argument);
-
     for (int i = 0; options[i] != nullptr; i++)
     {
-        if (SDL_strcmp(options[i], name) == 0)
+        if (SDL_strcmp(options[i], text) == 0)
         {
             return i;
         }
     }
 
-    ECSILua_ArgError(state, argument, lua_pushfstring(state, "invalid option '%s'", name));
+    const char *expected = "";
+
+    for (int i = 0; options[i] != nullptr; i++)
+    {
+        const char *between = options[i + 1] == nullptr ? " or " : ", ";
+        const char *before = i == 0 ? "" : between;
+        expected = lua_pushfstring(state, "%s%s\"%s\"", expected, before, options[i]);
+    }
+
+    lua_pushfstring(state, "%s expected, got \"%s\"", expected, text);
+    return -1;
+}
+
+int ECSILua_CheckOption(lua_State *state, int argument, const char *fallback, const char *const options[])
+{
+    int option = ECSILua_FindOption(state, fallback != nullptr ? ECSILua_OptString(state, argument, fallback) : ECSILua_CheckString(state, argument), options);
+
+    if (option < 0)
+    {
+        ECSILua_ArgError(state, argument, lua_tostring(state, -1));
+    }
+
+    return option;
+}
+
+void ECSILua_FieldError(lua_State *state, const char *name, const char *message)
+{
+    lua_Debug info;
+    const char *function = ECSILua_NameFunction(state, 0, &info);
+
+    // the core calls some functions of its own, without a name, to read what a plugin's function gave
+    if (SDL_strcmp(function, "?") == 0)
+    {
+        ECSILua_MisuseAt(state, 1, "bad field '%s' in a table (%s)", name, message);
+    }
+
+    ECSILua_MisuseAt(state, 1, "bad field '%s' in a table given to '%s' (%s)", name, function, message);
+}
+
+/// @brief Pushes a field of a table, which must be of a type, or nil when it may be missing.
+/// @return Whether the field is there.
+static bool ECSILua_PushTypedField(lua_State *state, int index, const char *name, int type, bool optional)
+{
+    SDL_assert(state != nullptr);
+    SDL_assert(name != nullptr);
+
+    int given = lua_getfield(state, index, name);
+
+    if (given != type && !(optional && given == LUA_TNIL))
+    {
+        ECSILua_FieldError(state, name, ECSILua_PushExpected(state, -1, lua_typename(state, type)));
+    }
+
+    return given == type;
+}
+
+const char *ECSILua_CheckStringField(lua_State *state, int index, const char *name)
+{
+    (void)ECSILua_PushTypedField(state, index, name, LUA_TSTRING, false);
+    const char *text = lua_tostring(state, -1);
+    lua_pop(state, 1);
+    return text;
+}
+
+const char *ECSILua_OptStringField(lua_State *state, int index, const char *name, const char *fallback)
+{
+    const char *text = ECSILua_PushTypedField(state, index, name, LUA_TSTRING, true) ? lua_tostring(state, -1) : fallback;
+    lua_pop(state, 1);
+    return text;
+}
+
+f64 ECSILua_OptNumberField(lua_State *state, int index, const char *name, f64 fallback)
+{
+    f64 number = ECSILua_PushTypedField(state, index, name, LUA_TNUMBER, true) ? (f64)lua_tonumber(state, -1) : fallback;
+    lua_pop(state, 1);
+    return number;
+}
+
+i64 ECSILua_OptIntegerField(lua_State *state, int index, const char *name, i64 fallback)
+{
+    int isInteger = 1;
+    i64 integer = ECSILua_PushTypedField(state, index, name, LUA_TNUMBER, true) ? (i64)lua_tointegerx(state, -1, &isInteger) : fallback;
+
+    if (!isInteger)
+    {
+        ECSILua_FieldError(state, name, "number has no integer representation");
+    }
+
+    lua_pop(state, 1);
+    return integer;
+}
+
+bool ECSILua_OptBoolField(lua_State *state, int index, const char *name, bool fallback)
+{
+    // any value is true or false, as in Lua's own conditions
+    bool value = lua_getfield(state, index, name) == LUA_TNIL ? fallback : lua_toboolean(state, -1);
+    lua_pop(state, 1);
+    return value;
+}
+
+int ECSILua_CheckOptionField(lua_State *state, int index, const char *name, const char *fallback, const char *const options[])
+{
+    int option = ECSILua_FindOption(state, fallback != nullptr ? ECSILua_OptStringField(state, index, name, fallback) : ECSILua_CheckStringField(state, index, name), options);
+
+    if (option < 0)
+    {
+        ECSILua_FieldError(state, name, lua_tostring(state, -1));
+    }
+
+    return option;
+}
+
+bool ECSILua_OptFunctionField(lua_State *state, int index, const char *name)
+{
+    bool found = ECSILua_PushTypedField(state, index, name, LUA_TFUNCTION, true);
+    lua_pop(state, 1);
+    return found;
+}
+
+bool ECSILua_PushTableField(lua_State *state, int index, const char *name)
+{
+    return ECSILua_PushTypedField(state, index, name, LUA_TTABLE, true);
+}
+
+/// @brief Reads the list of texts at an index into an array that a nullptr ends.
+/// @param retTexts The array, or nullptr for an empty list and for one that holds something else.
+/// @param retCount How many texts there are.
+/// @return false if the list holds something else than texts.
+static bool ECSILua_ReadStrings(lua_State *state, int index, const char ***retTexts, usz *retCount)
+{
+    SDL_assert(retTexts != nullptr);
+
+    *retTexts = nullptr;
+    *retCount = 0;
+    index = lua_absindex(state, index);
+    usz count = 0;
+    int type = LUA_TNIL;
+
+    for (; (type = lua_rawgeti(state, index, (int)count + 1)) == LUA_TSTRING; count++)
+    {
+        lua_pop(state, 1);
+    }
+
+    lua_pop(state, 1);
+
+    if (type != LUA_TNIL || count == 0)
+    {
+        return type == LUA_TNIL;
+    }
+
+    *retTexts = SDL_calloc(count + 1, sizeof(const char *));
+
+    if (*retTexts == nullptr)
+    {
+        luaL_error(state, "out of memory");
+    }
+
+    for (usz i = 0; i < count; i++)
+    {
+        lua_rawgeti(state, index, (int)i + 1);
+        (*retTexts)[i] = lua_tostring(state, -1);
+        lua_pop(state, 1);
+    }
+
+    *retCount = count;
+    return true;
+}
+
+usz ECSILua_CheckStrings(lua_State *state, int argument, const char ***retTexts)
+{
+    ECSILua_CheckType(state, argument, LUA_TTABLE);
+    usz count = 0;
+
+    if (!ECSILua_ReadStrings(state, argument, retTexts, &count))
+    {
+        ECSILua_ArgError(state, argument, "a list of strings expected");
+    }
+
+    return count;
+}
+
+usz ECSILua_OptStringsField(lua_State *state, int index, const char *name, const char ***retTexts)
+{
+    *retTexts = nullptr;
+    usz count = 0;
+
+    if (ECSILua_PushTableField(state, index, name) && !ECSILua_ReadStrings(state, -1, retTexts, &count))
+    {
+        ECSILua_FieldError(state, name, "a list of strings expected");
+    }
+
+    lua_pop(state, 1);
+    return count;
 }
 
 void **ECSILua_GetFfiCall(void)

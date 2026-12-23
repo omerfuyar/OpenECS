@@ -107,6 +107,7 @@ static void ECSIValue_MakeTable(ECSValue *value)
 
 SHUResult ECSValue_Create(ECSValue **retValue)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(retValue != nullptr, SHUResult_ErrAssertion);
 
     *retValue = SDL_calloc(1, sizeof(ECSValue));
@@ -115,6 +116,7 @@ SHUResult ECSValue_Create(ECSValue **retValue)
 
 void ECSValue_Destroy(ECSValue **value)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(value != nullptr);
 
     if (*value != nullptr)
@@ -581,6 +583,8 @@ SHUResult ECSValue_SetBuffer(ECSValue *value, SHUSliceView buffer)
 
 SHUResult ECSValue_SetHandle(ECSValue *value, const char *type, void *object)
 {
+    ECSILog_Check(value != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(object != nullptr, SHUResult_ErrAssertion);
 
     return ECSIValue_SetLuaHandle(value, type, object, 0, nullptr);

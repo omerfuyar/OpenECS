@@ -1072,6 +1072,7 @@ SHUResult ECSIPlugin_Register(ECSPlugin plugin, const ECSPluginDesc *desc, ECSTa
 
 const char *ECSPlugin_GetFolder(ECSPlugin plugin)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(plugin != nullptr, nullptr);
 
     return plugin->folder;
@@ -1079,6 +1080,10 @@ const char *ECSPlugin_GetFolder(ECSPlugin plugin)
 
 SHUResult ECSPlugin_Register(ECSPlugin plugin, const ECSPluginDesc *desc)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
+
     return ECSIPlugin_Register(plugin, desc, nullptr);
 }
 
