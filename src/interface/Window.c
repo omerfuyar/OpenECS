@@ -4191,6 +4191,11 @@ void ECSIWindow_PointerUp(void)
     ECSIPanels_ShowCursor(ECSCursor_Default);
 }
 
+bool ECSIWindow_IsDragging(void)
+{
+    return WINDOW.dragPanel != nullptr || WINDOW.dragDividerCount > 0;
+}
+
 bool ECSIWindow_CancelDrag(void)
 {
     bool dragging = WINDOW.dragging;

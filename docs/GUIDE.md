@@ -40,7 +40,7 @@ Use **Window > Add to launcher** (or **Remove from launcher**) in the title bar 
 - Any menu can be filtered by typing: matches from submenus also appear with their parent path shown dimmed. Use **Up**/**Down** and **Enter** (or click) to run an item, **Backspace**/**Ctrl+Backspace** to delete characters or words, and **Escape** to clear the filter or close the menu.
 - **Lock** a panel group (`Alt+W`, then `L`, or **Lock** in the panel menu) to prevent dragging, closing, or dropping panels into it.
 - The title bar holds menus (**File**, **Edit**, **Panel**, **Window**, etc.), optional tool actions, and a workspace switcher on the right when multiple workspaces exist. Disable `ecs.titleBar` in Settings to use the native OS title bar instead (`Alt+W`, then `A` opens menus; `Alt+W`, then `W` opens workspaces).
-- A **workspace** is a saved arrangement of panels for a task. Switching workspaces is instant. Empty workspaces disappear once you leave them; numbered slots remain intact.
+- A **workspace** is a saved arrangement of panels for a task. Switching workspaces is instant. Switching to a number that has no workspace yet opens an empty one, and moving a panel to such a number makes a workspace for it. Empty workspaces disappear once you leave them; the others keep their numbers.
 - Closing a panel with unsaved changes prompts to save, discard, or cancel.
 
 ## 4. Keys
