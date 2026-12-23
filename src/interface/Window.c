@@ -123,18 +123,18 @@ static const ECSSettingDesc OPENECS_WINDOW_SETTINGS[] = {
     {.name = "ecs.colorError", .type = ECSSettingType_Color, .description = "Highlight colour for errors and invalid values"},
     {.name = "ecs.colorWarning", .type = ECSSettingType_Color, .description = "Highlight colour for warnings"},
     {.name = "ecs.colorInfo", .type = ECSSettingType_Color, .description = "Highlight colour for info notices and log entries"},
-    {.name = "ecs.windowWidth", .type = ECSSettingType_Integer, .description = "Initial window width (in layout units)"},
-    {.name = "ecs.windowHeight", .type = ECSSettingType_Integer, .description = "Initial window height (in layout units)"},
+    {.name = "ecs.windowWidth", .type = ECSSettingType_Integer, .description = "Initial window width (in layout units)", .min = 100.0, .max = 16384.0},
+    {.name = "ecs.windowHeight", .type = ECSSettingType_Integer, .description = "Initial window height (in layout units)", .min = 100.0, .max = 16384.0},
     {.name = "ecs.font", .type = ECSSettingType_Path, .description = "TrueType font for the UI; relative paths start at the executable's folder (takes effect on restart)"},
-    {.name = "ecs.fontSize", .type = ECSSettingType_Number, .description = "Base UI font size (in layout units)"},
-    {.name = "ecs.scale", .type = ECSSettingType_Number, .description = "UI scale factor (e.g. 1.25)"},
-    {.name = "ecs.gripHeight", .type = ECSSettingType_Number, .description = "Height of panel drag grips (in layout units)"},
-    {.name = "ecs.gripZone", .type = ECSSettingType_Number, .description = "Top-edge hover distance that reveals a panel grip (in layout units)"},
-    {.name = "ecs.dragThreshold", .type = ECSSettingType_Number, .description = "Drag threshold in layout units before detaching a tab or panel"},
-    {.name = "ecs.dockEdge", .type = ECSSettingType_Number, .description = "Window-edge snap distance when docking panels (in layout units)"},
-    {.name = "ecs.splitDepth", .type = ECSSettingType_Number, .description = "Panel-edge band width for splitting when docking (in layout units)"},
+    {.name = "ecs.fontSize", .type = ECSSettingType_Number, .description = "Base UI font size (in layout units)", .min = 6.0, .max = 40.0},
+    {.name = "ecs.scale", .type = ECSSettingType_Number, .description = "UI scale factor (e.g. 1.25)", .min = 0.5, .max = 4.0, .step = 0.05},
+    {.name = "ecs.gripHeight", .type = ECSSettingType_Number, .description = "Height of panel drag grips (in layout units)", .min = 8.0, .max = 100.0},
+    {.name = "ecs.gripZone", .type = ECSSettingType_Number, .description = "Top-edge hover distance that reveals a panel grip (in layout units)", .min = 0.0, .max = 200.0},
+    {.name = "ecs.dragThreshold", .type = ECSSettingType_Number, .description = "Drag threshold in layout units before detaching a tab or panel", .min = 0.0, .max = 100.0},
+    {.name = "ecs.dockEdge", .type = ECSSettingType_Number, .description = "Window-edge snap distance when docking panels (in layout units)", .min = 0.0, .max = 200.0},
+    {.name = "ecs.splitDepth", .type = ECSSettingType_Number, .description = "Panel-edge band width for splitting when docking (in layout units)", .min = 0.0, .max = 1000.0},
     {.name = "ecs.titleBar", .type = ECSSettingType_Bool, .description = "Draw a custom OpenECS title bar and window frame (disable to use the OS frame)"},
-    {.name = "ecs.titleBarHeight", .type = ECSSettingType_Number, .description = "Height of the custom title bar (in layout units)"},
+    {.name = "ecs.titleBarHeight", .type = ECSSettingType_Number, .description = "Height of the custom title bar (in layout units)", .min = 16.0, .max = 100.0},
 };
 
 /// @brief A small picture of the core's interface, drawn with rectangles, so the font needs no symbols.
@@ -2317,9 +2317,9 @@ static SHUResult ECSIWindow_Open(const char *title)
     }
 
     ECSIWindow_CreateDevice();
-    i64 width = SDL_clamp(ECSValue_GetInteger(ECSSetting_Get("ecs.windowWidth"), 0), 1, SDL_MAX_SINT32);
-    i64 height = SDL_clamp(ECSValue_GetInteger(ECSSetting_Get("ecs.windowHeight"), 0), 1, SDL_MAX_SINT32);
-    WINDOW.eventWindow = ECSIWindow_OpenOS(0, (i32)width, (i32)height, 0);
+    i32 width = (i32)ECSValue_GetInteger(ECSSetting_Get("ecs.windowWidth"), 0);
+    i32 height = (i32)ECSValue_GetInteger(ECSSetting_Get("ecs.windowHeight"), 0);
+    WINDOW.eventWindow = ECSIWindow_OpenOS(0, width, height, 0);
     WINDOW.menuWindow = WINDOW.eventWindow;
     return WINDOW.eventWindow == nullptr ? SHUResult_ErrInternal : SHUResult_Ok;
 }
@@ -2668,10 +2668,10 @@ static void ECSIWindow_ReadColor(const char *name, Clay_Color *retColor)
     *retColor = (Clay_Color){(f32)((argb >> 16) & 0xFF), (f32)((argb >> 8) & 0xFF), (f32)(argb & 0xFF), (f32)(argb >> 24)};
 }
 
-/// @brief Reads a number setting of the window, in layout units; a negative value counts as 0.
+/// @brief Reads a number setting of the window, in layout units; the setting's limits hold.
 static f32 ECSIWindow_ReadNumber(const char *name)
 {
-    return (f32)SDL_max(0.0, ECSValue_GetNumber(ECSSetting_Get(name), 0.0));
+    return (f32)ECSValue_GetNumber(ECSSetting_Get(name), 0.0);
 }
 
 /// @brief Reads the window's settings, except ecs.vsync and the ones read when the window opens.
@@ -2728,7 +2728,7 @@ static void ECSIWindow_ReadVsync(void *data)
     (void)data;
 
     SDL_Renderer *renderer = WINDOW.windows[0]->renderer;
-    i64 percent = SDL_clamp(ECSValue_GetInteger(ECSSetting_Get("ecs.vsync"), 0), 0, 100);
+    i64 percent = ECSValue_GetInteger(ECSSetting_Get("ecs.vsync"), 0);
     WINDOW.framePercent = percent;
     ECSILayout_RequestFrame();
 
@@ -3085,6 +3085,8 @@ SHUResult ECSIWindow_Initialize(const char *title)
         .name = "ecs.vsync",
         .type = ECSSettingType_Integer,
         .description = "VSync rate as a percentage of display refresh (100 = full, 50 = half, 0 = off)",
+        .min = 0.0,
+        .max = 100.0,
         .Changed = ECSIWindow_ReadVsync,
     };
 

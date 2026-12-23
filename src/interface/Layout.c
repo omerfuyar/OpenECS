@@ -1315,13 +1315,13 @@ static void ECSILayout_CollectPanels(const ECSINode *node, ECSPanel **panels)
 
 #pragma endregion Saving
 
-/// @brief Reads the layout's settings; a negative value counts as 0. Also their Changed function.
+/// @brief Reads the layout's settings, whose limits hold. Also their Changed function.
 static void ECSILayout_ReadSettings(void *data)
 {
     (void)data;
-    LAYOUT.tabRowHeight = (f32)SDL_max(0.0, ECSValue_GetNumber(ECSSetting_Get("ecs.tabRowHeight"), 0.0));
-    LAYOUT.dividerSize = (f32)SDL_max(0.0, ECSValue_GetNumber(ECSSetting_Get("ecs.dividerSize"), 0.0));
-    LAYOUT.reopenLimit = SDL_max(0, ECSValue_GetInteger(ECSSetting_Get("ecs.reopenLimit"), 0));
+    LAYOUT.tabRowHeight = (f32)ECSValue_GetNumber(ECSSetting_Get("ecs.tabRowHeight"), 0.0);
+    LAYOUT.dividerSize = (f32)ECSValue_GetNumber(ECSSetting_Get("ecs.dividerSize"), 0.0);
+    LAYOUT.reopenLimit = ECSValue_GetInteger(ECSSetting_Get("ecs.reopenLimit"), 0);
     LAYOUT.frameNeeded = true;
 }
 
@@ -1330,9 +1330,9 @@ static void ECSILayout_ReadSettings(void *data)
 SHUResult ECSILayout_Initialize(void)
 {
     const ECSSettingDesc settings[] = {
-        {.name = "ecs.tabRowHeight", .type = ECSSettingType_Number, .description = "Height of panel tab rows (in layout units)", .Changed = ECSILayout_ReadSettings},
-        {.name = "ecs.dividerSize", .type = ECSSettingType_Number, .description = "Gap between split panels and at window edges (in layout units)", .Changed = ECSILayout_ReadSettings},
-        {.name = "ecs.reopenLimit", .type = ECSSettingType_Integer, .description = "Maximum number of closed panels kept for Reopen closed", .Changed = ECSILayout_ReadSettings},
+        {.name = "ecs.tabRowHeight", .type = ECSSettingType_Number, .description = "Height of panel tab rows (in layout units)", .min = 12.0, .max = 100.0, .Changed = ECSILayout_ReadSettings},
+        {.name = "ecs.dividerSize", .type = ECSSettingType_Number, .description = "Gap between split panels and at window edges (in layout units)", .min = 0.0, .max = 50.0, .Changed = ECSILayout_ReadSettings},
+        {.name = "ecs.reopenLimit", .type = ECSSettingType_Integer, .description = "Maximum number of closed panels kept for Reopen closed", .min = 0.0, .max = 1000.0, .Changed = ECSILayout_ReadSettings},
     };
 
     for (usz i = 0; i < SDL_arraysize(settings); i++)

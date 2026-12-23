@@ -96,6 +96,8 @@ return {
 
 Precedence from highest to lowest: tool `settings.lua` > global `settings.lua` > preset defaults > core/plugin defaults. See [DESIGN.md](DESIGN.md) section 12 for details.
 
+Numbers have limits, such as `ecs.scale` from 0.5 to 4: the Settings window stops at them, and a number's tooltip names them. A value in a file that a setting cannot take is ignored, with a warning in the log.
+
 ## 6. File locations
 
 User data lives under a single **OpenECS folder**: `~/.local/share/OpenECS/` on Linux (respecting `XDG_DATA_HOME`), or `%APPDATA%\OpenECS\` on Windows.

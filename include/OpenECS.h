@@ -458,6 +458,10 @@ typedef struct ECSSettingDesc
     f64 defaultNumber;
     const char *defaultString;  // string, path, folder, choice, key and color settings
     const char *const *choices; // choice settings: the allowed strings, ending with nullptr
+    // integer and number settings: the least and the greatest value that the setting takes, both 0 for no limits; INFINITY leaves a side open
+    f64 min;
+    f64 max;
+    f64 step; // integer and number settings: what the settings window changes the value by and rounds it to; 0 to change it by 1
 
     // optional, nullptr if unused
     ECSSettingChangedFunction Changed;

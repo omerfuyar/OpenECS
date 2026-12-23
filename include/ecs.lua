@@ -81,6 +81,9 @@ function ecs.check(condition, message) end
 ---@field hidden? boolean Hidden from the settings window, such as internal run-only state.
 ---@field description? string
 ---@field choices? string[] The texts a "choice" setting can have.
+---@field min? number The least value of an "integer" or "number" setting, which takes no value below it.
+---@field max? number The greatest value of such a setting, which takes no value above it.
+---@field step? number What the settings window changes such a setting by and rounds it to; if missing, it changes it by 1.
 ---@field default? any
 ---@field changed? fun(value: any) Called with the new value when the setting changes.
 
