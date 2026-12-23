@@ -41,10 +41,9 @@
 #define OPENECS_KEEP_SESSION "ecs.keepSession"
 #define OPENECS_PROFILE "ecs.profile"
 
-/// @brief The settings of reloading plugins (DESIGN 9.11), and the shortest interval between checks of their files, in seconds.
+/// @brief The settings of reloading plugins (DESIGN 9.11).
 #define OPENECS_RELOAD_PLUGINS "ecs.reloadPlugins"
 #define OPENECS_RELOAD_INTERVAL "ecs.reloadInterval"
-#define OPENECS_RELOAD_INTERVAL_MIN 0.1
 
 /// @brief The folders in OpenECS's folder (DESIGN 16): the user's presets, the user's plugins, and a folder for each tool, which holds its settings,
 /// its last session and its data.
@@ -865,7 +864,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&keepSession), "declaring the session settings", nullptr);
     ECSIApp_ExitOnFailure(ECSIServices_DeclareSettings(), "declaring the services' settings", nullptr);
     ECSSettingDesc reloadPlugins = {.name = OPENECS_RELOAD_PLUGINS, .type = ECSSettingType_Bool, .description = "Automatically reload a plugin when its files change on disk", .Changed = ECSIApp_ReadReloadSettings};
-    ECSSettingDesc reloadInterval = {.name = OPENECS_RELOAD_INTERVAL, .type = ECSSettingType_Number, .description = "Interval in seconds to poll plugin files when ecs.reloadPlugins is enabled", .Changed = ECSIApp_ReadReloadSettings};
+    ECSSettingDesc reloadInterval = {.name = OPENECS_RELOAD_INTERVAL, .type = ECSSettingType_Number, .description = "Interval in seconds to poll plugin files when ecs.reloadPlugins is enabled", .min = 0.1, .max = 3600.0, .step = 0.1, .Changed = ECSIApp_ReadReloadSettings};
     ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&reloadPlugins), "declaring the reload settings", nullptr);
     ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&reloadInterval), "declaring the reload settings", nullptr);
     ECSIApp_ReadReloadSettings(nullptr);
@@ -1453,7 +1452,7 @@ static void ECSIApp_ReadReloadSettings(void *data)
     (void)data;
 
     APP.watch = ECSValue_GetBool(ECSSetting_Get(OPENECS_RELOAD_PLUGINS), false);
-    f64 seconds = SDL_max(OPENECS_RELOAD_INTERVAL_MIN, ECSValue_GetNumber(ECSSetting_Get(OPENECS_RELOAD_INTERVAL), 1.0));
+    f64 seconds = ECSValue_GetNumber(ECSSetting_Get(OPENECS_RELOAD_INTERVAL), 1.0);
     APP.watchInterval = (u64)(seconds * (f64)SDL_NS_PER_SECOND);
     APP.nextWatch = SDL_GetTicksNS() + APP.watchInterval;
     ECSIPlugins_SetCopyLibraries(APP.watch);

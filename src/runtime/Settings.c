@@ -12,6 +12,9 @@
 /// @brief The user's settings files, in OpenECS's folder for every tool and in the tool's folder for the tool (DESIGN 12.3, 16).
 #define OPENECS_SETTINGS_USER_FILE "settings.lua"
 
+/// @brief Room for what a setting's value must be, in a message; a longer list of choices is cut.
+#define OPENECS_SETTING_RULE_SIZE 320
+
 /// @brief What a value of each setting type must be, for messages.
 static const char *const OPENECS_SETTING_TYPE_TEXTS[] = {
     [ECSSettingType_Bool] = "true or false",
@@ -36,10 +39,14 @@ typedef struct ECSISetting
     bool hidden;
     ECSPlugin owner; // nullptr for the core
     ECSValue *defaultValue;
-    char **choices;        // stb_ds array; choice settings only
+    char **choices; // stb_ds array; choice settings only
+    bool limited;   // integer and number settings: min and max hold
+    f64 min;
+    f64 max;
+    f64 step;              // integer and number settings; 0 if the description gives none
     const ECSValue *value; // the value in effect: the default, or a value of a layer
     ECSISettingsLayer layer;
-    u32 reported; // bits, by layer, of the layers whose value of the wrong type was reported, so each is said once
+    u32 reported; // bits, by layer, of the layers whose value was reported as one the setting does not take, so each is said once
     ECSSettingChangedFunction Changed;
     void *data;
 } ECSISetting;
@@ -100,7 +107,14 @@ static const char *ECSISettings_GetFile(ECSISettingsLayer layer, const char *nam
     return SETTINGS.paths[layer];
 }
 
-/// @brief Checks that a value has the type of a setting.
+/// @brief Checks that a number is within a setting's limits; every number is when it has none, and none is that is no number, NaN.
+static bool ECSISetting_IsWithin(const ECSISetting *setting, const ECSValue *value)
+{
+    f64 number = ECSValue_GetNumber(value, 0.0);
+    return !setting->limited || (number >= setting->min && number <= setting->max);
+}
+
+/// @brief Checks that a value has the type of a setting, and is one of its choices or within its limits.
 static bool ECSISetting_Check(const ECSISetting *setting, const ECSValue *value)
 {
     ECSValueType type = ECSValue_GetType(value);
@@ -110,9 +124,9 @@ static bool ECSISetting_Check(const ECSISetting *setting, const ECSValue *value)
     case ECSSettingType_Bool:
         return type == ECSValueType_Bool;
     case ECSSettingType_Integer:
-        return ECSIValue_IsInteger(value);
+        return ECSIValue_IsInteger(value) && ECSISetting_IsWithin(setting, value);
     case ECSSettingType_Number:
-        return type == ECSValueType_Integer || type == ECSValueType_Number;
+        return (type == ECSValueType_Integer || type == ECSValueType_Number) && ECSISetting_IsWithin(setting, value);
     case ECSSettingType_String:
     case ECSSettingType_Path:
     case ECSSettingType_Folder:
@@ -146,29 +160,47 @@ static bool ECSISetting_Check(const ECSISetting *setting, const ECSValue *value)
     return false;
 }
 
-/// @brief Writes a choice setting's choices for a message, after a space; nothing for other settings.
-static void ECSISetting_WriteChoices(const ECSISetting *setting, SHUSlice retText)
+/// @brief Writes what a setting's value must be for a message, with its choices or its limits, such as "a number from 0.5 to 3".
+static void ECSISetting_WriteRule(const ECSISetting *setting, SHUSlice retText)
 {
-    SDL_strlcpy(retText.data, "", retText.size);
+    SDL_strlcpy(retText.data, OPENECS_SETTING_TYPE_TEXTS[setting->type], retText.size);
 
     for (usz i = 0; i < arrlenu(setting->choices); i++)
     {
         SDL_strlcat(retText.data, i == 0 ? " " : ", ", retText.size);
         SDL_strlcat(retText.data, setting->choices[i], retText.size);
     }
+
+    // 14 digits show a limit as it was written, such as 0.1 or 1000000
+    char limits[64] = "";
+
+    if (setting->limited && SDL_isinf(setting->max))
+    {
+        (void)SDL_snprintf(limits, sizeof(limits), ", %.14g or more", setting->min);
+    }
+    else if (setting->limited && SDL_isinf(setting->min))
+    {
+        (void)SDL_snprintf(limits, sizeof(limits), ", %.14g or less", setting->max);
+    }
+    else if (setting->limited)
+    {
+        (void)SDL_snprintf(limits, sizeof(limits), " from %.14g to %.14g", setting->min, setting->max);
+    }
+
+    SDL_strlcat(retText.data, limits, retText.size);
 }
 
-/// @brief Reports a value of the wrong type for a setting.
+/// @brief Reports a value that a setting does not take.
 /// @param file The file that gave the value, or nullptr if a plugin did.
-static void ECSISetting_ReportType(const ECSISetting *setting, const char *file)
+static void ECSISetting_ReportValue(const ECSISetting *setting, const char *file)
 {
-    char choices[256];
-    ECSISetting_WriteChoices(setting, cs(choices, sizeof(choices)));
+    char rule[OPENECS_SETTING_RULE_SIZE];
+    ECSISetting_WriteRule(setting, cs(rule, sizeof(rule)));
 
-    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s'%s%s%s must be %s%s; that value is ignored.", setting->name, file == nullptr ? "" : " in '", file == nullptr ? "" : file, file == nullptr ? "" : "'", OPENECS_SETTING_TYPE_TEXTS[setting->type], choices);
+    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s'%s%s%s must be %s; that value is ignored.", setting->name, file == nullptr ? "" : " in '", file == nullptr ? "" : file, file == nullptr ? "" : "'", rule);
 }
 
-/// @brief Finds the value in effect of a setting: the highest layer that sets it with the right type, or the default.
+/// @brief Finds the value in effect of a setting: the highest layer that sets it to a value it takes, or the default.
 static void ECSISetting_Resolve(ECSISetting *setting)
 {
     SETTINGS.colorsStale = SETTINGS.colorsStale || setting->type == ECSSettingType_Color;
@@ -193,7 +225,7 @@ static void ECSISetting_Resolve(ECSISetting *setting)
         if ((setting->reported & (1U << layer)) == 0)
         {
             setting->reported |= 1U << layer;
-            ECSISetting_ReportType(setting, ECSISettings_GetFile((ECSISettingsLayer)layer, setting->name));
+            ECSISetting_ReportValue(setting, ECSISettings_GetFile((ECSISettingsLayer)layer, setting->name));
         }
     }
 
@@ -279,6 +311,38 @@ static SHUResult ECSISetting_SetDefault(ECSISetting *setting, const ECSSettingDe
     return SHUResult_ErrBadData;
 }
 
+/// @brief Checks whether a setting's description gives limits: both 0 are none, and so are two open sides, which are infinite.
+static bool ECSISettings_IsLimited(const ECSSettingDesc *desc)
+{
+    return (desc->min != 0.0 || desc->max != 0.0) && !(SDL_isinf(desc->min) && SDL_isinf(desc->max));
+}
+
+/// @brief Finds what is wrong with the limits and the step of a setting's description (DESIGN 12.1).
+/// @return The problem, for a message, or nullptr if there is none.
+static const char *ECSISettings_FindLimitProblem(const ECSSettingDesc *desc)
+{
+    bool limited = ECSISettings_IsLimited(desc);
+
+    if (desc->type != ECSSettingType_Integer && desc->type != ECSSettingType_Number)
+    {
+        return limited || desc->step != 0.0 ? "only an integer or a number has a min, a max and a step" : nullptr;
+    }
+
+    // written so that a NaN, which compares as false, is a problem too
+    if (limited && !(desc->min < desc->max))
+    {
+        return "its min must be below its max";
+    }
+
+    if (!(desc->step >= 0.0))
+    {
+        return "its step must be above 0";
+    }
+
+    bool whole = SDL_floor(desc->min) == desc->min && SDL_floor(desc->max) == desc->max && SDL_floor(desc->step) == desc->step;
+    return desc->type == ECSSettingType_Integer && !whole ? "an integer's min, max and step must be whole numbers" : nullptr;
+}
+
 /// @brief Declares a setting for the core or a plugin; the caller has checked the name.
 /// @param defaultValue The default as a value, or nullptr to take it from the description.
 static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *desc, const ECSValue *defaultValue)
@@ -286,6 +350,14 @@ static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *des
     if (desc->type > ECSSettingType_Folder || (desc->type == ECSSettingType_Choice && (desc->choices == nullptr || desc->choices[0] == nullptr)))
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s' has an invalid type or no choices.", desc->name);
+        return SHUResult_ErrBadData;
+    }
+
+    const char *problem = ECSISettings_FindLimitProblem(desc);
+
+    if (problem != nullptr)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s' is not declared: %s.", desc->name, problem);
         return SHUResult_ErrBadData;
     }
 
@@ -306,6 +378,10 @@ static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *des
     setting->description = SDL_strdup(desc->description == nullptr ? "" : desc->description);
     setting->type = desc->type;
     setting->hidden = desc->hidden;
+    setting->limited = ECSISettings_IsLimited(desc);
+    setting->min = desc->min;
+    setting->max = desc->max;
+    setting->step = desc->step;
     setting->owner = owner;
     setting->Changed = desc->Changed;
     setting->data = desc->data;
@@ -318,17 +394,18 @@ static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *des
 
     SHU_ReturnResult(ECSISetting_SetDefault(setting, desc), ECSISetting_Free(setting););
 
+    // a number's default from the description is checked too, as one that gives none is 0, which the limits may leave out
+    if ((defaultValue != nullptr || setting->limited) && !ECSISetting_Check(setting, defaultValue != nullptr ? defaultValue : setting->defaultValue))
+    {
+        char rule[OPENECS_SETTING_RULE_SIZE];
+        ECSISetting_WriteRule(setting, cs(rule, sizeof(rule)));
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The default of setting '%s' must be %s.", desc->name, rule);
+        ECSISetting_Free(setting);
+        return SHUResult_ErrBadData;
+    }
+
     if (defaultValue != nullptr)
     {
-        if (!ECSISetting_Check(setting, defaultValue))
-        {
-            char choices[256];
-            ECSISetting_WriteChoices(setting, cs(choices, sizeof(choices)));
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The default of setting '%s' must be %s%s.", desc->name, OPENECS_SETTING_TYPE_TEXTS[desc->type], choices);
-            ECSISetting_Free(setting);
-            return SHUResult_ErrBadData;
-        }
-
         SHU_ReturnResult(ECSValue_Copy(setting->defaultValue, defaultValue), ECSISetting_Free(setting););
     }
 
@@ -507,6 +584,20 @@ static SHUResult ECSISettings_ExplainText(ECSValue *explanation, const char *nam
     ECSValue *field = nullptr;
     SHU_ReturnResult(ECSValue_SetTableField(explanation, name, &field));
     return ECSValue_SetString(field, text);
+}
+
+/// @brief Adds a number field of an explanation, if the setting gives it.
+static SHUResult ECSISettings_ExplainNumber(ECSValue *explanation, const char *name, bool given, f64 number)
+{
+    ECSValue *field = nullptr;
+
+    if (given)
+    {
+        SHU_ReturnResult(ECSValue_SetTableField(explanation, name, &field));
+        ECSValue_SetNumber(field, number);
+    }
+
+    return SHUResult_Ok;
 }
 
 static ECSISetting *ECSISettings_Find(const char *name)
@@ -1149,7 +1240,7 @@ SHUResult ECSSetting_Set(const char *name, const ECSValue *value)
 
     if (!reset && !ECSISetting_Check(setting, value))
     {
-        ECSISetting_ReportType(setting, nullptr);
+        ECSISetting_ReportValue(setting, nullptr);
         return SHUResult_ErrBadData;
     }
 
@@ -1212,7 +1303,7 @@ SHUResult ECSSetting_SetForRun(const char *name, const ECSValue *value)
 
     if (!reset && !ECSISetting_Check(setting, value))
     {
-        ECSISetting_ReportType(setting, nullptr);
+        ECSISetting_ReportValue(setting, nullptr);
         return SHUResult_ErrBadData;
     }
 
@@ -1338,6 +1429,9 @@ SHUResult ECSSetting_Explain(const char *name, ECSValue *retExplanation)
     ECSValue_SetBool(hiddenField, setting->hidden);
     SHU_ReturnResult(ECSISettings_ExplainField(retExplanation, "value", setting->value));
     SHU_ReturnResult(ECSISettings_ExplainField(retExplanation, "default", setting->defaultValue));
+    SHU_ReturnResult(ECSISettings_ExplainNumber(retExplanation, "min", setting->limited && !SDL_isinf(setting->min), setting->min));
+    SHU_ReturnResult(ECSISettings_ExplainNumber(retExplanation, "max", setting->limited && !SDL_isinf(setting->max), setting->max));
+    SHU_ReturnResult(ECSISettings_ExplainNumber(retExplanation, "step", setting->step > 0.0, setting->step));
     SHU_ReturnResult(ECSISettings_ExplainText(retExplanation, "layer", OPENECS_SETTINGS_LAYER_NAMES[setting->layer]));
 
     const char *file = ECSISettings_GetFile(setting->layer, setting->name);

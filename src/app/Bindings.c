@@ -15,6 +15,8 @@
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
 
+#include <math.h>
+
 #pragma region Source Only
 
 /// @brief Name of the metatable of timer handles.
@@ -153,6 +155,15 @@ static int ECSIBindings_PushFilled(lua_State *state, SHUResult (*Fill)(ECSValue 
     return 1;
 }
 
+/// @brief Reads a number field of the table at an index, or a default if it is missing.
+static f64 ECSIBindings_GetOptionalNumberField(lua_State *state, int index, const char *name, f64 fallback)
+{
+    lua_getfield(state, index, name);
+    f64 number = lua_isnil(state, -1) ? fallback : ECSILua_CheckNumber(state, -1);
+    lua_pop(state, 1);
+    return number;
+}
+
 #pragma region Settings
 
 /// @brief Tells a Lua owner that its setting changed, with the new value.
@@ -215,6 +226,10 @@ static int ECSIBindings_SettingDeclare(lua_State *state)
         .type = (ECSSettingType)ECSILua_CheckOption(state, -4, nullptr, OPENECS_BINDINGS_SETTING_TYPES),
         .description = ECSILua_OptString(state, -3, ""),
         .hidden = hidden,
+        // a side that is not given is open
+        .min = ECSIBindings_GetOptionalNumberField(state, 1, "min", -INFINITY),
+        .max = ECSIBindings_GetOptionalNumberField(state, 1, "max", INFINITY),
+        .step = ECSIBindings_GetOptionalNumberField(state, 1, "step", 0.0),
         .Changed = listener == nullptr ? nullptr : ECSIBindings_SettingChanged,
         .data = listener,
     };
@@ -2530,15 +2545,6 @@ static void ECSIBindings_PopupClosed(void *data)
     SDL_free(luaPopup);
 }
 
-/// @brief Reads a number field of the table at an index, or a default if it is missing.
-static f32 ECSIBindings_GetOptionalNumberField(lua_State *state, int index, const char *name, f32 fallback)
-{
-    lua_getfield(state, index, name);
-    f32 number = lua_isnil(state, -1) ? fallback : (f32)ECSILua_CheckNumber(state, -1);
-    lua_pop(state, 1);
-    return number;
-}
-
 /// @brief Opens a Lua popup from the description at index 2, of a panel, or from another popup when parent is not nullptr, and gives its handle, or nil
 /// and why when the panel is not shown or the parent has closed.
 static int ECSIBindings_OpenPopup(lua_State *state, ECSPanel panel, ECSPopup parent)
@@ -2552,8 +2558,8 @@ static int ECSIBindings_OpenPopup(lua_State *state, ECSPanel panel, ECSPopup par
 
     ECSPopupDesc desc = {
         .type = type,
-        .width = ECSIBindings_GetOptionalNumberField(state, 2, "width", 0.0f),
-        .height = ECSIBindings_GetOptionalNumberField(state, 2, "height", 0.0f),
+        .width = (f32)ECSIBindings_GetOptionalNumberField(state, 2, "width", 0.0),
+        .height = (f32)ECSIBindings_GetOptionalNumberField(state, 2, "height", 0.0),
         .Draw = ECSIBindings_PopupDraw,
         .Event = ECSIBindings_PopupEvent,
         .Closed = ECSIBindings_PopupClosed,
@@ -2562,9 +2568,9 @@ static int ECSIBindings_OpenPopup(lua_State *state, ECSPanel panel, ECSPopup par
     if (lua_getfield(state, 2, "anchor") == LUA_TTABLE)
     {
         int anchor = lua_gettop(state);
-        desc.anchorX = ECSIBindings_GetOptionalNumberField(state, anchor, "x", 0.0f);
-        desc.anchorY = ECSIBindings_GetOptionalNumberField(state, anchor, "y", 0.0f);
-        desc.anchorHeight = ECSIBindings_GetOptionalNumberField(state, anchor, "height", 0.0f);
+        desc.anchorX = (f32)ECSIBindings_GetOptionalNumberField(state, anchor, "x", 0.0);
+        desc.anchorY = (f32)ECSIBindings_GetOptionalNumberField(state, anchor, "y", 0.0);
+        desc.anchorHeight = (f32)ECSIBindings_GetOptionalNumberField(state, anchor, "height", 0.0);
     }
 
     lua_pop(state, 1);
