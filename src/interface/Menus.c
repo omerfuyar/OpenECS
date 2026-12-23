@@ -2022,6 +2022,16 @@ static bool ECSIMenus_HoldsWords(const char *const *texts, usz count)
     return true;
 }
 
+/// @brief Whether two characters are one letter in any case, as SDL_strcasestr folds them: "ö" is "Ö" too.
+static bool ECSIMenus_IsSameLetter(u32 first, u32 second)
+{
+    char firstText[5] = {0};
+    char secondText[5] = {0};
+    (void)SDL_UCS4ToUTF8(first, firstText);
+    (void)SDL_UCS4ToUTF8(second, secondText);
+    return first == second || SDL_strcasecmp(firstText, secondText) == 0;
+}
+
 /// @brief Whether a label holds the search's letters, its spaces left out, in their order, with others between them, case-insensitive. A
 /// search of fewer than three letters does not, as most labels would.
 static bool ECSIMenus_HoldsLetters(const char *label)
@@ -2043,7 +2053,7 @@ static bool ECSIMenus_HoldsLetters(const char *label)
             return false;
         }
 
-        if (SDL_tolower((int)have) == SDL_tolower((int)want))
+        if (ECSIMenus_IsSameLetter(have, want))
         {
             letters++;
 

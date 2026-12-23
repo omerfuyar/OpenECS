@@ -15,8 +15,8 @@ void ECSIBindings_Terminate(void);
 /// @brief Runs a plugin's Lua code in its own environment, which holds the plugin's ecs table and a require that finds the plugin's modules. Given to ECSIPlugins_SetHooks.
 /// @param plugin The plugin.
 /// @param folder The plugin's folder, ending with a separator, where its require finds its modules.
-/// @param path Path of the plugin's Lua file.
+/// @param file The file in the folder that the plugin's code starts in.
 /// @return SHUResult_Ok, SHUResult_ErrFile if the file cannot be loaded, or SHUResult_ErrBadData if it raises an error. Errors are reported.
-SHUWUR SHUResult ECSIBindings_StartPlugin(ECSPlugin plugin, const char *folder, const char *path);
+SHUWUR SHUResult ECSIBindings_StartPlugin(ECSPlugin plugin, const char *folder, const char *file);
 
 #pragma endregion Declarations

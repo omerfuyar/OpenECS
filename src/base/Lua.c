@@ -100,6 +100,32 @@ static void ECSILua_PushDataEnvironment(void)
     }
 }
 
+/// @brief Loads a Lua file as a function under a name as Lua takes it: "@canvas/init.lua", or "=" for none.
+/// @return Whether it is loaded; if not, the stack gets why instead.
+static bool ECSILua_LoadNamed(lua_State *state, const char *path, const char *name)
+{
+    usz size = 0;
+    char *code = SDL_LoadFile(path, &size);
+
+    if (code == nullptr)
+    {
+        lua_pushstring(state, SDL_GetError());
+        return false;
+    }
+
+    int status = luaL_loadbufferx(state, code, size, name, "t");
+    SDL_free(code);
+    return status == LUA_OK;
+}
+
+/// @brief Logs the error on top of the stack, of a data file: the file's path, then the line that an error in its code starts with.
+static void ECSILua_LogDataError(lua_State *state, const char *path)
+{
+    const char *message = lua_tostring(state, -1);
+    message = message == nullptr ? "it raised an error that is no text" : message;
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot read %s%s%s", path, message[0] == ':' ? "" : ": ", message);
+}
+
 static int ECSILua_CompareTexts(const void *first, const void *second)
 {
     return SDL_strcmp(*(const char *const *)first, *(const char *const *)second);
@@ -1007,6 +1033,57 @@ SHUResult ECSILua_Call(lua_State *state, int argumentCount, int resultCount)
     return status == LUA_OK ? SHUResult_Ok : SHUResult_Err;
 }
 
+bool ECSILua_LoadFile(lua_State *state, const char *owner, const char *folder, const char *file)
+{
+    SDL_assert(state != nullptr);
+    SDL_assert(owner != nullptr);
+    SDL_assert(folder != nullptr);
+    SDL_assert(file != nullptr);
+
+    // the texts are made before the file is read, since running out of memory for one raises an error, which would not free what was read
+    const char *path = lua_pushfstring(state, "%s%s", folder, file);
+    const char *name = lua_pushfstring(state, "@%s/%s", owner, file);
+    bool loaded = ECSILua_LoadNamed(state, path, name);
+    lua_replace(state, -3);
+    lua_pop(state, 1);
+    return loaded;
+}
+
+bool ECSILua_LoadModule(lua_State *state, const char *owner, const char *folder, const char *module)
+{
+    SDL_assert(state != nullptr);
+    SDL_assert(owner != nullptr);
+    SDL_assert(folder != nullptr);
+    SDL_assert(module != nullptr);
+
+    static const char *const ENDINGS[] = {".lua", "/init.lua"};
+    int top = lua_gettop(state);
+    const char *base = luaL_gsub(state, module, ".", "/");
+
+    for (usz i = 0; i < SDL_arraysize(ENDINGS); i++)
+    {
+        const char *file = lua_pushfstring(state, "%s%s", base, ENDINGS[i]);
+        const char *path = lua_pushfstring(state, "%s%s", folder, file);
+
+        if (SDL_GetPathInfo(path, nullptr))
+        {
+            if (!ECSILua_LoadFile(state, owner, folder, file))
+            {
+                lua_error(state);
+            }
+
+            // the function goes below the path, in place of the texts
+            lua_replace(state, top + 1);
+            lua_replace(state, top + 2);
+            lua_settop(state, top + 2);
+            return true;
+        }
+    }
+
+    lua_settop(state, top);
+    return false;
+}
+
 SHUResult ECSILua_ReadData(const char *path, ECSValue *retValue)
 {
     SDL_assert(LUA.state != nullptr);
@@ -1016,9 +1093,10 @@ SHUResult ECSILua_ReadData(const char *path, ECSValue *retValue)
     lua_State *state = LUA.state;
     int top = lua_gettop(state);
 
-    if (luaL_loadfilex(state, path, "t") != LUA_OK)
+    // with no name of its own, an error starts with its line, such as ":3: ", and the log puts the whole path before it, which a link opens
+    if (!ECSILua_LoadNamed(state, path, "="))
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot read '%s': %s", path, lua_tostring(state, -1));
+        ECSILua_LogDataError(state, path);
         lua_settop(state, top);
         return SHUResult_ErrFile;
     }
@@ -1028,7 +1106,7 @@ SHUResult ECSILua_ReadData(const char *path, ECSValue *retValue)
 
     if (lua_pcall(state, 0, 1, 0) != LUA_OK)
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Error in '%s': %s", path, lua_tostring(state, -1));
+        ECSILua_LogDataError(state, path);
         lua_settop(state, top);
         return SHUResult_ErrBadData;
     }

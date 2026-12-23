@@ -30,7 +30,7 @@ typedef struct ECSIWorker
 {
     // set before the thread starts, and only read after
     ECSPlugin plugin;
-    char *path;    // the script
+    char *file;    // the script, in the plugin's folder
     char *folder;  // the plugin's folder, where the script's require finds its modules
     char *name;    // the plugin's name, for the script's ecs.plugin
     char *version; // the plugin's version, for the script's ecs.plugin
@@ -365,6 +365,23 @@ static const luaL_Reg OPENECS_WORKERS_OWN[] = {
     {nullptr, nullptr},
 };
 
+/// @brief One of the loaders of Lua's require: gives the function of a module of the plugin's folder, or a text that says there is none.
+static int ECSIWorkers_FindModule(lua_State *state)
+{
+    const ECSIWorker *worker = ECSIWorkers_GetCurrent(state);
+    const char *module = luaL_checkstring(state, 1);
+
+    if (!ECSILua_LoadModule(state, worker->name, worker->folder, module))
+    {
+        lua_pushfstring(state, "\n\tno module '%s' in the folder of %s", module, worker->name);
+        return 1;
+    }
+
+    // the path, which this require does not pass on
+    lua_pop(state, 1);
+    return 1;
+}
+
 /// @brief Runs a worker's script in a protected call, so every error, running out of memory too, is an error of the script.
 /// First it prepares the state: its ecs module, which holds log, plugin and the worker's own functions, and a require that finds the plugin's modules.
 /// Then it runs the script with the input, and keeps what the script returns.
@@ -390,14 +407,21 @@ static int ECSIWorkers_Script(lua_State *state)
     lua_setfield(state, -2, "ecs");
     lua_pop(state, 1);
 
-    // the plugin's folder comes first, as for the plugin's own require
+    // the plugin's folder comes before the paths that Lua's require looks in, as for the plugin's own require
     lua_getglobal(state, "package");
-    lua_getfield(state, -1, "path");
-    lua_pushfstring(state, "%s?.lua;%s?/init.lua;%s", worker->folder, worker->folder, lua_tostring(state, -1));
-    lua_setfield(state, -3, "path");
+    lua_getfield(state, -1, "loaders");
+
+    for (int i = (int)lua_rawlen(state, -1); i > 1; i--)
+    {
+        lua_rawgeti(state, -1, i);
+        lua_rawseti(state, -2, i + 1);
+    }
+
+    lua_pushcfunction(state, ECSIWorkers_FindModule);
+    lua_rawseti(state, -2, 2);
     lua_pop(state, 2);
 
-    if (luaL_loadfilex(state, worker->path, "t") != LUA_OK)
+    if (!ECSILua_LoadFile(state, worker->name, worker->folder, worker->file))
     {
         return lua_error(state);
     }
@@ -489,7 +513,7 @@ static void ECSIWorkers_Free(ECSIWorker *worker)
     SDL_free(worker->input);
     SDL_free(worker->result);
     SDL_free(worker->error);
-    SDL_free(worker->path);
+    SDL_free(worker->file);
     SDL_free(worker->folder);
     SDL_free(worker->name);
     SDL_free(worker->version);
@@ -660,7 +684,7 @@ static int ECSIWorkers_Start(lua_State *state)
     worker->messageReference = LUA_NOREF;
     worker->doneReference = LUA_NOREF;
     worker->handleReference = LUA_NOREF;
-    worker->path = SDL_strdup(path);
+    worker->file = SDL_strdup(file);
     worker->folder = SDL_strdup(ECSPlugin_GetFolder(plugin));
     worker->name = SDL_strdup(ECSIPlugin_GetName(plugin));
     worker->version = SDL_strdup(ECSIPlugin_GetVersion(plugin));
@@ -670,7 +694,7 @@ static int ECSIWorkers_Start(lua_State *state)
     worker->input = ECSIWorkers_TakeMessage(state, input);
     SHUResult result = SHUResult_Ok;
 
-    if ((worker->input == nullptr || worker->path == nullptr || worker->folder == nullptr || worker->name == nullptr || worker->version == nullptr || worker->lock == nullptr || worker->arrived == nullptr))
+    if ((worker->input == nullptr || worker->file == nullptr || worker->folder == nullptr || worker->name == nullptr || worker->version == nullptr || worker->lock == nullptr || worker->arrived == nullptr))
     {
         result = SHUResult_ErrAllocation;
     }

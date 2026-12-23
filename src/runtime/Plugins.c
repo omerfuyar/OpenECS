@@ -757,10 +757,8 @@ static SHUResult ECSIPlugin_Start(const char *name, const ECSIManifest *manifest
     }
     else
     {
-        char *path = nullptr;
-        SHUResult result = SDL_asprintf(&path, "%s" OPENECS_LUA_ENTRY, manifest->folder) < 0 ? SHUResult_ErrAllocation : PLUGINS.hooks.StartLua(plugin, manifest->folder, path);
+        SHUResult result = PLUGINS.hooks.StartLua(plugin, manifest->folder, OPENECS_LUA_ENTRY);
         result = ECSIPlugin_Leave(&callback) && !result ? SHUResult_ErrAssertion : result;
-        SDL_free(path);
         SHU_ReturnResult(result, ECSIPlugin_Fail(plugin, "failed to start its Lua code", result););
     }
 
@@ -1027,28 +1025,25 @@ usz ECSIPlugin_GetMenuFolder(ECSPlugin plugin, const char **retLabel)
     return arrlenu(PLUGINS.menuFolders);
 }
 
-const char *ECSIPlugin_FindByPath(const char *path, usz *retFolderLength)
+const char *ECSIPlugin_FindByFile(const char *file, usz *retLength)
 {
-    SDL_assert(path != nullptr);
-    SDL_assert(retFolderLength != nullptr);
+    SDL_assert(file != nullptr);
+    SDL_assert(retLength != nullptr);
 
-    // a plugin's folder may be inside another's, so the longest folder that holds the file is its plugin's
-    const char *found = nullptr;
-    *retFolderLength = 0;
+    const char *slash = SDL_strchr(file, '/');
+    *retLength = slash == nullptr ? 0 : (usz)(slash - file) + 1;
 
-    for (usz i = 0; i < shlenu(PLUGINS.plugins); i++)
+    for (usz i = 0; slash != nullptr && i < shlenu(PLUGINS.plugins); i++)
     {
-        const ECSIPlugin *plugin = PLUGINS.plugins[i].value;
-        usz length = SDL_strlen(plugin->folder);
+        const char *name = PLUGINS.plugins[i].value->name;
 
-        if (length > *retFolderLength && SDL_strncmp(path, plugin->folder, length) == 0)
+        if (SDL_strlen(name) + 1 == *retLength && SDL_strncmp(name, file, *retLength - 1) == 0)
         {
-            found = plugin->name;
-            *retFolderLength = length;
+            return name;
         }
     }
 
-    return found;
+    return nullptr;
 }
 
 const char *ECSIPlugin_GetDescription(ECSPlugin plugin)
@@ -1589,6 +1584,7 @@ static SHUResult ECSIPlugins_ListOne(ECSValue *list, const char *name, const cha
     result = result ? result : ECSIPlugins_SetBool(entry, "failed", plugin != nullptr && SDL_GetAtomicInt(&plugin->failed));
     result = result ? result : ECSIPlugins_SetNames(entry, "depends", source->dependencies);
     result = result ? result : ECSIPlugins_SetText(entry, "origin", origin);
+    result = result ? result : ECSIPlugins_SetText(entry, "folder", source->folder);
     ECSIPlugin_FreeManifestFields(&unloaded);
     return result;
 }

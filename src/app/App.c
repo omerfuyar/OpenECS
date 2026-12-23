@@ -404,7 +404,7 @@ static void ECSIApp_OpenFiles(char **files, usz count)
 
     if (count > 0 && open == nullptr)
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The preset names no function to open files with, so %zu files are not opened.", count);
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The preset names no function to open files with, so %s not opened.", count == 1 ? "the file is" : "the files are");
         return;
     }
 
@@ -870,7 +870,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     ECSIApp_ReadReloadSettings(nullptr);
     ECSSettingDesc profile = {.name = OPENECS_PROFILE, .type = ECSSettingType_Bool, .description = "Collect frame, plugin, panel, and Lua profiling timings", .Changed = ECSIApp_ReadProfileSetting};
     ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&profile), "declaring the profile setting", nullptr);
-    ECSIProfile_SetPluginFinder(ECSIPlugin_FindByPath);
+    ECSIProfile_SetPluginFinder(ECSIPlugin_FindByFile);
     ECSIApp_ReadProfileSetting(nullptr);
     const char *sourcePath = APP.sessionPath != nullptr ? APP.sessionPath : APP.presetPath;
 
