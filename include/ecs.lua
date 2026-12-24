@@ -236,6 +236,17 @@ function Panel:redraw() end
 ---@param height? number The text cursor's height, in surface pixels; 0 if missing.
 function Panel:setTextInput(accept, x, y, width, height) end
 
+---Locks the pointer to the panel, which has the focus, such as a 3D view that turns while a button is held: the pointer hides and stays where it is, and the panel alone gets its
+---events, whose moveX and moveY give how far the mouse moved, past the screen's edges too. The lock ends with unlockPointer, and when the user presses the core prefix, the panel loses
+---the focus or fails, its OS window loses the keyboard, a menu or a message dialog opens, or a drag starts. The pointer then shows where it was, and the panel gets pointerUnlocked,
+---whatever ended the lock. Nothing happens if the pointer is locked to the panel already.
+---@return true|nil ok true if the pointer is locked.
+---@return string? message Why it is not: the panel does not have the focus, the pointer is outside its OS window or in use, or the system cannot lock it.
+function Panel:lockPointer() end
+
+---Ends the pointer's lock to the panel (Panel:lockPointer). Nothing happens if the pointer is not locked to it.
+function Panel:unlockPointer() end
+
 ---Says where the panel's controls are, such as its buttons and fields, so the core's grip does not cover them: near the panel's top edge, the
 ---grip shows only while the pointer is over none of them, and under the pointer, so a press on a control works the control, and a press beside
 ---them drags the panel. A panel that sets none shows its grip centred on its top edge. A new call replaces the list.
@@ -360,7 +371,7 @@ function Surface:getPixel(x, y) end
 ---@param x? integer The first pixel's column; 0 if missing.
 function Surface:setRow(y, bytes, x) end
 
----@alias ecs.PanelEventType "pointerDown"|"pointerUp"|"pointerMove"|"wheel"|"keyDown"|"keyUp"|"focused"|"unfocused"|"shown"|"hidden"|"resized"|"drop"|"text"|"dragOver"|"dragLeave"|"pointerLeave"
+---@alias ecs.PanelEventType "pointerDown"|"pointerUp"|"pointerMove"|"wheel"|"keyDown"|"keyUp"|"focused"|"unfocused"|"shown"|"hidden"|"resized"|"drop"|"text"|"dragOver"|"dragLeave"|"pointerLeave"|"pointerUnlocked"
 
 ---@class ecs.PopupDesc
 ---@field type? "menu"|"tooltip" A menu takes the key presses while it is open, and Escape closes it; a tooltip takes no key presses and no pointer events, which go to what is under it. "menu" if missing.
@@ -445,6 +456,8 @@ function Popup:setItems(items) end
 ---@field y? number For pointer, wheel, dragOver and drop events.
 ---@field button? integer For pointerDown and pointerUp.
 ---@field clicks? integer For pointerDown and pointerUp: the press's place in a row of quick presses there, as the system counts them; 2 for a double click.
+---@field moveX? number For pointerMove: how far the pointer moved to the right since its last move. While it is locked (Panel:lockPointer), x and y stay, and this goes on.
+---@field moveY? number For pointerMove: how far the pointer moved down since its last move.
 ---@field scrollX? number For wheel events: positive is to the right; Shift turns a wheel's up and down into it (DESIGN 7.2).
 ---@field scrollY? number For wheel events: positive is away from the user.
 ---@field key? string SDL's key name, for keyDown and keyUp.

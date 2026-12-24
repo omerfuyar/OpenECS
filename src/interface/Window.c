@@ -240,11 +240,12 @@ static struct
     ECSIOSWindow **windows;    // stb_ds array: the main window, then the pop-out windows
     ECSIGpu gpu;               // kept from ECSIWindow_Terminate to ECSIWindow_DestroyDevice
     ECSIOSWindow *eventWindow; // the OS window of the pointer event being handled; positions are in its layout units
-    f32 pointerX;              // the pointer's last position in the OS window of its event, in layout units
+    f32 pointerX;              // the pointer's last position in pointerWindow, in layout units; while it is locked, where it stays
     f32 pointerY;
-    bool pointerKnown;   // the pointer moved or pressed over a window of the tool
-    ECSPopup eventPopup; // the popup whose SDL popup window has the pointer event being handled, or nullptr
-    bool noPopupWindows; // the video driver has no popup windows, so popups are drawn inside the OS windows
+    ECSIOSWindow *pointerWindow; // the OS window of the pointer's last move or press, or nullptr before the first
+    ECSIOSWindow *lockWindow;    // the OS window that the pointer is locked to, or nullptr
+    ECSPopup eventPopup;         // the popup whose SDL popup window has the pointer event being handled, or nullptr
+    bool noPopupWindows;         // the video driver has no popup windows, so popups are drawn inside the OS windows
     ECSIOSWindow *gripWindow;
     ECSIOSWindow *dropWindow; // the OS window where the dragged panel lands, or nullptr for a pop-out
     ECSIOSWindow *menuWindow; // the OS window that shows the menus
@@ -2166,9 +2167,15 @@ static void ECSIWindow_ShowGroup(ECSINode *group, void *userData)
 
 static void ECSIWindow_ReleasePopup(ECSPopup popup);
 
-/// @brief Forgets the grip and the dividers that the pointer is over in an OS window that closes.
-static void ECSIWindow_ForgetHover(const ECSIOSWindow *osWindow)
+/// @brief Forgets the pointer in an OS window that closes: its lock, its place, and the grip and the dividers under it.
+static void ECSIWindow_ForgetPointer(const ECSIOSWindow *osWindow)
 {
+    if (WINDOW.lockWindow == osWindow)
+    {
+        ECSIWindow_UnlockPointer();
+    }
+
+    WINDOW.pointerWindow = WINDOW.pointerWindow == osWindow ? nullptr : WINDOW.pointerWindow;
     WINDOW.gripGroup = WINDOW.gripWindow == osWindow ? nullptr : WINDOW.gripGroup;
     WINDOW.hoverDividerCount = WINDOW.hoverWindow == osWindow ? 0 : WINDOW.hoverDividerCount;
 }
@@ -2178,7 +2185,7 @@ static void ECSIWindow_CloseOS(ECSIOSWindow *osWindow)
 {
     ECSIOSWindow *main = arrlenu(WINDOW.windows) > 0 && WINDOW.windows[0] != osWindow ? WINDOW.windows[0] : nullptr;
     ECSIOSWindow **pointers[] = {&WINDOW.eventWindow, &WINDOW.gripWindow, &WINDOW.dropWindow, &WINDOW.menuWindow, &WINDOW.pending.from, &WINDOW.dialogWindow};
-    ECSIWindow_ForgetHover(osWindow);
+    ECSIWindow_ForgetPointer(osWindow);
 
     for (usz i = 0; i < SDL_arraysize(pointers); i++)
     {
@@ -3390,7 +3397,7 @@ void ECSIWindow_SetPointer(f32 x, f32 y)
 {
     WINDOW.pointerX = x;
     WINDOW.pointerY = y;
-    WINDOW.pointerKnown = true;
+    WINDOW.pointerWindow = WINDOW.eventWindow;
 }
 
 bool ECSIWindow_GetPointer(f32 *retX, f32 *retY)
@@ -3399,7 +3406,67 @@ bool ECSIWindow_GetPointer(f32 *retX, f32 *retY)
 
     *retX = WINDOW.pointerX;
     *retY = WINDOW.pointerY;
-    return WINDOW.pointerKnown;
+    return WINDOW.pointerWindow != nullptr;
+}
+
+SHUResult ECSIWindow_LockPointer(ECSPanel panel)
+{
+    SDL_assert(panel != nullptr);
+
+    ECSIOSWindow *osWindow = ECSIWindow_FindByRoot(ECSILayout_RootOf(panel));
+
+    // without a mouse, as in a test, which sends the pointer's events itself, the system may have no pointer to lock
+    bool mouse = SDL_HasMouse();
+
+    // SDL would lock it later, once the pointer comes over the window
+    if (osWindow == nullptr || (mouse && (SDL_GetMouseFocus() != osWindow->window || SDL_GetKeyboardFocus() != osWindow->window)))
+    {
+        return SHUResult_Err;
+    }
+
+    if (!SDL_SetWindowRelativeMouseMode(osWindow->window, true) && mouse)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The pointer cannot be locked: %s", SDL_GetError());
+        return SHUResult_ErrInternal;
+    }
+
+    if (WINDOW.pointerWindow != osWindow)
+    {
+        WINDOW.pointerX = panel->x + panel->width / 2.0f;
+        WINDOW.pointerY = panel->y + panel->height / 2.0f;
+        WINDOW.pointerWindow = osWindow;
+    }
+
+    WINDOW.lockWindow = osWindow;
+    ECSIWindow_PointerLeave();
+    return SHUResult_Ok;
+}
+
+void ECSIWindow_UnlockPointer(void)
+{
+    ECSIOSWindow *osWindow = WINDOW.lockWindow;
+
+    if (osWindow == nullptr)
+    {
+        return;
+    }
+
+    WINDOW.lockWindow = nullptr;
+
+    // SDL shows the pointer where the moves would have taken it, so it is told where it stays. When the window lost the keyboard, SDL has shown it already
+    if (SDL_GetWindowRelativeMouseMode(osWindow->window) && SDL_GetKeyboardFocus() == osWindow->window)
+    {
+        SDL_WarpMouseInWindow(osWindow->window, WINDOW.pointerX, WINDOW.pointerY);
+    }
+
+    (void)SDL_SetWindowRelativeMouseMode(osWindow->window, false);
+}
+
+bool ECSIWindow_IsPointerLocked(ECSPanel panel)
+{
+    SDL_assert(panel != nullptr);
+
+    return WINDOW.lockWindow != nullptr && WINDOW.lockWindow == ECSIWindow_FindByRoot(ECSILayout_RootOf(panel));
 }
 
 ECSPopup ECSIWindow_PopupAt(f32 x, f32 y, f32 *retX, f32 *retY)
@@ -4178,6 +4245,14 @@ static void ECSIWindow_Hover(f32 x, f32 y)
 void ECSIWindow_PointerLeave(void)
 {
     ECSIWindow_Hover(-1.0f, -1.0f);
+
+    // what is dragged stays marked, also outside the window
+    if (!ECSIWindow_IsDragging() && (WINDOW.gripGroup != nullptr || WINDOW.hoverDividerCount > 0))
+    {
+        WINDOW.gripGroup = nullptr;
+        WINDOW.hoverDividerCount = 0;
+        ECSILayout_RequestFrame();
+    }
 }
 
 /// @brief Drags the dragged dividers to the pointer, lining each up with a divider near it, so edges meet, or with equal sizes of its split, and
@@ -4680,6 +4755,8 @@ SDL_WindowID ECSIWindow_ShowDialog(const ECSIDialogView *dialog)
         return 0;
     }
 
+    // the dialog's buttons need the pointer; Input tells the panel that it was locked to once the dialog is answered
+    ECSIWindow_UnlockPointer();
     WINDOW.dialogWindow = osWindow;
     SDL_RaiseWindow(osWindow->window);
     return SDL_GetWindowID(osWindow->window);

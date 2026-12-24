@@ -339,6 +339,22 @@ static void ECSIPanel_ClearAccepts(ECSPanel panel)
     arrfree(panel->accepts);
 }
 
+/// @brief Forgets what a panel's code asked for, as its code failed or goes, and new code asks again: the types of data that it accepts, its controls, typed text, the pointer's lock and
+/// its shape.
+static void ECSIPanel_ForgetRequests(ECSPanel panel)
+{
+    ECSIPanel_ClearAccepts(panel);
+    arrfree(panel->controls);
+    panel->textInput = false;
+    panel->pointerLock = false;
+    panel->cursor = ECSCursor_Default;
+
+    if (PANELS.pointer == panel)
+    {
+        ECSIPanels_ShowCursor(panel->cursor);
+    }
+}
+
 /// @brief Frees a drop's data.
 static void ECSIPanel_FreeDrop(void *target)
 {
@@ -1208,9 +1224,7 @@ void ECSIPanel_Unload(ECSPanel panel)
     ECSIPlugin_Enter(&callback, panel->type->plugin, panel, ECSICallbackType_Quiet);
     panel->type->desc.Destroy(panel->state);
     (void)ECSIPlugin_Leave(&callback);
-    ECSIPanel_ClearAccepts(panel);
-    arrfree(panel->controls);
-    panel->textInput = false;
+    ECSIPanel_ForgetRequests(panel);
     SDL_free(panel->fault);
     panel->fault = nullptr;
     panel->state = nullptr;
@@ -1254,10 +1268,7 @@ bool ECSIPanel_Restart(ECSPanel panel)
         (void)ECSIPlugin_Leave(&callback);
     }
 
-    // the new state says again which data it accepts
-    ECSIPanel_ClearAccepts(panel);
-    arrfree(panel->controls);
-    panel->textInput = false;
+    ECSIPanel_ForgetRequests(panel);
     SDL_free(panel->fault);
     panel->fault = nullptr;
     panel->state = nullptr;
@@ -1375,6 +1386,7 @@ void ECSIPanel_Fault(ECSPanel panel, const char *message)
     {
         panel->fault = SDL_strdup(message);
         panel->needsDraw = true;
+        ECSIPanel_ForgetRequests(panel);
     }
 }
 

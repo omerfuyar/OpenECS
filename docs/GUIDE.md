@@ -80,6 +80,8 @@ Keys follow your keyboard's layout: `Ctrl+Z` is the key labelled Z on every keyb
 
 `Ctrl+Z` undoes and `Ctrl+Y` / `Ctrl+Shift+Z` redoes in the focused panel. Panel-specific keys work when that panel is focused (click to focus, or set `ecs.focus` to `"hover"`). Use the keybindings panel (`Alt+W`, `K`) to inspect, add, remove, or resolve conflicting keys (**Use this one**).
 
+A panel may hide the pointer while it turns a view with the mouse. The prefix gives the pointer back.
+
 ## 5. Settings
 
 Open Settings (`Alt+W`, `,`) to view or edit settings, or edit the Lua files directly under your OpenECS folder (section 6): `settings.lua` applies to all tools, and `tools/<tool id>/settings.lua` overrides settings for that tool alone.

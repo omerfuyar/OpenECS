@@ -1538,9 +1538,10 @@ int ECSIApp_Run(void)
             ECSILayout_RequestFrame();
         }
 
-        // popups of closed or hidden panels close, and their Closed functions run before the panels are destroyed
+        // popups of closed or hidden panels close, and their Closed functions run before the panels are destroyed; a panel that lost its right to the locked pointer hears it
         ECSIPopups_CloseHidden();
         ECSIMenus_Update();
+        ECSIInput_UpdatePointerLock();
         ECSIEvents_Deliver();
         ECSIPanels_DestroyClosed();
         ECSIPopups_DestroyClosed();
