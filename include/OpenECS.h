@@ -485,12 +485,14 @@ typedef SHUResult (*ECSPluginSaveStateFunction)(void *data, ECSValue *retSavedSt
 /// @return SHUResult_Ok, or an error.
 typedef SHUResult (*ECSPluginRestoreStateFunction)(void *data, const ECSValue *state, u32 version);
 
-/// @brief Destroys what a plugin holds, before the program exits, while timers and events still work.
+/// @brief Destroys what a plugin holds, before the program exits or when the plugin is disabled, while timers and events still work. The plugin may start again in the
+/// same run, so it also empties the variables that its ECSPlugin_Init does not set (DESIGN 9.7).
 /// @param data The data of the plugin's description.
 typedef void (*ECSPluginDestroyFunction)(void *data);
 
 /// @brief Describes a plugin's own life, apart from its panels: the state it saves in sessions, and what it does before the program exits. Passed to ECSPlugin_Register.
-/// A plugin is created when it loads, by ECSPlugin_Init or its Lua code, and destroyed before the program exits, as a panel is created when it opens and destroyed when it closes.
+/// A plugin is created when it loads, by ECSPlugin_Init or its Lua code, and destroyed before the program exits or when it is disabled, as a panel is created when it opens and
+/// destroyed when it closes.
 typedef struct ECSPluginDesc
 {
     u32 stateVersion; // version of the state the plugin saves now; RestoreState gets the version the state was saved with

@@ -7,4 +7,7 @@
 /// @brief Checks for leaks now, and ends the program with an error if there are any. The check at exit is skipped then.
 void ECSISanitizers_CheckLeaks(void);
 
+/// @brief Lets the libraries that are closed from now on be unloaded, as in other builds, or keeps them loaded again, as from the start.
+void ECSISanitizers_SetUnloads(bool unloads);
+
 #pragma endregion Declarations

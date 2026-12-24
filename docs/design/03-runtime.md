@@ -103,7 +103,7 @@ OPENECS_PLUGIN SHUResult ECSPlugin_Init(ECSPlugin plugin);
 
 - `ECSPlugin_Init` receives the plugin's handle. Functions that act for the plugin take it first, so the core knows who is calling.
 - A plugin registers things only inside `ECSPlugin_Init`.
-- A plugin describes its own life, apart from its panels, as a panel type describes its panels' lives: `ECSPlugin_Register(plugin, &desc)` with an `ECSPluginDesc`, once. Its `SaveState` and `RestoreState` keep the plugin's state in sessions (13.2), and its `Destroy` runs before the program exits (2.4), in reverse load order. Each gets the description's `data`. Lua: `ecs.plugin.register({ stateVersion = 1, saveState = fn, restoreState = fn, destroy = fn })`.
+- A plugin describes its own life, apart from its panels, as a panel type describes its panels' lives: `ECSPlugin_Register(plugin, &desc)` with an `ECSPluginDesc`, once. Its `SaveState` and `RestoreState` keep the plugin's state in sessions (13.2), and its `Destroy` runs before the program exits (2.4), in reverse load order, or when the plugin is disabled (9.10). Each gets the description's `data`. Lua: `ecs.plugin.register({ stateVersion = 1, saveState = fn, restoreState = fn, destroy = fn })`.
 - A plugin whose `ECSPlugin_Init` fails is not destroyed, so it frees what it made before it returns.
 - Plugins are loaded with `SDL_LoadObject` and `SDL_LoadFunction`.
 
@@ -139,6 +139,7 @@ OPENECS_PLUGIN SHUResult ECSPlugin_Init(ECSPlugin plugin);
 
 - The core records everything each plugin registers. If `ECSPlugin_Init` fails, the plugin's workers and background work stop as when it is disabled (3.3), its registrations are removed and it is marked failed.
 - A native plugin's library is unloaded when the plugin is disabled (9.10), and at exit. Its `Destroy` stops the threads it started and waits for them, so none of its code runs after it. The functions that those threads sent with `ECS_RunOnMainThread` run after `Destroy` and before the library is unloaded. A function that the plugin's own code sends from the main thread, such as from its `Destroy`, belongs to the plugin, and is dropped once its library is unloaded.
+- A native plugin's variables start anew when its library loads again, unless the system kept the library in memory, as glibc does one with C++ in it. So a `Destroy` empties the variables that the plugin's next start would read, such as a list and its count, but not what the functions that its threads sent still read, such as the plugin's handle.
 
 ### 9.8 The GPU device
 
@@ -165,6 +166,7 @@ OPENECS_PLUGIN SHUResult ECSPlugin_Init(ECSPlugin plugin);
   3. The objects of its handle types are destroyed, and their handles become invalid (10.6).
   4. Its `SaveState` runs, and the core keeps the state. Then its `Destroy` runs (9.4).
   5. Everything it registered is removed, as for a plugin that failed (9.7). Its library is unloaded at the loop's next step, after the functions that its threads sent to the main thread ran (3.3). Its handle types and struct types stay without their methods, as other plugins' signatures and Lua's values name them.
+  6. What only its Lua code held is freed now, not once Lua's garbage collector comes to it: a server of the plugin net lets its port go, so the plugin listens on the same port when it starts again. The core throws LuaJIT's compiled code away for it, as that keeps the functions it calls, and collects Lua's garbage. What the code of a plugin that failed to start held is freed the same way, when the pass ends.
 - Enabling a plugin loads it as at start, after the plugins it depends on, which are enabled too. When it registers its handle types and struct types again, it gets them back; a struct type must have the same fields. It gets back the state it kept. Then the placeholders of its panel types are created again from their saved state. A plugin that cannot be enabled is reported, and stays disabled.
 - A plugin that is not loaded, such as one the user installed (16), is enabled the same way.
 - A plugin whose callback misused a function (14.2) is disabled the same way, without the question about unsaved work, as the user did not ask for it, and with the plugins that depend on it, first. Its panels keep their state in their placeholders, which show the misuse. Enabling it again brings them back.

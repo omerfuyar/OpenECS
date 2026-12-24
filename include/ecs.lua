@@ -1010,12 +1010,12 @@ function ecs.service.get(name, signature) end
 -- Plugin
 
 ---A plugin's own life, apart from its panels: the state it saves in sessions, and what it does before the program exits.
----A plugin is created when its code runs at load, and destroyed before the program exits, as a panel is created when it opens and destroyed when it closes.
+---A plugin is created when its code runs at load, and destroyed before the program exits or when it is disabled, as a panel is created when it opens and destroyed when it closes.
 ---@class ecs.PluginDesc
 ---@field stateVersion? integer The version of the state it saves now; restoreState gets the version the state was saved with.
 ---@field saveState? fun(): any Gives the state to save in the session.
 ---@field restoreState? fun(saved: any, version: integer) Restores the state of a session, before its panels are created.
----@field destroy? fun() Runs before the program exits, while timers and events still work.
+---@field destroy? fun() Runs before the program exits, or when the plugin is disabled, while timers and events still work.
 
 ---@class ecs.plugin
 ---@field name string

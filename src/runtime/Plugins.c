@@ -2,6 +2,7 @@
 
 #include "base/Log.h"
 #include "base/Lua.h"
+#include "base/Sanitizers.h"
 
 #include "lua/compat-5.3.h"
 
@@ -464,11 +465,15 @@ static void ECSIPlugin_UnloadLater(ECSIPlugin *plugin)
 
 void ECSIPlugins_UnloadDisabled(void)
 {
+    // in a Debug build too, whose other libraries stay loaded (DESIGN 17.3), so a test finds what still calls the plugin's code, and its variables start anew
+    ECSISanitizers_SetUnloads(true);
+
     for (usz i = 0; i < arrlenu(PLUGINS.unloading); i++)
     {
         ECSIPlugin_UnloadLibrary(PLUGINS.unloading[i].library, PLUGINS.unloading[i].copy);
     }
 
+    ECSISanitizers_SetUnloads(false);
     arrsetlen(PLUGINS.unloading, 0);
 }
 
