@@ -819,10 +819,10 @@ ecs.key = {}
 
 ---Gives one of the plugin's functions a default key: for the whole tool, with nil; for one of the plugin's panel types; with the plugin's own name,
 ---for all of its panel types; or, with the scope "prefix", after the core prefix. A key for a panel type wins over the same key for the plugin, and
----that over the whole tool's. The core's keys win over a plugin's. Two plugins that bind one key for the whole tool are an error: neither runs
----until the preset or the user's settings bind it. Presets and the user's settings can change any of them.
+---that over the whole tool's. The core's keys win over a plugin's. Two plugins that bind one key for the whole tool or after the prefix are an error:
+---neither runs until the preset or the user's settings bind it. Presets and the user's settings can change any of them.
 ---@param scope string? nil for the whole tool, one of the plugin's panel types, by its full name, such as "canvas.view", the plugin's name, such as "canvas", or "prefix".
----@param key string A key combination, such as "Ctrl+E".
+---@param key string A key combination, such as "Ctrl+E". A character is the key that types it by itself on the user's keyboard, else the key at its place on a US keyboard (DESIGN 7.3).
 ---@param functionName string A service function, such as "canvas.clear".
 ---A scope that is neither the plugin's name nor one of its panel types, a function for the whole tool or after the prefix that is not the
 ---plugin's, or a text that is not a key combination, is a misuse (ecs.check).
@@ -836,7 +836,7 @@ function ecs.key.bind(scope, key, functionName) end
 ---@field layer "default"|"preset"|"user"
 ---@field workspace boolean It comes from the current workspace's keys.
 ---@field active boolean It is the binding of its key that runs in its scope.
----@field clash? true A plugin's key for the whole tool that another plugin binds too, so neither runs until the preset or the user's settings bind it.
+---@field clash? true A plugin's key for the whole tool or after the prefix that another plugin binds too, so neither runs until the preset or the user's settings bind it.
 
 ---A function that a key can run, as ecs.key.functions gives it.
 ---@class ecs.KeyFunction
@@ -864,6 +864,13 @@ function ecs.key.set(scope, key, functionName) end
 ---Lists the functions that a key can run: those that take no arguments, or the focused panel.
 ---@return ecs.KeyFunction[] functions
 function ecs.key.functions() end
+
+---Gives keys as the user's keyboard labels them, to show them (DESIGN 7.3): on a German keyboard, "Alt+W, /" is "Alt+W, -", the key at the place of a US
+---keyboard's /. The core shows the keys of its menus, of a plugin's menu entries and of tooltips so itself. A panel that shows keys draws again when the
+---keyboard layout changes.
+---@param keys string A key combination as its binding has it, such as "Ctrl+E", or several with ", " between them. A part that is none, such as "Click", stays as it is.
+---@return string label
+function ecs.key.label(keys) end
 
 -- Events
 

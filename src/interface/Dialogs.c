@@ -263,7 +263,8 @@ static i32 ECSIDialogs_Key(ECSIDialogView *dialog, const SDL_KeyboardEvent *key)
 /// @brief Handles an event while a message dialog waits.
 /// @param window The SDL id of the dialog's OS window.
 /// @param pressedButton The button the left button was pressed on, or -1; a click is a press and a release on the same button.
-/// @param keptEvents stb_ds array of the OS windows' events, such as resizes, which the main loop gets after the answer; the rest of the input is for the dialog only, so it is dropped.
+/// @param keptEvents stb_ds array of the events of the OS windows, such as resizes, and of the system's theme and keyboard layout, which the main loop gets after the answer; the
+/// rest of the input is for the dialog only, so it is dropped.
 /// @return The pressed button, or -1 while the dialog waits.
 static i32 ECSIDialogs_Event(ECSIDialogView *dialog, const SDL_Event *event, SDL_WindowID window, i32 *pressedButton, SDL_Event **keptEvents)
 {
@@ -296,6 +297,11 @@ static i32 ECSIDialogs_Event(ECSIDialogView *dialog, const SDL_Event *event, SDL
 
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         return event->window.windowID == window ? last : -1;
+
+    case SDL_EVENT_SYSTEM_THEME_CHANGED:
+    case SDL_EVENT_KEYMAP_CHANGED:
+        arrput(*keptEvents, *event);
+        return -1;
 
     default:
         if (event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST)
@@ -388,7 +394,7 @@ static i32 ECSIDialogs_Ask(const char *title, const char *message, const char *c
 
     // the core draws the dialog and waits here, as a system dialog would, but needs no other program: on Wayland, SDL's system dialogs need zenity, whose window a compositor may never show
     DIALOGS.dialog = &dialog;
-    SDL_Event *keptEvents = nullptr; // stb_ds array of the OS windows' events, which the main loop gets after the answer
+    SDL_Event *keptEvents = nullptr; // stb_ds array of the events that the main loop gets after the answer
     i32 answer = -1;
     i32 pressedButton = -1;
 

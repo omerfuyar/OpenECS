@@ -1,17 +1,17 @@
 #pragma once
 
-// Keys: key combinations, the core prefix and the keys after it, and every key binding: the user's, the preset's and the plugins'.
+// Keys: the core prefix and the keys after it, and every key binding: the user's, the preset's and the plugins'.
 
 #include "base/Values.h"
 
 #pragma region Declarations
 
-/// @brief A key combination and the function it runs.
+/// @brief A key after the prefix and the function it runs.
 typedef struct ECSIKeyBinding
 {
-    u32 key;
-    u32 modifiers;
-    char *text;     // the combination as written
+    u32 key;        // the code of the key's events
+    u32 modifiers;  // ECSModifier bits
+    char *text;     // the key as the user's keyboard labels it
     char *function; // name of the function
 } ECSIKeyBinding;
 
@@ -40,6 +40,9 @@ void ECSIKeys_ReportUnknownFunctions(void);
 /// @param plugin The plugin.
 void ECSIKeys_RemovePlugin(ECSPlugin plugin);
 
+/// @brief Reads every key again, as the keys that the bindings name moved. Call it when ECSIKeyboard_ReadLayout says that the user's keyboard layout changed.
+void ECSIKeys_LayoutChanged(void);
+
 /// @brief Finds the function that a key press runs: the binding of the highest layer, and within it the most specific one (DESIGN 7.8).
 /// @param key The SDL key code.
 /// @param modifiers The ECSModifier bits.
@@ -54,15 +57,16 @@ const char *ECSIKeys_Find(u32 key, u32 modifiers, ECSPanel focus);
 bool ECSIKeys_IsPrefix(u32 key, u32 modifiers);
 
 /// @brief Gets the keys after the prefix: the prefix tables of every layer, merged, with the current workspace's.
-/// @return stb_ds array of the bindings, valid until the current workspace changes.
+/// @return stb_ds array of the bindings, valid until a binding, the current workspace or the keyboard layout changes.
 const ECSIKeyBinding *ECSIKeys_GetPrefixKeys(void);
 
-/// @brief Makes the text of the keys that run a function after the prefix, such as "Alt+W, X".
+/// @brief Makes the text of the keys that run a function after the prefix, such as "Alt+W, X", as the user's keyboard labels them. Of several, the highest layer's first one.
 /// @param function Name of the function.
 /// @return The text, or nullptr if no key after the prefix runs the function. Free it with SDL_free.
 char *ECSIKeys_PrefixTextOf(const char *function);
 
-/// @brief Makes the text of a key that runs a function while a panel of a type has focus, such as "Ctrl+E", or while none has.
+/// @brief Makes the text of a key that runs a function while a panel of a type has focus, such as "Ctrl+E", or while none has, as the user's keyboard labels it. Of
+/// several, the one of the highest layer, and within it the most specific one.
 /// @param panelType Name of the panel type, or nullptr for the keys of the whole tool alone.
 /// @param function Name of the function.
 /// @return The text, or nullptr if no binding runs the function for the type. Free it with SDL_free.

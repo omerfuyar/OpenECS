@@ -4,6 +4,7 @@
 #include "app/Session.h"
 #include "app/Test.h"
 #include "app/Workers.h"
+#include "base/Keyboard.h"
 #include "base/Log.h"
 #include "base/Lua.h"
 #include "base/Paths.h"
@@ -673,6 +674,9 @@ static void ECSIApp_StartSDL(void)
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL failed to start: %s", SDL_GetError());
         ECSIApp_ExitOnFailure(SHUResult_ErrInternal, "starting SDL", nullptr);
     }
+
+    // not every system tells of the layout that it starts with
+    (void)ECSIKeyboard_ReadLayout();
 }
 
 /// @brief Writes the definition files of a plugin into the folder that the data names.
@@ -1616,6 +1620,7 @@ ECSIRestart ECSIApp_Stop(void)
     ECSIPlugins_ReportRepeatedErrors();
     ECSIPlugins_Unload();
     ECSISettings_Terminate();
+    ECSIKeyboard_Terminate();
     ECSIPath_Terminate();
     ECSIBindings_Terminate();
     ECSIRestart restart = {.option = ECSISession_GetNextOption(), .fresh = APP.fresh};

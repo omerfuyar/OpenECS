@@ -995,11 +995,11 @@ OPENECS_EXPORT void ECSHandle_Free(ECSPlugin plugin, const char *type, void *obj
 /// @brief Gives one of the plugin's functions a default key: for the whole tool; for one of the plugin's panel types, which works while a panel of
 /// that type has focus; with the plugin's own name, for all of its panel types; or, with the scope "prefix", after the core prefix. A key for a
 /// panel type wins over the same key for the plugin, and that over the whole tool's. The core's keys win over a plugin's. Two plugins that bind one
-/// key for the whole tool are an error: neither runs until the preset or the user's settings bind it. Presets and the user's settings can change
-/// any of them. Main thread only.
+/// key for the whole tool or after the prefix are an error: neither runs until the preset or the user's settings bind it. Presets and the user's
+/// settings can change any of them. Main thread only.
 /// @param plugin The plugin. It owns the panel type, and the function for the whole tool and for "prefix".
 /// @param scope nullptr for the whole tool, the name of the panel type, such as "canvas.view", the plugin's name, such as "canvas", or "prefix".
-/// @param key The key combination, such as "Ctrl+E".
+/// @param key The key combination, such as "Ctrl+E". A character is the key that types it by itself on the user's keyboard, else the key at its place on a US keyboard (DESIGN 7.3).
 /// @param function Name of the function the key runs. It takes no arguments, or the focused panel: void() or void(handle<ecs.panel>).
 /// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the scope is neither the plugin's name nor one of its panel types, the function for the
 /// whole tool or after the prefix is not the plugin's, or the key is not a key combination, or SHUResult_ErrAllocation.
@@ -1010,7 +1010,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope,
 /// preset, the current workspace and the user's settings. Each is a table of its key, as written; its function, or false for a key that the binding
 /// removes; its scope, missing for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, or a panel type; its layer, "default", "preset" or
 /// "user"; workspace, whether it comes from the current workspace; active, whether it is the binding of its key that runs in its scope; and clash, true for a
-/// plugin's key for the whole tool that another plugin binds too, so neither runs. Main thread only.
+/// plugin's key for the whole tool or after the prefix that another plugin binds too, so neither runs. Main thread only.
 /// @param retList The value to fill with the list.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.key.list
@@ -1033,6 +1033,14 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_Set(const char *scope, const char *key, c
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.key.functions
 OPENECS_EXPORT SHUWUR SHUResult ECSKey_ListFunctions(ECSValue *retList);
+
+/// @brief Gives keys as the user's keyboard labels them, to show them (DESIGN 7.3): on a German keyboard, "Alt+W, /" is "Alt+W, -", the key at the place of a US keyboard's /.
+/// The core shows the keys of its menus, of a plugin's menu entries and of tooltips so itself. A panel that shows keys draws again when the keyboard layout changes.
+/// Main thread only.
+/// @param keys A key combination as its binding has it, such as "Ctrl+E", or several with ", " between them. A part that is none, such as "Click", stays as it is.
+/// @return The text, valid until the next call; "" after a misuse.
+/// @lua ecs.key.label
+OPENECS_EXPORT const char *ECSKey_GetLabel(const char *keys);
 
 /// @brief Opens a panel in the current workspace and focuses it. Any plugin may open any panel type. Main thread only. Not in a panel's or popup's Draw.
 /// @param plugin The plugin that opens the panel.

@@ -1,5 +1,6 @@
 #include "interface/Input.h"
 
+#include "base/Keyboard.h"
 #include "base/Log.h"
 #include "interface/Keys.h"
 #include "interface/Layout.h"
@@ -749,7 +750,7 @@ static void ECSIInput_RunPrefixKey(SDL_Keycode key, u32 modifiers)
 
     if (key != SDLK_ESCAPE)
     {
-        ECSISettings_FormatKey(key, modifiers, cs(text, sizeof(text)));
+        ECSIKeyboard_Write(&(ECSIKey){.code = key, .modifiers = modifiers}, cs(text, sizeof(text)));
     }
 
     ECSIInput_EndPrefix(key != SDLK_ESCAPE ? text : nullptr, "No function has that key.");
@@ -1128,6 +1129,18 @@ static void ECSIInput_LeavePanels(bool left)
     }
 }
 
+/// @brief Reads the keys that the bindings name again when the user's keyboard layout changed, and draws every place that shows a key again (DESIGN 7.3).
+static void ECSIInput_ChangeLayout(void)
+{
+    if (ECSIKeyboard_ReadLayout())
+    {
+        ECSIKeys_LayoutChanged();
+        ECSIPanels_RedrawAll();
+        ECSIPopups_RedrawAll();
+        ECSILayout_RequestFrame();
+    }
+}
+
 /// @brief Handles an event that neither the menus nor a popup took.
 /// @return false if the event asked to close a window or quit, and that was cancelled.
 static bool ECSIInput_HandleEvent(const SDL_Event *event)
@@ -1142,6 +1155,10 @@ static bool ECSIInput_HandleEvent(const SDL_Event *event)
 
     case SDL_EVENT_SYSTEM_THEME_CHANGED:
         ECSISettings_ApplyTheme();
+        break;
+
+    case SDL_EVENT_KEYMAP_CHANGED:
+        ECSIInput_ChangeLayout();
         break;
 
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
