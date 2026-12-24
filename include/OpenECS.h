@@ -922,14 +922,21 @@ OPENECS_EXPORT SHUWUR SHUResult ECSService_GetFunction(ECSPlugin plugin, ECSFunc
 /// @lua none: Lua's garbage collector frees the callbacks that Lua keeps
 OPENECS_EXPORT void ECSService_ReleaseCallback(ECSFunction callback);
 
-/// @brief Sets a setting in the user's settings file, the highest layer, and writes the file. A file that could not be read is not written: the change lasts until the program exits. Main thread only.
+/// @brief Sets a setting for every tool, in the user's settings file, and writes the file. A setting that the user's file for this tool has is set there, as that file wins, so the new value is always in effect. A file that could not be read is not written: the change lasts until the program exits. Main thread only.
 /// @param name Name of the setting.
-/// @param value The new value. It must have the setting's type. The core copies it. nil, or nullptr, takes the user's value away, so the value of the layers below applies.
+/// @param value The new value. It must have the setting's type. The core copies it. nil, or nullptr, takes the user's value out of both files, so the value of the layers below applies.
 /// @return SHUResult_Ok, SHUResult_ErrNotFound if no setting has the name, SHUResult_ErrBadData if the value has the wrong type, SHUResult_ErrFile if the file cannot be written, or SHUResult_ErrAllocation.
 /// @lua ecs.setting.set
 OPENECS_EXPORT SHUWUR SHUResult ECSSetting_Set(const char *name, const ECSValue *value);
 
-/// @brief Sets a setting for this run only, in a layer above the user's settings file that no file keeps, such as a colour while a tool is busy. The settings window shows the value, and the user's own value comes back when it is taken away or the program exits. Main thread only.
+/// @brief Sets a setting for this tool alone, in the user's settings file for the tool, which wins over the one for every tool, and writes the file. A file that could not be read is not written: the change lasts until the program exits. Main thread only.
+/// @param name Name of the setting.
+/// @param value The new value. It must have the setting's type. The core copies it. nil, or nullptr, takes the setting out of the tool's file, so the user's value for every tool applies, or that of the layers below.
+/// @return SHUResult_Ok, SHUResult_ErrNotFound if no setting has the name, SHUResult_ErrBadData if the value has the wrong type, SHUResult_ErrFile if the file cannot be written, or SHUResult_ErrAllocation.
+/// @lua ecs.setting.setForTool
+OPENECS_EXPORT SHUWUR SHUResult ECSSetting_SetForTool(const char *name, const ECSValue *value);
+
+/// @brief Sets a setting for this run only, in a layer above the user's settings files that no file keeps, such as a colour while a tool is busy. The settings window shows the value, and the user's own value comes back when it is taken away or the program exits. Main thread only.
 /// @param name Name of the setting.
 /// @param value The new value. It must have the setting's type. The core copies it. nil, or nullptr, takes the run's value away, so the value of the layers below applies.
 /// @return SHUResult_Ok, SHUResult_ErrNotFound if no setting has the name, SHUResult_ErrBadData if the value has the wrong type, or SHUResult_ErrAllocation.
@@ -944,7 +951,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSSetting_List(ECSValue *retList);
 
 /// @brief Explains a setting: its value in effect, the layer it comes from, and what each layer says. Main thread only.
 /// @param name Name of the setting.
-/// @param retExplanation The value to set to a table: the setting's description as ECSSetting_Declare took it, with its full name (name, type, description, default, and choices for a choice setting), and where its value comes from: owner, value, layer, file (of that layer; missing for a plugin's default and for run), and layers, which holds the value of each layer that sets it: default, theme, preset, user and run.
+/// @param retExplanation The value to set to a table: the setting's description as ECSSetting_Declare took it, with its full name (name, type, description, default, and choices for a choice setting), and where its value comes from: owner, value, layer, file (of that layer; missing for a plugin's default and for run), and layers, which holds the value of each layer that sets it: default, theme, preset, user, tool and run.
 /// @return SHUResult_Ok, SHUResult_ErrNotFound if no setting has the name, or SHUResult_ErrAllocation.
 /// @lua ecs.setting.explain
 OPENECS_EXPORT SHUWUR SHUResult ECSSetting_Explain(const char *name, ECSValue *retExplanation);
@@ -1019,16 +1026,26 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope,
 /// @lua ecs.key.list
 OPENECS_EXPORT SHUWUR SHUResult ECSKey_List(ECSValue *retList);
 
-/// @brief Changes a key in the user's settings file and writes the file (DESIGN 7.8). The tool's own part of the file is changed if it binds the key in
-/// the scope already, and the part for every tool otherwise. Main thread only.
+/// @brief Changes a key for every tool, in the user's settings file, and writes the file (DESIGN 7.8). A key that the user's file for this tool has in the
+/// scope is changed there, as that file wins. Main thread only.
 /// @param scope nullptr for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, such as "canvas",
 /// or a panel type, such as "canvas.view".
 /// @param key A key combination, such as "Ctrl+E".
-/// @param function A function's name binds the key; false removes the key from the layers below; nil takes the user's binding away, so the layers below apply.
+/// @param function A function's name binds the key; false removes the key from the layers below; nil takes the user's binding out of both files, so the layers below apply.
 /// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the key is not a key combination, the scope is none of those, or the function none of
 /// those values, or an error from writing the file.
 /// @lua ecs.key.set
 OPENECS_EXPORT SHUWUR SHUResult ECSKey_Set(const char *scope, const char *key, const ECSValue *function);
+
+/// @brief Changes a key for this tool alone, in the user's settings file for the tool, which wins over the one for every tool, and writes the file (DESIGN 7.8).
+/// Main thread only.
+/// @param scope nullptr for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, or a panel type.
+/// @param key A key combination, such as "Ctrl+E".
+/// @param function A function's name binds the key; false removes the key from the layers below; nil takes the key out of the tool's file, so the user's binding for every tool
+/// applies, or those of the layers below.
+/// @return As ECSKey_Set.
+/// @lua ecs.key.setForTool
+OPENECS_EXPORT SHUWUR SHUResult ECSKey_SetForTool(const char *scope, const char *key, const ECSValue *function);
 
 /// @brief Lists the functions that a key can run: those that take no arguments, or the focused panel. Each is a table of its name, description,
 /// owner, the name of its plugin or "ecs", and panel, whether it takes the focused panel. Main thread only.

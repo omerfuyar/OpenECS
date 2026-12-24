@@ -243,6 +243,35 @@ void ECSIValue_TableForEachField(const ECSValue *table, ECSIValueFieldFunction f
     }
 }
 
+void ECSIValue_RemoveTableField(ECSValue *table, const char *name)
+{
+    SDL_assert(name != nullptr);
+
+    if (ECSValue_GetTableField(table, name) == nullptr)
+    {
+        return;
+    }
+
+    // stb_ds would move the last field into the hole, so the others go into a new map, in the order in which a file is written
+    typeof(table->fields) fields = nullptr;
+    sh_new_strdup(fields);
+
+    for (usz i = 0; i < shlenu(table->fields); i++)
+    {
+        if (SDL_strcmp(table->fields[i].key, name) == 0)
+        {
+            ECSValue_Destroy(&table->fields[i].value);
+        }
+        else
+        {
+            shput(fields, table->fields[i].key, table->fields[i].value);
+        }
+    }
+
+    shfree(table->fields);
+    table->fields = fields;
+}
+
 bool ECSIValue_CheckFields(const ECSValue *table, const ECSIFieldRule *rules, usz count, char **retProblem)
 {
     SDL_assert(rules != nullptr || count == 0);

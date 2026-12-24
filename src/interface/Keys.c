@@ -34,6 +34,7 @@ typedef enum ECSIKeysLayer
     ECSIKeysLayer_Default = 0,
     ECSIKeysLayer_Preset,
     ECSIKeysLayer_User,
+    ECSIKeysLayer_Tool,
 } ECSIKeysLayer;
 
 /// @brief How specific a binding is; within one layer, a more specific binding wins: a panel type's, a plugin's, then the whole tool's, and of
@@ -288,6 +289,7 @@ static void ECSIKeys_ReadBindings(void)
     ECSIKeys_ReadTable(KEYS.presetKeys, ECSIKeysLayer_Preset, false);
     ECSIKeys_ReadTable(workspaceKeys, ECSIKeysLayer_Preset, true);
     ECSIKeys_ReadTable(ECSISettings_GetKeys(ECSISettingsLayer_User), ECSIKeysLayer_User, false);
+    ECSIKeys_ReadTable(ECSISettings_GetKeys(ECSISettingsLayer_Tool), ECSIKeysLayer_Tool, false);
     ECSIKeys_ReadPrefixKeys();
 }
 
@@ -360,7 +362,7 @@ static void ECSIKeys_PrefixChanged(void *data)
 /// @brief Fills an item of the list that ECSKey_List gives.
 static SHUResult ECSIKeys_FillBinding(ECSValue *item, const ECSIBinding *binding, bool active)
 {
-    static const char *const LAYERS[] = {"default", "preset", "user"};
+    static const char *const LAYERS[] = {"default", "preset", "user", "tool"};
     ECSValue *field = nullptr;
     ECSValue_SetTable(item);
     SHU_ReturnResult(ECSValue_SetTableField(item, "key", &field));
@@ -416,6 +418,7 @@ SHUResult ECSIKeys_Initialize(void)
     ECSIKeys_ReadPrefix();
     ECSIKeys_CheckKeys(ECSISettings_GetKeys(ECSISettingsLayer_Core), "the core's settings file");
     ECSIKeys_CheckKeys(ECSISettings_GetKeys(ECSISettingsLayer_User), "the user's settings");
+    ECSIKeys_CheckKeys(ECSISettings_GetKeys(ECSISettingsLayer_Tool), "the user's settings for this tool");
     return SHUResult_Ok;
 }
 
@@ -444,6 +447,7 @@ void ECSIKeys_ReportUnknownFunctions(void)
     ECSIValue_TableForEachField(ECSISettings_GetKeys(ECSISettingsLayer_Core), ECSIKeys_ReportField, "the core's settings file");
     ECSIValue_TableForEachField(KEYS.presetKeys, ECSIKeys_ReportField, "the preset");
     ECSIValue_TableForEachField(ECSISettings_GetKeys(ECSISettingsLayer_User), ECSIKeys_ReportField, "the user's settings");
+    ECSIValue_TableForEachField(ECSISettings_GetKeys(ECSISettingsLayer_Tool), ECSIKeys_ReportField, "the user's settings for this tool");
 
     for (usz i = 0; i < ECSWorkspace_GetCount(); i++)
     {
@@ -625,28 +629,56 @@ SHUResult ECSKey_List(ECSValue *retList)
     return SHUResult_Ok;
 }
 
+/// @brief Checks what a key of the user's is set to: a key combination, a scope and a function's name, false or nil. Anything else is a misuse.
+static bool ECSIKeys_CheckSet(const char *scope, const char *key, const ECSValue *function)
+{
+    ECSIKey read = {0};
+    ECSValueType type = ECSValue_GetType(function);
+
+    return ECS_Check(nullptr, !ECSIKeyboard_Read(key, &read), "'%s' is not a key combination, such as \"Ctrl+S\".", key) &&
+           ECS_Check(nullptr, scope == nullptr || (scope[0] != '\0' && scope[0] != '.' && scope[SDL_strlen(scope) - 1] != '.'),
+                     "A key's scope is nil for the whole tool, \"prefix\", a plugin, such as \"canvas\", or a panel type, such as \"canvas.view\"; not '%s'.",
+                     scope != nullptr ? scope : "") &&
+           ECS_Check(nullptr, type == ECSValueType_String || type == ECSValueType_Nil || (type == ECSValueType_Bool && !ECSValue_GetBool(function, true)),
+                     "A key is set to a function's name, false to remove it, or nil to take the user's binding away.");
+}
+
 SHUResult ECSKey_Set(const char *scope, const char *key, const ECSValue *function)
 {
     ECSILog_Check(key != nullptr, SHUResult_ErrAssertion);
     ECSILog_CheckMainThread(SHUResult_ErrAssertion);
 
-    ECSIKey read = {0};
-    ECSValueType type = ECSValue_GetType(function);
-
-    if (!ECS_Check(nullptr, !ECSIKeyboard_Read(key, &read), "'%s' is not a key combination, such as \"Ctrl+S\".", key) ||
-        !ECS_Check(nullptr, scope == nullptr || (scope[0] != '\0' && scope[0] != '.' && scope[SDL_strlen(scope) - 1] != '.'),
-                   "A key's scope is nil for the whole tool, \"prefix\", a plugin, such as \"canvas\", or a panel type, such as \"canvas.view\"; not '%s'.",
-                   scope != nullptr ? scope : "") ||
-        !ECS_Check(nullptr, type == ECSValueType_String || type == ECSValueType_Nil || (type == ECSValueType_Bool && !ECSValue_GetBool(function, true)),
-                   "A key is set to a function's name, false to remove it, or nil to take the user's binding away."))
+    if (!ECSIKeys_CheckSet(scope, key, function))
     {
         return SHUResult_ErrAssertion;
     }
 
-    // the user's keys are read again even when the file cannot be written, so the bindings, which point into them, are made again whatever the result
-    SHUResult result = ECSISettings_SetKey(scope, key, function);
+    // the bindings point into the user's keys, so they are made again whatever the result
     KEYS.tablesDirty = true;
-    return result;
+
+    // the tool's file wins over the file for every tool, so a key it already has is changed there; a reset takes it from both
+    bool inTool = ECSISettings_HasKey(ECSISettingsLayer_Tool, scope, key);
+
+    if (inTool)
+    {
+        SHU_ReturnResult(ECSISettings_SetKey(ECSISettingsLayer_Tool, scope, key, function));
+    }
+
+    return inTool && ECSValue_GetType(function) != ECSValueType_Nil ? SHUResult_Ok : ECSISettings_SetKey(ECSISettingsLayer_User, scope, key, function);
+}
+
+SHUResult ECSKey_SetForTool(const char *scope, const char *key, const ECSValue *function)
+{
+    ECSILog_Check(key != nullptr, SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+
+    if (!ECSIKeys_CheckSet(scope, key, function))
+    {
+        return SHUResult_ErrAssertion;
+    }
+
+    KEYS.tablesDirty = true;
+    return ECSISettings_SetKey(ECSISettingsLayer_Tool, scope, key, function);
 }
 
 SHUResult ECSKey_ListFunctions(ECSValue *retList)

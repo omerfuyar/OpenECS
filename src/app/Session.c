@@ -1468,7 +1468,7 @@ SHUResult ECSISession_Build(ECSValue *retSession)
 
     if (!result && settings != nullptr)
     {
-        result = ECSISettings_DropInvalid(settings);
+        ECSISettings_DropInvalid(settings);
     }
 
     result = result ? result : ECSISession_WriteFiles(retSession, info);

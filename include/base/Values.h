@@ -40,6 +40,11 @@ bool ECSIValue_Equal(const ECSValue *first, const ECSValue *second);
 /// @param userData Passed to the function.
 void ECSIValue_TableForEachField(const ECSValue *table, ECSIValueFieldFunction function, void *userData);
 
+/// @brief Removes a named field from a table, if it has it. The other fields keep their order, and their values stay where they are, so pointers to them stay valid.
+/// @param table The table, or nullptr.
+/// @param name Name of the field.
+void ECSIValue_RemoveTableField(ECSValue *table, const char *name);
+
 /// @brief Checks the named fields of a table against rules: each field a rule names has the rule's type, a required one is there, and no other named field is. List items are not checked.
 /// @param table The table, or nullptr, which is not a table.
 /// @param rules The rules.

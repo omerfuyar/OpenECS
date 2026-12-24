@@ -101,15 +101,21 @@ tell("ecs.dividerSize")
 tell("ecs.fontSize")
 assert(ecs.setting.set("ecs.fontSize", 16)) -- the tool's file has it, so it changes there
 assert(ecs.setting.set("ecs.gripHeight", 22)) -- neither has it, so it is for every tool
+assert(ecs.setting.setForTool("ecs.dividerSize", 8)) -- for this tool alone, above the value for every tool
 assert(ecs.key.set(nil, "Ctrl+Alt+Y", "ecs.app.quit"))
+assert(ecs.key.setForTool(nil, "Ctrl+Alt+U", "ecs.app.quit"))
+assert(ecs.key.set(nil, "Alt+Ctrl+T", false)) -- the tool's file has the key, written another way, so it changes there
 PLUGIN
     echo 'return { ["ecs.dividerSize"] = 6, ["ecs.fontSize"] = 14 }' > "$every"
     echo 'return { ["ecs.fontSize"] = 15, keys = { ["Ctrl+Alt+T"] = "ecs.app.quit" } }' > "$tool"
     XDG_DATA_HOME="$home/data" "$executable" --preset "$folder/settings.lua" --definitions "$home/definitions" >> build/desktop.log 2>&1 || fail "A tool with settings of its own did not start."
     grep -qF "ecs.dividerSize is 6, from $every" build/desktop.log || fail "The settings for every tool are not in effect."
     grep -qF "ecs.fontSize is 15, from $tool" build/desktop.log || fail "The tool's own settings are not in effect."
-    { grep -qF '["ecs.fontSize"] = 16' "$tool" && grep -qF 'Ctrl+Alt+T' "$tool"; } || fail "A change of the tool's own setting is not in its file, or took the rest of the file away."
-    { grep -qF '["ecs.gripHeight"] = 22' "$every" && grep -qF 'Ctrl+Alt+Y' "$every" && grep -qF '["ecs.fontSize"] = 14' "$every"; } || fail "A change for every tool is not in the file for every tool, or took the rest of it away."
+    has() { grep -qF -- "$2" "$1"; }
+    { has "$tool" '["ecs.fontSize"] = 16' && has "$tool" '["Ctrl+Alt+T"] = false'; } || fail "A change of the tool's own setting or key is not in its file."
+    { has "$tool" '["ecs.dividerSize"] = 8' && has "$tool" 'Ctrl+Alt+U'; } || fail "A change for the tool alone is not in its file."
+    { has "$every" '["ecs.gripHeight"] = 22' && has "$every" 'Ctrl+Alt+Y'; } || fail "A change for every tool is not in the file for every tool."
+    { has "$every" '["ecs.fontSize"] = 14' && has "$every" '["ecs.dividerSize"] = 6' && ! has "$every" 'Ctrl+Alt+U'; } || fail "A change for the tool alone, or of its own, changed the file for every tool."
 
     mkdir -p "$home/data/OpenECS/presets" "$home/data/OpenECS/tools/openecs.check.desktop"
     cp "$folder/preset.lua" "$home/data/OpenECS/presets/desktop-check.lua"
