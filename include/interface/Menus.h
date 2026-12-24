@@ -15,13 +15,7 @@ SHUWUR SHUResult ECSIMenus_Initialize(void);
 /// @brief Closes the menus and frees their entries.
 void ECSIMenus_Terminate(void);
 
-/// @brief Checks whether a function can act on a panel now, so the list of prefix keys offers it, and menus show it undimmed.
-/// @param function Name of the function.
-/// @param panel The focused panel, or the panel a menu is for, or nullptr.
-/// @return true if it can.
-bool ECSIMenus_Offers(const char *function, ECSPanel panel);
-
-/// @brief Says why a function cannot act on a panel now, as a dimmed menu entry's tooltip says it.
+/// @brief Says why a function cannot act on a panel now, as the tooltip of a dimmed menu entry and the keys after the prefix say it.
 /// @param function Name of the function.
 /// @param panel The focused panel, or the panel a menu is for, or nullptr.
 /// @return Why, a static text, or nullptr if it can.
@@ -72,6 +66,13 @@ void ECSIMenus_UpdateTitleBar(void);
 /// @param y Vertical position in layout units.
 /// @return true if the press was on one of them.
 bool ECSIMenus_PressTitle(f32 x, f32 y);
+
+/// @brief Handles a press of the main button on the card in a panel's place: a button runs its function for the panel, which gets the focus.
+/// @param panel The panel.
+/// @param x Horizontal position in layout units, in the event window.
+/// @param y Vertical position in layout units.
+/// @return true if the press was on a button.
+bool ECSIMenus_PressCard(ECSPanel panel, f32 x, f32 y);
 
 /// @brief Sets the title bar's menus that a preset names (DESIGN 6.11), in order.
 /// @param menus The preset's list of names, or nullptr for the core's own, File, Panel and Window.

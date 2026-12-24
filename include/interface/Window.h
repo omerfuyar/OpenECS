@@ -58,6 +58,38 @@ ECSIRoot *ECSIWindow_GetRoot(SDL_WindowID id, bool *retMain);
 /// @param id The OS window's id; a window that is not one of the core's OS windows is ignored.
 void ECSIWindow_Focused(SDL_WindowID id);
 
+/// @brief The most buttons of the card in a panel's place.
+#define OPENECS_CARD_BUTTONS 2
+
+/// @brief A button of the card in the place of a panel that failed, whose plugin is disabled or whose type is missing (DESIGN 14.2), as Menus gives it.
+typedef struct ECSICardButton
+{
+    const char *function; // the function it runs for the panel, a text that lives as long as the program
+    const char *label;    // as function
+    char *keys;           // the keys that run the function, which the window frees, or nullptr
+    bool enabled;         // false when the function cannot run now
+} ECSICardButton;
+
+/// @brief Gives the buttons of the card in a panel's place, for ECSIWindow_SetCardFunction.
+/// @param retButtons Gets up to OPENECS_CARD_BUTTONS buttons.
+/// @return How many it gives.
+typedef usz (*ECSICardFunction)(ECSPanel panel, ECSICardButton *retButtons);
+
+/// @brief Sets the function that gives the buttons of the cards in panels' places. Menus gives it as it starts, and takes it back with nullptr; without it, a card has none.
+void ECSIWindow_SetCardFunction(ECSICardFunction List);
+
+/// @brief Finds the button of a card at a point of the event window, as the window drew it in its last frame.
+/// @param panel The panel in whose place the card is.
+/// @return The function that the button runs, or nullptr when no button of the card is there.
+const char *ECSIWindow_CardButtonAt(ECSPanel panel, f32 x, f32 y);
+
+/// @brief Gets a button of the card in a panel's place, as its OS window drew it in its last frame.
+/// @param index The button's place among the card's.
+/// @param retButton Gets the button; its keys are the window's, valid until its next frame.
+/// @param retRect Gets where it is, in the OS window's layout units.
+/// @return false when the card has no such button.
+bool ECSIWindow_GetCardButton(ECSPanel panel, usz index, ECSICardButton *retButton, SDL_FRect *retRect);
+
 /// @brief Chooses the OS window of the pointer event being handled. The pointer functions below and ECSIWindow_PanelAt take positions in its layout units.
 /// @param id SDL's id of the window; an unknown id chooses the main window.
 void ECSIWindow_SetEventWindow(SDL_WindowID id);

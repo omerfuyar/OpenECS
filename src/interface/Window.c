@@ -62,12 +62,14 @@
 /// @brief How many texts an OS window keeps before it destroys those its last frame did not draw.
 #define OPENECS_KEPT_TEXTS 256
 
-/// @brief Width of the button at the end of a tab row that opens the shown panel's menu, in layout units.
 /// @brief How far from an OS window's edge the pointer resizes it, when OpenECS draws the title bar, in layout units.
 #define OPENECS_RESIZE_EDGE 6.0f
 /// @brief How long a panel dropped outside its OS window waits for the pointer to enter another one, where the system does not tell where windows are, in nanoseconds.
 #define OPENECS_PENDING_DROP_NANOSECONDS SDL_MS_TO_NS(400)
-/// @brief Most menus open at once: the panel menu and its submenus.
+
+/// @brief Room at a button's left and right end and between its label and its keys, and between two buttons, in layout units.
+#define OPENECS_BUTTON_PADDING 12.0f
+#define OPENECS_BUTTON_GAP 8.0f
 
 /// @brief Widest a message dialog is, and the room it keeps from the OS window's edges, in layout units.
 #define OPENECS_DIALOG_WIDTH 440.0f
@@ -153,6 +155,14 @@ typedef struct ECSIDrawnTab
     usz index;
 } ECSIDrawnTab;
 
+/// @brief A button of the card in a panel's place, drawn in the last frame, so a click can find it.
+typedef struct ECSIDrawnCardButton
+{
+    u32 panelID;
+    usz index;             // among the card's buttons
+    ECSICardButton button; // its keys are one of the window's frameTexts
+} ECSIDrawnCardButton;
+
 /// @brief A shown menu. Each line pair is an entry's key text and its label.
 typedef struct ECSIMenuView
 {
@@ -189,6 +199,7 @@ typedef struct ECSIOSWindow
     f32 width; // in layout units
     f32 height;
     ECSIDrawnTab *tabs;             // stb_ds array of the tabs drawn in its last frame
+    ECSIDrawnCardButton *cards;     // stb_ds array of the buttons of the cards drawn in its last frame
     char **frameTexts;              // stb_ds array of texts made for its last frame, such as a fault broken to its panel's width, which Clay reads until the frame is drawn
     ECSIDrawnTitleItem *titleItems; // stb_ds array of the parts of the title bar drawn in its last frame
     f32 titleRight;                 // where the parts at the right start: the workspaces' menu, or the window buttons
@@ -302,6 +313,7 @@ static struct
     f32 titleBarHeight;
 
     ECSITitleItem *titleItems; // stb_ds array of the title bar's menus and buttons, with labels it owns
+    ECSICardFunction ListCard; // gives the buttons of the card in a panel's place, or nullptr; Menus gives it
 
     // copies of the font, one for each size the interface draws texts in, as a kept text is laid out again when its font's size changes
     struct
@@ -317,12 +329,14 @@ static struct
         f32 value;
     } *textWidths;
 
-    // what of the title bar is under the pointer, and its tooltip
+    // the part of the title bar, with its tooltip, or the button of a card under the pointer
     struct
     {
-        ECSIOSWindow *window; // the OS window, or nullptr when the pointer is on no part of a title bar
+        ECSIOSWindow *window; // the OS window, or nullptr when the pointer is on none of them
         i64 item;             // the part, in the window's titleItems, or -1
         i32 button;           // the window button: 1 minimize, 2 maximize or restore, 3 close; 0 for none
+        u32 cardPanel;        // the id of the panel in whose place the button's card is, or 0
+        usz cardButton;       // the button, among the card's
         u64 since;            // when the pointer came to it
         bool due;             // the pointer stayed long enough for its tooltip
         bool hidden;          // a press hides the tooltip until the pointer goes to another part
@@ -1421,7 +1435,123 @@ static void ECSIWindow_DeclareTitleBar(ECSIOSWindow *osWindow)
     }
 }
 
-/// @brief Declares a group's tab row, or its placeholder text, for Clay. userData is the OS window.
+/// @brief Declares a button of the core's interface, for a message dialog and for the card in a panel's place: its label, and the keys that do the same, dimmed.
+/// @param keys The keys, or nullptr.
+/// @param enabled false for a button that cannot be used now, whose label is dimmed too.
+static void ECSIWindow_DeclareButton(Clay_ElementId id, const char *label, const char *keys, bool enabled, bool hovered, ECSIColor border)
+{
+    u16 padding = ECSIWindow_Spacing(OPENECS_BUTTON_PADDING);
+
+    CLAY(id, {
+                 .layout = {.padding = {padding, padding, ECSIWindow_Spacing(6), ECSIWindow_Spacing(6)}, .childGap = padding},
+                 .backgroundColor = WINDOW.colors[enabled && hovered ? ECSIColor_ButtonHover : ECSIColor_Button],
+                 .cornerRadius = CLAY_CORNER_RADIUS(ECSIWindow_Spacing(2)),
+                 .border = {.color = WINDOW.colors[border], .width = {1, 1, 1, 1, 0}},
+             })
+    {
+        CLAY_TEXT(ECSIWindow_ClayText(label), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[enabled ? ECSIColor_Text : ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+
+        if (keys != nullptr)
+        {
+            CLAY_TEXT(ECSIWindow_ClayText(keys), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
+        }
+    }
+}
+
+/// @brief Gives the element of a card's button, the same one in each frame, whatever other cards show.
+static Clay_ElementId ECSIWindow_CardButtonID(u32 panelID, usz index)
+{
+    return CLAY_IDI("CardButton", panelID * OPENECS_CARD_BUTTONS + (u32)index);
+}
+
+/// @brief Declares the buttons of the card in a panel's place, beside each other, or below each other when they do not fit.
+/// @param room The card's width inside its padding.
+static void ECSIWindow_DeclareCardButtons(ECSIOSWindow *osWindow, ECSPanel panel, f32 room)
+{
+    ECSICardButton buttons[OPENECS_CARD_BUTTONS] = {0};
+    usz count = WINDOW.ListCard != nullptr ? WINDOW.ListCard(panel, buttons) : 0;
+    f32 width = 0.0f;
+
+    for (usz i = 0; i < count; i++)
+    {
+        width += (i > 0 ? ECSIWindow_Px(OPENECS_BUTTON_GAP) : 0.0f) + 2.0f * ECSIWindow_Px(OPENECS_BUTTON_PADDING) + ECSIWindow_TextWidth(buttons[i].label);
+        width += buttons[i].keys != nullptr ? ECSIWindow_Px(OPENECS_BUTTON_PADDING) + ECSIWindow_TextWidth(buttons[i].keys) : 0.0f;
+    }
+
+    CLAY_AUTO_ID({
+        .layout = {
+            .sizing = {CLAY_SIZING_FIXED(room), CLAY_SIZING_FIT(0)},
+            // Clay's SDL renderer draws a border a pixel outside its rectangle, which the clip would cut off
+            .padding = CLAY_PADDING_ALL(1),
+            .childGap = ECSIWindow_Spacing(OPENECS_BUTTON_GAP),
+            .layoutDirection = width + 2.0f <= room ? CLAY_LEFT_TO_RIGHT : CLAY_TOP_TO_BOTTOM,
+        },
+        .clip = {.horizontal = true},
+    })
+    {
+        for (usz i = 0; i < count; i++)
+        {
+            ECSIDrawnCardButton drawn = {.panelID = panel->id, .index = i, .button = buttons[i]};
+            arrput(osWindow->cards, drawn);
+
+            if (buttons[i].keys != nullptr)
+            {
+                arrput(osWindow->frameTexts, buttons[i].keys);
+            }
+
+            bool hovered = WINDOW.hover.window == osWindow && WINDOW.hover.cardPanel == panel->id && WINDOW.hover.cardButton == i;
+            ECSIWindow_DeclareButton(ECSIWindow_CardButtonID(panel->id, i), buttons[i].label, buttons[i].keys, buttons[i].enabled, hovered, ECSIColor_Frame);
+        }
+    }
+}
+
+/// @brief Declares the card in the place of a panel that failed, whose plugin is disabled or whose type is missing (DESIGN 14.2): what happened, the panel's type,
+/// why, and buttons for what can be done. A long error is cut off above the buttons.
+static void ECSIWindow_DeclareCard(ECSIOSWindow *osWindow, ECSPanel panel)
+{
+    f32 room = SDL_max(panel->width - 2.0f * (f32)ECSIWindow_Spacing(16), 0.0f);
+    bool disabled = panel->fault == nullptr && ECSIPlugins_IsDisabled(panel->typeName);
+    // a fault, or the misuse that disabled the plugin; a plugin that the user disabled has neither, so its card looks like a panel, not like a failure
+    const char *why = panel->fault != nullptr ? panel->fault : ECSIPlugins_GetMisuse(panel->typeName);
+
+    CLAY_AUTO_ID({
+        .layout = {
+            .sizing = {CLAY_SIZING_FIXED(panel->width), CLAY_SIZING_FIXED(panel->height)},
+            .padding = CLAY_PADDING_ALL(ECSIWindow_Spacing(16)),
+            .childGap = ECSIWindow_Spacing(12),
+            .layoutDirection = CLAY_TOP_TO_BOTTOM,
+        },
+        .backgroundColor = WINDOW.colors[disabled && why == nullptr ? ECSIColor_Panel : ECSIColor_Placeholder],
+        .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {panel->x, panel->y}},
+    })
+    {
+        CLAY_AUTO_ID({
+            .layout = {
+                .sizing = {CLAY_SIZING_FIXED(room), CLAY_SIZING_FIT(0)},
+                .childGap = ECSIWindow_Spacing(6),
+                .layoutDirection = CLAY_TOP_TO_BOTTOM,
+            },
+            // only down: Clay scrolls a clipped axis and so never narrows a text along it, which then would not wrap
+            .clip = {.vertical = true},
+        })
+        {
+            Clay_String heading = panel->fault != nullptr ? CLAY_STRING("Panel failed") : disabled ? CLAY_STRING("Plugin disabled")
+                                                                                                   : CLAY_STRING("Missing panel type");
+            CLAY_TEXT(heading, CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize}));
+            CLAY_TEXT(ECSIWindow_ClayText(panel->typeName), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize}));
+
+            // a traceback's paths are words wider than the panel, which Clay alone would not break
+            if (why != nullptr)
+            {
+                CLAY_TEXT(ECSIWindow_ClayText(ECSIWindow_BreakWords(osWindow, why, room, (u16)WINDOW.fontSize)), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize}));
+            }
+        }
+
+        ECSIWindow_DeclareCardButtons(osWindow, panel, room);
+    }
+}
+
+/// @brief Declares a group's tab row, or its card when the shown panel is a placeholder, for Clay. userData is the OS window.
 static void ECSIWindow_DeclareGroup(ECSINode *group, void *userData)
 {
     ECSIOSWindow *osWindow = userData;
@@ -1542,36 +1672,9 @@ static void ECSIWindow_DeclareGroup(ECSINode *group, void *userData)
 
     ECSPanel panel = group->panels[group->shown];
 
-    if (panel->type == nullptr || panel->fault != nullptr)
+    if (ECSIPanel_IsPlaceholder(panel))
     {
-        CLAY_AUTO_ID({
-            .layout = {
-                .sizing = {CLAY_SIZING_FIXED(panel->width), CLAY_SIZING_FIXED(panel->height)},
-                .padding = CLAY_PADDING_ALL(ECSIWindow_Spacing(16)),
-                .childGap = ECSIWindow_Spacing(6),
-                .layoutDirection = CLAY_TOP_TO_BOTTOM,
-            },
-            .backgroundColor = WINDOW.colors[ECSIColor_Placeholder],
-            // only down: Clay scrolls a clipped axis and so never narrows a text along it, which then would not wrap
-            .clip = {.vertical = true},
-            .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {panel->x, panel->y}},
-        })
-        {
-            Clay_String heading = panel->fault != nullptr ? CLAY_STRING("Panel failed") : ECSIPlugins_IsDisabled(panel->typeName) ? CLAY_STRING("Plugin disabled")
-                                                                                                                                  : CLAY_STRING("Missing panel type");
-            CLAY_TEXT(heading, CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize}));
-            CLAY_TEXT(ECSIWindow_ClayText(panel->typeName), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize}));
-
-            // a fault, or the misuse that disabled the plugin
-            const char *why = panel->fault != nullptr ? panel->fault : ECSIPlugins_GetMisuse(panel->typeName);
-
-            // a traceback's paths are words wider than the panel, which Clay alone would not break
-            if (why != nullptr)
-            {
-                f32 room = panel->width - 2.0f * (f32)ECSIWindow_Spacing(16);
-                CLAY_TEXT(ECSIWindow_ClayText(ECSIWindow_BreakWords(osWindow, why, room, (u16)WINDOW.fontSize)), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize}));
-            }
-        }
+        ECSIWindow_DeclareCard(osWindow, panel);
     }
 }
 
@@ -1653,21 +1756,11 @@ static void ECSIWindow_DeclareDialog(ECSIOSWindow *osWindow)
             CLAY_TEXT(ECSIWindow_ClayText(message), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_WORDS}));
 
             // the buttons line up at the right; the one that Return presses has the accent's border, and the one under the pointer is lighter
-            CLAY_AUTO_ID({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = ECSIWindow_Spacing(8), .childAlignment = {.x = CLAY_ALIGN_X_RIGHT}}})
+            CLAY_AUTO_ID({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = ECSIWindow_Spacing(OPENECS_BUTTON_GAP), .childAlignment = {.x = CLAY_ALIGN_X_RIGHT}}})
             {
                 for (usz i = 0; i < dialog->count; i++)
                 {
-                    bool selected = i == dialog->selected;
-
-                    CLAY(CLAY_IDI("DialogButton", (u32)i), {
-                                                               .layout = {.padding = {ECSIWindow_Spacing(12), ECSIWindow_Spacing(12), ECSIWindow_Spacing(6), ECSIWindow_Spacing(6)}},
-                                                               .backgroundColor = (i32)i == dialog->hover ? WINDOW.colors[ECSIColor_ButtonHover] : WINDOW.colors[ECSIColor_Button],
-                                                               .cornerRadius = CLAY_CORNER_RADIUS(ECSIWindow_Spacing(2)),
-                                                               .border = {.color = WINDOW.colors[selected ? ECSIColor_Accent : ECSIColor_Frame], .width = {1, 1, 1, 1, 0}},
-                                                           })
-                    {
-                        CLAY_TEXT(ECSIWindow_ClayText(dialog->buttons[i]), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_Text], .fontSize = (u16)WINDOW.fontSize, .wrapMode = CLAY_TEXT_WRAP_NONE}));
-                    }
+                    ECSIWindow_DeclareButton(CLAY_IDI("DialogButton", (u32)i), dialog->buttons[i], nullptr, true, (i32)i == dialog->hover, i == dialog->selected ? ECSIColor_Accent : ECSIColor_Frame);
                 }
             }
         }
@@ -1990,6 +2083,7 @@ static Clay_RenderCommandArray ECSIWindow_DeclareInterface(ECSIOSWindow *osWindo
     bool focusWindow = focusRoot == root || (focusRoot == nullptr && osWindow->rootID == 0);
 
     arrfree(osWindow->tabs);
+    arrfree(osWindow->cards);
     ECSIWindow_FreeTexts(osWindow);
     CLAY(CLAY_ID("Root"), {.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}})
     {
@@ -2096,9 +2190,11 @@ static void ECSIWindow_CloseOS(ECSIOSWindow *osWindow)
         WINDOW.hover.window = nullptr;
         WINDOW.hover.item = -1;
         WINDOW.hover.button = 0;
+        WINDOW.hover.cardPanel = 0;
     }
 
     arrfree(osWindow->tabs);
+    arrfree(osWindow->cards);
     ECSIWindow_FreeTexts(osWindow);
     arrfree(osWindow->titleItems);
 
@@ -4024,10 +4120,29 @@ static void ECSIWindow_FindDragDrop(f32 x, f32 y)
     ECSILayout_RequestFrame();
 }
 
-/// @brief Notes what of the title bar is under the pointer: a part or a window button, of the event window. It draws again when that changes.
-static void ECSIWindow_HoverTitle(f32 x, f32 y)
+/// @brief Finds the button of a card at a point of an OS window, as its last frame drew it.
+static const ECSIDrawnCardButton *ECSIWindow_FindCardButton(const ECSIOSWindow *osWindow, f32 x, f32 y)
+{
+    for (usz i = 0; i < arrlenu(osWindow->cards); i++)
+    {
+        const ECSIDrawnCardButton *drawn = &osWindow->cards[i];
+
+        if (ECSIWindow_OnElement(osWindow, ECSIWindow_CardButtonID(drawn->panelID, drawn->index), x, y))
+        {
+            return drawn;
+        }
+    }
+
+    return nullptr;
+}
+
+/// @brief Notes what is under the pointer in the event window: a part of the title bar, a window button or a card's button. It draws again when that changes.
+static void ECSIWindow_Hover(f32 x, f32 y)
 {
     ECSIOSWindow *osWindow = WINDOW.eventWindow;
+    const ECSIDrawnCardButton *card = osWindow != nullptr && WINDOW.dragPanel == nullptr ? ECSIWindow_FindCardButton(osWindow, x, y) : nullptr;
+    u32 cardPanel = card != nullptr ? card->panelID : 0;
+    usz cardButton = card != nullptr ? card->index : 0;
     i64 item = -1;
     i32 button = 0;
 
@@ -4044,13 +4159,16 @@ static void ECSIWindow_HoverTitle(f32 x, f32 y)
         button = ECSIWindow_WindowButtonAt(osWindow, x);
     }
 
-    osWindow = item >= 0 || button > 0 ? osWindow : nullptr;
+    osWindow = item >= 0 || button > 0 || cardPanel != 0 ? osWindow : nullptr;
 
-    if (osWindow != WINDOW.hover.window || item != WINDOW.hover.item || button != WINDOW.hover.button)
+    if (osWindow != WINDOW.hover.window || item != WINDOW.hover.item || button != WINDOW.hover.button || cardPanel != WINDOW.hover.cardPanel || cardButton != WINDOW.hover.cardButton)
     {
+        ECSILayout_RequestFrame();
         WINDOW.hover.window = osWindow;
         WINDOW.hover.item = item;
         WINDOW.hover.button = button;
+        WINDOW.hover.cardPanel = cardPanel;
+        WINDOW.hover.cardButton = cardButton;
         WINDOW.hover.since = SDL_GetTicksNS();
         WINDOW.hover.due = false;
         WINDOW.hover.hidden = false;
@@ -4059,7 +4177,7 @@ static void ECSIWindow_HoverTitle(f32 x, f32 y)
 
 void ECSIWindow_PointerLeave(void)
 {
-    ECSIWindow_HoverTitle(-1.0f, -1.0f);
+    ECSIWindow_Hover(-1.0f, -1.0f);
 }
 
 /// @brief Drags the dragged dividers to the pointer, lining each up with a divider near it, so edges meet, or with equal sizes of its split, and
@@ -4123,7 +4241,7 @@ static bool ECSIWindow_MoveOverDividers(f32 x, f32 y)
 
 bool ECSIWindow_PointerMove(f32 x, f32 y)
 {
-    ECSIWindow_HoverTitle(x, y);
+    ECSIWindow_Hover(x, y);
 
     // a panel released outside its OS window lands where the pointer enters another one
     if (WINDOW.pending.panel != nullptr && WINDOW.eventWindow != WINDOW.pending.from)
@@ -4235,6 +4353,42 @@ ECSPanel ECSIWindow_TabAt(f32 x, f32 y)
     }
 
     return nullptr;
+}
+
+void ECSIWindow_SetCardFunction(ECSICardFunction List)
+{
+    WINDOW.ListCard = List;
+}
+
+const char *ECSIWindow_CardButtonAt(ECSPanel panel, f32 x, f32 y)
+{
+    SDL_assert(panel != nullptr);
+
+    const ECSIDrawnCardButton *drawn = ECSIWindow_FindCardButton(WINDOW.eventWindow, x, y);
+    return drawn != nullptr && drawn->panelID == panel->id ? drawn->button.function : nullptr;
+}
+
+bool ECSIWindow_GetCardButton(ECSPanel panel, usz index, ECSICardButton *retButton, SDL_FRect *retRect)
+{
+    SDL_assert(panel != nullptr && retButton != nullptr && retRect != nullptr);
+
+    ECSIOSWindow *osWindow = panel->visible ? ECSIWindow_FindByRoot(ECSILayout_RootOf(panel)) : nullptr;
+
+    for (usz i = 0; osWindow != nullptr && i < arrlenu(osWindow->cards); i++)
+    {
+        if (osWindow->cards[i].panelID != panel->id || osWindow->cards[i].index != index)
+        {
+            continue;
+        }
+
+        Clay_SetCurrentContext(osWindow->clay);
+        Clay_BoundingBox box = Clay_GetElementData(ECSIWindow_CardButtonID(panel->id, index)).boundingBox;
+        *retRect = (SDL_FRect){box.x, box.y, box.width, box.height};
+        *retButton = osWindow->cards[i].button;
+        return true;
+    }
+
+    return false;
 }
 
 ECSPanel ECSIWindow_TabRowAt(f32 x, f32 y)

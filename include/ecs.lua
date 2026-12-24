@@ -809,7 +809,7 @@ ecs.menu = {}
 function ecs.menu.add(menu, item) end
 
 ---Gives what was typed into the menus' search while the chosen entry runs, such as the name of what an entry with named makes (DESIGN 6.8).
----@return string? search The search, or nil when nothing was typed or no entry runs.
+---@return string? search The search, empty when nothing was typed; nil when no entry runs.
 function ecs.menu.search() end
 
 -- Keys

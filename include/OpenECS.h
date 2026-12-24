@@ -729,7 +729,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSMenu_Add(ECSPlugin plugin, const ECSMenuItemD
 
 /// @brief Gives what was typed into the menus' search while the chosen entry runs, such as the name of what an entry with named makes (DESIGN 6.8).
 /// Main thread only.
-/// @return The search, valid while the entry runs, or nullptr when nothing was typed or no entry runs.
+/// @return The search, valid while the entry runs and empty when nothing was typed; nullptr when no entry runs.
 /// @lua ecs.menu.search
 OPENECS_EXPORT const char *ECSMenu_GetSearch(void);
 

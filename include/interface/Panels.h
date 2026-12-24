@@ -113,8 +113,11 @@ bool ECSIPanels_ConfirmClose(const ECSPanel *panels, usz count, bool quitting);
 /// @return true if the panel runs again; false if it was not faulted, its type is still missing, or creating it failed again.
 bool ECSIPanel_Restart(ECSPanel panel);
 
-/// @brief Checks whether a panel can be restarted: it is faulted, or a placeholder.
+/// @brief Checks whether a panel can be restarted: it failed.
 bool ECSIPanel_CanRestart(ECSPanel panel);
+
+/// @brief Checks whether a panel is a placeholder, whose place a card takes: it failed, its plugin is disabled or its type is missing (DESIGN 14.2).
+bool ECSIPanel_IsPlaceholder(ECSPanel panel);
 
 /// @brief Makes a panel a placeholder that keeps the state it saves now, for a plugin that is disabled: its type's Destroy runs. ECSIPanel_Restart creates it again.
 void ECSIPanel_Unload(ECSPanel panel);
