@@ -74,6 +74,7 @@ static struct
     char *userPlugins;       // the user's plugin folder, or nullptr
     char *logFile;           // the log file, in OpenECS's folder, or nullptr
     char *firstPartyPlugins; // the first-party plugins shipped with OpenECS
+    char *examplesFolder;    // the examples beside the program, once they are asked for, whether they are there or not
     const char *pluginFolders[3];
     const char *pluginOrigins[3]; // for each folder, where its plugins come from: "tool", "user" or "openecs"
     usz pluginFolderCount;
@@ -685,6 +686,19 @@ static SHUResult ECSIApp_WritePluginDefinitions(ECSPlugin plugin, void *data)
     return ECSIServices_WriteDefinitions(plugin, data);
 }
 
+/// @brief Gives the folder of the examples beside the program (DESIGN 16); nullptr if it is not there, as OpenECS may come without it.
+static const char *ECSIApp_FindExamples(void)
+{
+    if (APP.examplesFolder == nullptr && SDL_asprintf(&APP.examplesFolder, "%sexamples/", SDL_GetBasePath()) < 0)
+    {
+        APP.examplesFolder = nullptr;
+    }
+
+    SDL_PathInfo info;
+    bool found = APP.examplesFolder != nullptr && SDL_GetPathInfo(APP.examplesFolder, &info) && info.type == SDL_PATHTYPE_DIRECTORY;
+    return found ? APP.examplesFolder : nullptr;
+}
+
 #pragma endregion Source Only
 
 const char *ECSPath_GetKnown(ECSKnownPath path)
@@ -706,6 +720,8 @@ const char *ECSPath_GetKnown(ECSKnownPath path)
         return SDL_GetBasePath();
     case ECSKnownPath_Log:
         return APP.logFile;
+    case ECSKnownPath_Examples:
+        return ECSIApp_FindExamples();
     default:
         return nullptr;
     }
@@ -1648,6 +1664,7 @@ ECSIRestart ECSIApp_Stop(void)
     SDL_free(APP.userPlugins);
     SDL_free(APP.logFile);
     SDL_free(APP.firstPartyPlugins);
+    SDL_free(APP.examplesFolder);
 
     ECSIApp_FreePluginRequests(APP.pluginRequests);
     APP.pluginRequests = nullptr;

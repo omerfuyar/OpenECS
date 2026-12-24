@@ -613,13 +613,15 @@ typedef enum ECSKnownPath
     ECSKnownPath_Tool,        // the tool's folder: its settings, its last session and its data
     ECSKnownPath_Install,     // the folder of OpenECS's program, with the plugins that it ships
     ECSKnownPath_Log,         // the log file, which each start writes anew
+    ECSKnownPath_Examples,    // the folder of the examples beside the program, whose presets show what a tool can do
     ECSKnownPath_Count,
 } ECSKnownPath;
 
 /// @brief Gives a folder or a file of OpenECS (DESIGN 16), such as for a launcher that opens it in the system's file manager. Main thread only.
 /// @param path Which one.
-/// @return Its path, a folder's ending with a separator, valid while OpenECS runs; nullptr if there is none, as OpenECS's own folders in a test.
-/// @lua ecs.path.known, which names it "openecs", "presets", "plugins", "tool", "install" or "log"
+/// @return Its path, a folder's ending with a separator, valid while OpenECS runs; nullptr if there is none, as OpenECS's own folders in a test, or the
+/// examples where OpenECS came without them.
+/// @lua ecs.path.known, which names it "openecs", "presets", "plugins", "tool", "install", "log" or "examples"
 OPENECS_EXPORT const char *ECSPath_GetKnown(ECSKnownPath path);
 
 /// @brief Registers a plugin's description: how it saves and restores its own state in sessions, and what it does before the program exits. Call it once, from ECSPlugin_Init. Main thread only.

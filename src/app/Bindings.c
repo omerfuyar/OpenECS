@@ -969,6 +969,25 @@ static int ECSIBindings_SessionSave(lua_State *state)
     return 1;
 }
 
+/// @brief Why a session or a preset is not opened, in words that a panel can show to the user; the log says more.
+static const char *ECSIBindings_GetOpenFailure(SHUResult result)
+{
+    switch (result)
+    {
+    case SHUResult_Err:
+        return "the unsaved work is kept";
+    case SHUResult_ErrPrivileges:
+        return "a test opens none";
+    case SHUResult_ErrNotFound:
+    case SHUResult_ErrFile:
+        return "the file cannot be read";
+    case SHUResult_ErrBadData:
+        return "the file does not hold one";
+    default:
+        return SHUResult_String(result);
+    }
+}
+
 static int ECSIBindings_SessionOpen(lua_State *state)
 {
     const char *path = ECSILua_CheckString(state, 1);
@@ -977,7 +996,7 @@ static int ECSIBindings_SessionOpen(lua_State *state)
     if (result)
     {
         lua_pushnil(state);
-        lua_pushfstring(state, "the session '%s' is not opened (%s)", path, result == SHUResult_Err ? "the unsaved work is kept" : SHUResult_String(result));
+        lua_pushfstring(state, "the session '%s' is not opened (%s)", path, ECSIBindings_GetOpenFailure(result));
         return 2;
     }
 
@@ -993,7 +1012,7 @@ static int ECSIBindings_SessionOpenPreset(lua_State *state)
     if (result)
     {
         lua_pushnil(state);
-        lua_pushfstring(state, "the preset '%s' is not opened (%s)", nameOrPath, result == SHUResult_Err ? "the unsaved work is kept" : SHUResult_String(result));
+        lua_pushfstring(state, "the preset '%s' is not opened (%s)", nameOrPath, ECSIBindings_GetOpenFailure(result));
         return 2;
     }
 
@@ -1181,7 +1200,7 @@ static int ECSIBindings_PathData(lua_State *state)
 }
 
 /// @brief The names of ECSKnownPath in Lua, in its order.
-static const char *const OPENECS_BINDINGS_KNOWN_PATHS[] = {"openecs", "presets", "plugins", "tool", "install", "log"};
+static const char *const OPENECS_BINDINGS_KNOWN_PATHS[] = {"openecs", "presets", "plugins", "tool", "install", "log", "examples"};
 
 static int ECSIBindings_PathKnown(lua_State *state)
 {
@@ -1198,7 +1217,7 @@ static int ECSIBindings_PathKnown(lua_State *state)
         }
     }
 
-    ECS_Check(nullptr, false, "a path of OpenECS is \"openecs\", \"presets\", \"plugins\", \"tool\", \"install\" or \"log\", not '%s'", name);
+    ECS_Check(nullptr, false, "a path of OpenECS is \"openecs\", \"presets\", \"plugins\", \"tool\", \"install\", \"log\" or \"examples\", not '%s'", name);
     return 0;
 }
 
