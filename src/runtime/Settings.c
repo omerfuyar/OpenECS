@@ -644,10 +644,19 @@ SHUResult ECSISettings_Initialize(const char *corePath, const ECSValue *presetSe
         return SHUResult_ErrAllocation;
     }
 
-    // the tool's file comes second, so it wins
+    // the tool's file comes second, so it wins; without a folder for the tool, it is empty
     SHU_ReturnResult(ECSISettings_ReadFile(SETTINGS.paths[ECSISettingsLayer_User], &SETTINGS.userFileUnread, &SETTINGS.userFile));
-    SHU_ReturnResult(SETTINGS.toolPath == nullptr ? ECSValue_Create(&SETTINGS.toolFile) : ECSISettings_ReadFile(SETTINGS.toolPath, &SETTINGS.toolFileUnread, &SETTINGS.toolFile));
-    ECSValue_SetTable(SETTINGS.toolFile);
+
+    if (SETTINGS.toolPath == nullptr)
+    {
+        SHU_ReturnResult(ECSValue_Create(&SETTINGS.toolFile));
+        ECSValue_SetTable(SETTINGS.toolFile);
+    }
+    else
+    {
+        SHU_ReturnResult(ECSISettings_ReadFile(SETTINGS.toolPath, &SETTINGS.toolFileUnread, &SETTINGS.toolFile));
+    }
+
     SHU_ReturnResult(ECSISettings_ClearLayer(ECSISettingsLayer_User));
     SHU_ReturnResult(ECSISettings_ReadPart(ECSISettingsLayer_User, SETTINGS.userFile));
     return ECSISettings_ReadPart(ECSISettingsLayer_User, SETTINGS.toolFile);
