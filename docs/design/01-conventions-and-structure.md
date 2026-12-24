@@ -75,7 +75,7 @@ Every function, of the core or of a plugin, in C or in Lua, fails in one of two 
 
 - **A failure** has a cause outside the caller: a missing file, a lost connection, a shader that the GPU refuses, memory that runs out. The function gives nothing and why, and the caller decides what to do.
   - A core function in C returns a `SHUResult`. `SHUResult_Ok` is zero, so `if (ECSService_GetFunction(...))` checks for failure. Functions whose result must be checked are marked `SHUWUR`. The core logs why (14.3).
-  - A core function in Lua gives `nil, message`, except when memory runs out: that raises an error, as Lua's own allocations do.
+  - A core function in Lua gives `nil, message`. When memory runs out, any line of Lua raises an error, as any may allocate, and a core function is one of them.
   - A service gives why as its last result, `out string error` (10.8).
 - **A misuse** is a bug of the caller: an argument of the wrong type, a `nullptr` handle, an index out of range, data that does not fit, such as too few pixels for an image's size, a call from the wrong thread, or a registration that is not valid, such as a bad signature or a second one of a name. Each function checks what it is given with `ECS_Check` in C and `ecs.check` in Lua, in every build. A misused call never finishes as asked, and the callback that made it fails (14.2). The check says what is wrong in the caller's words: a Lua function that takes a table names the field, as in "bad field 'surface' in a table given to 'registerType' ("pixels" or "gpu" expected, got "GPU")".
   - Lua code stops at the call: it raises an error at the line that made it.
@@ -112,7 +112,7 @@ Every function, of the core or of a plugin, in C or in Lua, fails in one of two 
 - Before writing a function, check that no dependency already has it.
 - The core calls SDL directly, without wrappers, for memory, text, files and paths, shared libraries, logging and assertions: `SDL_malloc`, `SDL_strdup`, `SDL_asprintf`, `SDL_GetPrefPath`, `SDL_LoadObject`, `SDL_Log`, `SDL_assert`.
 - Dynamic arrays and hash maps come from `stb_ds.h`. The core includes it through the glue header `stb/stbSDL3.h`, which sets it to use SDL's allocator and assertions. The core has no fixed limits on counts, such as the number of plugins or panels.
-- Each job has one implementation, used everywhere. For example, all logging goes through SDL's log, and all memory comes from SDL's allocator, except Lua's: LuaJIT's own allocator gives Lua its many small objects.
+- Each job has one implementation, used everywhere. For example, all logging goes through SDL's log, C code takes its memory from SDL's allocator, and Lua's objects, which are many and small, are in the memory that LuaJIT's own allocator keeps.
 
 ## 2. Program structure
 
@@ -154,7 +154,7 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 ### 2.2 The boundary
 
 - No header that plugins include, and no function that plugins call, exposes a type from SDL, Lua, Clay or libffi.
-- `shu.h` is the exception; it is part of the plugin interface (1.3).
+- `shu.h` is part of the plugin interface (1.3), as `OpenECS.h` is: it gives C's types short names and says how a call went, and hides no library.
 - Native plugins get the core's SDL objects only through `ECSGpu_GetDevice` and a GPU surface's texture (9.8). The plugin interface includes no dependency's header: a plugin that uses a library, SDL too, brings it itself (17.2). Inside the core, every module calls SDL directly (1.7).
 - Plugins can call only the core functions marked `OPENECS_EXPORT`. Every other function of the core is hidden from them (17.2).
 

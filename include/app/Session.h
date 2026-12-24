@@ -38,6 +38,13 @@ bool ECSISession_IsPresetPath(const char *nameOrPath);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISession_FindPreset(char **retPath, const char *nameOrPath, const char *userFolder);
 
+/// @brief Names a preset as a saved session and a desktop entry name it (DESIGN 13.4): by its name, when ECSISession_FindPreset finds this file by it, so it is found when
+/// OpenECS moves, or else by its absolute path, so it is found from any folder.
+/// @param path The preset's path.
+/// @param userFolder The user's presets folder, ending with a separator, or nullptr.
+/// @return The name or the path, or nullptr if memory ran out. Free it with SDL_free.
+char *ECSISession_NamePreset(const char *path, const char *userFolder);
+
 /// @brief Finds a tool's last session file, session.lua in the tool's folder (DESIGN 16).
 /// @param toolsFolder The folder of the tools' folders, ending with a separator, or nullptr.
 /// @param appID The tool's app id.
@@ -61,7 +68,7 @@ void ECSISession_FreeInfo(ECSIPresetInfo *info);
 /// @param session What ECSISession_ReadInfo read from the session. It becomes the joined file, with the preset's identity and plugins folder.
 /// @param presetsFolder The user's presets folder, ending with a separator, or nullptr; a preset's name is looked up in it first.
 /// @param retPresetPath The path of the preset, or nullptr when nothing is joined. Free it with SDL_free.
-/// @param retPreset How a saved session names the preset again: its name, or its absolute path; nullptr when nothing is joined. Free it with SDL_free.
+/// @param retPreset How a saved session names the preset again, as ECSISession_NamePreset gives it; nullptr when nothing is joined. Free it with SDL_free.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISession_JoinPreset(const char *path, ECSIPresetInfo *session, const char *presetsFolder, char **retPresetPath, char **retPreset);
 

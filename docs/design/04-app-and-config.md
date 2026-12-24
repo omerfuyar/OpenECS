@@ -150,7 +150,7 @@ return {
 - The app id matches the name of the tool's `.desktop` file (13.9).
 - `app.icon` is a path relative to the preset's folder. A session keeps its preset's, still relative to the preset's folder when it names its preset, and to its own folder when the preset cannot be read. A PNG icon is the icon of every OS window of the tool, which the taskbar and the window switcher show, and of its launcher's entry (13.9). An icon that is missing or not a PNG is logged, and the windows show the system's default icon. A Wayland compositor without the protocol for windows' icons shows the icon of the tool's desktop entry, if it has one. `app.categories` and `app.mimeTypes` are lists of texts for the tool's desktop entry (13.9).
 - `menus` names the title bar's menus, in their order (6.11); the plugins fill them (4.7). Without it, they are File, Panel and Window.
-- OpenECS reads formats 1 to 5, and writes format 5. Format 2 adds `app.categories` and `app.mimeTypes`, format 3 adds `enabled` and `disabled`, format 4 adds `preset`, and format 5 adds `menus`.
+- OpenECS reads formats 1 to 5, and writes format 5. Format 2 adds `app.categories` and `app.mimeTypes`, format 3 adds `enabled` and `disabled`, format 4 adds `preset`, and format 5 adds `menus`. The presets of the standard plugins and the examples name the format that OpenECS writes, as people copy them.
 - A preset with `listed = false` is left out of the list of presets (13.7), as the launcher's own preset is.
 - A preset's `hint` tells a new user what to try first, such as the keys to press. The title bar that OpenECS draws (6.11) shows it after the tool's menus and buttons, in dim text; one that does not fit slides. With the system's title bar, it does not show. A session takes it from its preset, as it takes the preset's other fields (13.5).
 
@@ -170,7 +170,7 @@ The core converts only layout data.
 - The writer is a short Lua function embedded in the executable. It uses `string.format("%q", x)`, so strings read back exactly. Numbers are written in the shortest form that reads back exactly.
 - Named fields are read and written in the order of their names, so the same session always writes the same file.
 - A session is written from the file it came from, with the current workspaces. So fields that the core does not use are kept.
-- A session names its preset in `preset`: by the name the preset was found by, so it is found again when OpenECS moves, or by its absolute path. A session that does not know its preset keeps the `preset` it was read with, or has none.
+- A session names its preset in `preset`: by its name, when `--preset` finds that file by the name (13.6), so it is found again when OpenECS moves, or else by its absolute path. It does not matter how the preset was opened: the launcher opens one by its path. A session that does not know its preset keeps the `preset` it was read with, or has none.
 - `pluginsDir` is written as an absolute path, resolved from the preset's folder and the current folder, so a session opened from another folder, such as the launcher's, finds the preset's plugins.
 - A file is written to a temporary file, then renamed over the old one, so it is never left half-written.
 - A tool keeps one session, its last, in its folder (16). OpenECS has no folder of saved sessions, and no keys or dialogs that save or open one: a tool that wants named layouts makes them itself, such as with an entry of its title bar's menus.
@@ -246,7 +246,7 @@ When the command line names no preset and no session, OpenECS starts with the fi
   | `Categories`     | `app.categories`, such as `{ "Graphics" }`                                                                     |
   | `MimeType`       | `app.mimeTypes`, such as `{ "image/png" }`                                                                     |
 
-- A preset named by its name stays found when the program moves; the entry names the program by its full path, which the next start writes again.
+- A preset that its name finds is named by it, as in a session (13.4), so it stays found when the program moves; the entry names the program by its full path, which the next start writes again.
 - On Windows, `--install` writes a shortcut in the Start menu's programs, `<app name>.lnk`, without the characters a file name cannot hold. It runs the program with `--preset` as `Exec` does, starts in the program's folder, and has the hint as its description and `app.id` as its AppUserModelID. The program gives itself the same id when it starts, so the taskbar groups the tool's windows under the shortcut, as SDL's notifications use that id too.
 - A PNG `app.icon` becomes the icon file `%LOCALAPPDATA%\OpenECS\icons\<app id>.ico`, which holds the PNG as it is, as shortcuts take no PNG; another kind of image leaves the tool without an icon.
 - For "Open with", it registers the class `OpenECS.<app id>` in the user's classes in the registry, whose command opens a file with the tool, and adds the class to the `OpenWithProgids` of each file extension whose content type in the registry is one of `app.mimeTypes`, such as `.jpg` and `.jpeg` for `image/jpeg`.
