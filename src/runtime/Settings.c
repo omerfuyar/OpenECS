@@ -875,6 +875,14 @@ bool ECSISettings_PeekBool(const char *name, bool fallback)
     return fallback;
 }
 
+const ECSValue *ECSISettings_GetDefault(const char *name)
+{
+    SDL_assert(name != nullptr);
+
+    const ECSISetting *setting = ECSISettings_Find(name);
+    return setting == nullptr ? nullptr : setting->defaultValue;
+}
+
 void ECSISettings_Terminate(void)
 {
     for (usz i = 0; i < shlenu(SETTINGS.settings); i++)

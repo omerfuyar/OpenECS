@@ -127,7 +127,7 @@ static const ECSSettingDesc OPENECS_WINDOW_SETTINGS[] = {
     {.name = "ecs.colorInfo", .type = ECSSettingType_Color, .description = "Highlight colour for info notices and log entries"},
     {.name = "ecs.windowWidth", .type = ECSSettingType_Integer, .description = "Initial window width (in layout units)", .min = 100.0, .max = 16384.0},
     {.name = "ecs.windowHeight", .type = ECSSettingType_Integer, .description = "Initial window height (in layout units)", .min = 100.0, .max = 16384.0},
-    {.name = "ecs.font", .type = ECSSettingType_Path, .description = "TrueType font for the UI; relative paths start at the executable's folder (takes effect on restart)"},
+    {.name = "ecs.font", .type = ECSSettingType_Path, .description = "TrueType font for the UI; relative paths start at the executable's folder"},
     {.name = "ecs.fontSize", .type = ECSSettingType_Number, .description = "Base UI font size (in layout units)", .min = 6.0, .max = 40.0},
     {.name = "ecs.scale", .type = ECSSettingType_Number, .description = "UI scale factor (e.g. 1.25)", .min = 0.5, .max = 4.0, .step = 0.05},
     {.name = "ecs.gripHeight", .type = ECSSettingType_Number, .description = "Height of panel drag grips (in layout units)", .min = 8.0, .max = 100.0},
@@ -364,6 +364,37 @@ static Clay_String ECSIWindow_ClayText(const char *text)
 static void ECSIWindow_ClayError(Clay_ErrorData error)
 {
     SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Clay: %.*s", (int)error.errorText.length, error.errorText.chars);
+}
+
+/// @brief Destroys the texts that an OS window keeps between frames, which its renderer's text engine laid out with the core's font.
+static void ECSIWindow_DestroyKeptTexts(ECSIOSWindow *osWindow)
+{
+    for (usz i = 0; i < shlenu(osWindow->texts); i++)
+    {
+        TTF_DestroyText(osWindow->texts[i].value.text);
+    }
+
+    shfree(osWindow->texts);
+}
+
+/// @brief Closes the core's font and its copies, and forgets the texts that the OS windows laid out and measured with them.
+static void ECSIWindow_CloseFont(void)
+{
+    for (usz i = 0; i < arrlenu(WINDOW.windows); i++)
+    {
+        ECSIWindow_DestroyKeptTexts(WINDOW.windows[i]);
+        Clay_SetCurrentContext(WINDOW.windows[i]->clay);
+        Clay_ResetMeasureTextCache();
+    }
+
+    for (usz i = 0; i < arrlenu(WINDOW.sizedFonts); i++)
+    {
+        TTF_CloseFont(WINDOW.sizedFonts[i].font);
+    }
+
+    arrfree(WINDOW.sizedFonts);
+    TTF_CloseFont(WINDOW.font);
+    WINDOW.font = nullptr;
 }
 
 /// @brief Frees the texts an OS window made for its last frame.
@@ -2268,12 +2299,7 @@ static void ECSIWindow_CloseOS(ECSIOSWindow *osWindow)
     }
 
     // the kept texts belong to the text engine
-    for (usz i = 0; i < shlenu(osWindow->texts); i++)
-    {
-        TTF_DestroyText(osWindow->texts[i].value.text);
-    }
-
-    shfree(osWindow->texts);
+    ECSIWindow_DestroyKeptTexts(osWindow);
 
     if (osWindow->clayRenderer.textEngine != nullptr)
     {
@@ -2412,6 +2438,37 @@ static ECSIOSWindow *ECSIWindow_OpenOS(u32 rootID, i32 width, i32 height, SDL_Wi
     return osWindow;
 }
 
+/// @brief Opens the file that ecs.font names as the core's font, in place of the one before. When it is no font, the setting's default takes its place, with a warning, so a tool whose font is
+/// gone starts, and can be used (DESIGN 12.1).
+/// @return Whether the core has a font; the reason is logged.
+static bool ECSIWindow_OpenFont(void)
+{
+    const ECSValue *files[] = {ECSSetting_Get("ecs.font"), ECSISettings_GetDefault("ecs.font")};
+    TTF_Font *font = nullptr;
+
+    for (usz i = 0; font == nullptr && i < SDL_arraysize(files); i++)
+    {
+        // a relative path starts at the executable's folder
+        const char *file = ECSValue_GetString(files[i], "");
+        char *path = nullptr;
+        font = ECSPath_GetFull(&path, file) ? nullptr : TTF_OpenFont(path, WINDOW.fontSize);
+        SDL_free(path);
+
+        if (font == nullptr)
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot open the font '%s' of the setting 'ecs.font': %s%s", file, SDL_GetError(), i == 0 ? "; the default font is used." : ".");
+        }
+    }
+
+    if (font != nullptr)
+    {
+        ECSIWindow_CloseFont();
+        WINDOW.font = font;
+    }
+
+    return WINDOW.font != nullptr;
+}
+
 /// @brief Loads the core's font and opens the main OS window.
 static SHUResult ECSIWindow_Open(const char *title)
 {
@@ -2421,21 +2478,11 @@ static SHUResult ECSIWindow_Open(const char *title)
         return SHUResult_ErrInternal;
     }
 
-    // a relative font path starts at the executable's folder
-    const char *font = ECSValue_GetString(ECSSetting_Get("ecs.font"), "");
-    char *fontPath = nullptr;
-    SHU_ReturnResult(ECSPath_GetFull(&fontPath, font));
-
-    WINDOW.font = TTF_OpenFont(fontPath, WINDOW.fontSize);
-
-    if (WINDOW.font == nullptr)
+    if (!ECSIWindow_OpenFont())
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot load the font '%s': %s", fontPath, SDL_GetError());
-        SDL_free(fontPath);
         return SHUResult_ErrFile;
     }
 
-    SDL_free(fontPath);
     WINDOW.title = SDL_strdup(title);
 
     if (WINDOW.title == nullptr)
@@ -2849,6 +2896,13 @@ static void ECSIWindow_SettingsChanged(void *data)
     ECSILayout_RequestFrame();
 }
 
+/// @brief The Changed function of ecs.font.
+static void ECSIWindow_FontChanged(void *data)
+{
+    (void)ECSIWindow_OpenFont();
+    ECSIWindow_SettingsChanged(data);
+}
+
 /// @brief The Changed function of ecs.theme.
 static void ECSIWindow_ApplyTheme(void *data)
 {
@@ -3165,7 +3219,7 @@ SHUResult ECSIWindow_Initialize(const char *title)
     for (usz i = 0; i < SDL_arraysize(OPENECS_WINDOW_SETTINGS); i++)
     {
         ECSSettingDesc desc = OPENECS_WINDOW_SETTINGS[i];
-        desc.Changed = ECSIWindow_SettingsChanged;
+        desc.Changed = SDL_strcmp(desc.name, "ecs.font") == 0 ? ECSIWindow_FontChanged : ECSIWindow_SettingsChanged;
         SHU_ReturnResult(ECSISettings_DeclareCore(&desc));
     }
 
@@ -3230,16 +3284,7 @@ void ECSIWindow_Terminate(void)
 
     arrfree(WINDOW.menus);
 
-    if (WINDOW.font != nullptr)
-    {
-        for (usz i = 0; i < arrlenu(WINDOW.sizedFonts); i++)
-        {
-            TTF_CloseFont(WINDOW.sizedFonts[i].font);
-        }
-
-        arrfree(WINDOW.sizedFonts);
-        TTF_CloseFont(WINDOW.font);
-    }
+    ECSIWindow_CloseFont();
 
     if (TTF_WasInit() > 0)
     {
