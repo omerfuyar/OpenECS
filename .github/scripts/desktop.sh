@@ -1,8 +1,8 @@
 #!/bin/sh
 # Adds a preset's tool to the system's launcher with the Debug executable's --install, checks what it wrote, then removes it with --uninstall and checks
 # that it is gone (DESIGN 13.9): on Linux the desktop entry, and on Windows the Start menu's shortcut, the icon file and "Open with" in the registry.
-# Then, on Linux, in a folder of its own that stands for the user's: --fresh leaves nothing, and --clean --yes removes OpenECS's folder and the
-# entries, but not what a link in it points at (DESIGN 13.6).
+# Then, on Linux, in a folder of its own that stands for the user's: --fresh leaves nothing, a tool reads and changes the user's settings files, the one
+# for every tool and its own (DESIGN 12.3), and --clean --yes removes OpenECS's folder and the entries, but not what a link in it points at (DESIGN 13.6).
 set -eu
 
 executable="$1"
@@ -74,6 +74,42 @@ MINGW* | MSYS* | CYGWIN*) ;;
     XDG_DATA_HOME="$home/data" TMPDIR="$home/tmp" "$executable" --fresh --definitions "$home/definitions" >> build/desktop.log 2>&1 || fail "--fresh failed."
     [ -z "$(ls -A "$home/data")" ] || fail "--fresh wrote into OpenECS's folder."
     [ -z "$(ls -A "$home/tmp")" ] || fail "--fresh left its folder."
+
+    # a plugin tells which settings a tool has, and changes some; a test reads no file of the user's, so no example does this
+    every="$home/data/OpenECS/settings.lua"
+    tool="$home/data/OpenECS/tools/openecs.check.settings/settings.lua"
+    mkdir -p "$folder/teller" "$(dirname "$tool")"
+    cat > "$folder/settings.lua" << 'PRESET'
+return {
+  format = 5,
+  name = "settings-check",
+  version = "0.1.0",
+  app = { id = "openecs.check.settings", name = "Settings Check" },
+  depends = { teller = "0.1" },
+  pluginsDir = ".",
+  workspaces = { { name = "Main", windows = { { panels = {} } } } },
+}
+PRESET
+    echo 'return { name = "teller", version = "0.1.0", api = 10, description = "Tells the settings", depends = {}, type = "lua" }' > "$folder/teller/manifest.lua"
+    cat > "$folder/teller/init.lua" << 'PLUGIN'
+local ecs = require("ecs")
+local function tell(name)
+  local setting = ecs.setting.explain(name)
+  ecs.log.info(("%s is %s, from %s"):format(name, setting.value, setting.file))
+end
+tell("ecs.dividerSize")
+tell("ecs.fontSize")
+assert(ecs.setting.set("ecs.fontSize", 16)) -- the tool's file has it, so it changes there
+assert(ecs.setting.set("ecs.gripHeight", 22)) -- neither has it, so it is for every tool
+assert(ecs.key.set(nil, "Ctrl+Alt+Y", "ecs.app.quit"))
+PLUGIN
+    echo 'return { ["ecs.dividerSize"] = 6, ["ecs.fontSize"] = 14 }' > "$every"
+    echo 'return { ["ecs.fontSize"] = 15, keys = { ["Ctrl+Alt+T"] = "ecs.app.quit" } }' > "$tool"
+    XDG_DATA_HOME="$home/data" "$executable" --preset "$folder/settings.lua" --definitions "$home/definitions" >> build/desktop.log 2>&1 || fail "A tool with settings of its own did not start."
+    grep -qF "ecs.dividerSize is 6, from $every" build/desktop.log || fail "The settings for every tool are not in effect."
+    grep -qF "ecs.fontSize is 15, from $tool" build/desktop.log || fail "The tool's own settings are not in effect."
+    { grep -qF '["ecs.fontSize"] = 16' "$tool" && grep -qF 'Ctrl+Alt+T' "$tool"; } || fail "A change of the tool's own setting is not in its file, or took the rest of the file away."
+    { grep -qF '["ecs.gripHeight"] = 22' "$every" && grep -qF 'Ctrl+Alt+Y' "$every" && grep -qF '["ecs.fontSize"] = 14' "$every"; } || fail "A change for every tool is not in the file for every tool, or took the rest of it away."
 
     mkdir -p "$home/data/OpenECS/presets" "$home/data/OpenECS/tools/openecs.check.desktop"
     cp "$folder/preset.lua" "$home/data/OpenECS/presets/desktop-check.lua"
