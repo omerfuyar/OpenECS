@@ -1,6 +1,7 @@
 #include "interface/Dialogs.h"
 
 #include "base/Log.h"
+#include "interface/Frames.h"
 #include "interface/Panels.h"
 #include "runtime/Plugins.h"
 
@@ -216,7 +217,8 @@ SHUResult ECSIDialogs_Show(ECSPlugin plugin, const ECSDialogDesc *desc)
         return SHUResult_Ok;
     }
 
-    SDL_Window *window = ECSIWindow_GetMain();
+    const ECSIOSWindow *osWindow = ECSIWindow_GetMain();
+    SDL_Window *window = osWindow != nullptr ? osWindow->window : nullptr;
     int filterCount = (int)arrlenu(dialog->filters);
 
     switch (desc->type)
@@ -276,16 +278,16 @@ static i32 ECSIDialogs_Event(ECSIDialogView *dialog, const SDL_Event *event, SDL
         return ECSIDialogs_Key(dialog, &event->key);
 
     case SDL_EVENT_MOUSE_MOTION:
-        dialog->hover = event->motion.windowID == window ? ECSIWindow_DialogButtonAt(event->motion.x, event->motion.y) : -1;
+        dialog->hover = event->motion.windowID == window ? ECSIDialogViews_ButtonAt(event->motion.x, event->motion.y) : -1;
         return -1;
 
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        *pressedButton = event->button.windowID == window && event->button.button == SDL_BUTTON_LEFT ? ECSIWindow_DialogButtonAt(event->button.x, event->button.y) : -1;
+        *pressedButton = event->button.windowID == window && event->button.button == SDL_BUTTON_LEFT ? ECSIDialogViews_ButtonAt(event->button.x, event->button.y) : -1;
         return -1;
 
     case SDL_EVENT_MOUSE_BUTTON_UP:
     {
-        bool click = event->button.windowID == window && event->button.button == SDL_BUTTON_LEFT && *pressedButton >= 0 && ECSIWindow_DialogButtonAt(event->button.x, event->button.y) == *pressedButton;
+        bool click = event->button.windowID == window && event->button.button == SDL_BUTTON_LEFT && *pressedButton >= 0 && ECSIDialogViews_ButtonAt(event->button.x, event->button.y) == *pressedButton;
         i32 button = click ? *pressedButton : -1;
         *pressedButton = -1;
         return button;
@@ -385,12 +387,14 @@ static i32 ECSIDialogs_Ask(const char *title, const char *message, const char *c
     }
 
     ECSIDialogView dialog = {.title = title, .message = message, .buttons = buttons, .count = count, .hover = -1};
-    SDL_WindowID window = ECSIWindow_ShowDialog(&dialog);
+    const ECSIOSWindow *osWindow = ECSIDialogViews_Show(&dialog);
 
-    if (window == 0)
+    if (osWindow == nullptr)
     {
         return -1;
     }
+
+    SDL_WindowID window = SDL_GetWindowID(osWindow->window);
 
     // the core draws the dialog and waits here, as a system dialog would, but needs no other program: on Wayland, SDL's system dialogs need zenity, whose window a compositor may never show
     DIALOGS.dialog = &dialog;
@@ -400,7 +404,7 @@ static i32 ECSIDialogs_Ask(const char *title, const char *message, const char *c
 
     while (answer < 0)
     {
-        ECSIWindow_RenderDialog();
+        ECSIFrames_RenderDialog();
 
         // a running test goes on, so it can read the dialog with test.dialog and answer it with keys or clicks
         if (DIALOGS.TestStep != nullptr && !DIALOGS.TestStep())
@@ -419,7 +423,7 @@ static i32 ECSIDialogs_Ask(const char *title, const char *message, const char *c
         }
     }
 
-    ECSIWindow_ShowDialog(nullptr);
+    ECSIDialogViews_Hide();
     DIALOGS.dialog = nullptr;
 
     for (usz i = 0; i < arrlenu(keptEvents); i++)

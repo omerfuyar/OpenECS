@@ -13,12 +13,18 @@
 #include "base/Timers.h"
 #include "interface/Clipboard.h"
 #include "interface/Dialogs.h"
+#include "interface/Frames.h"
 #include "interface/Input.h"
 #include "interface/Keys.h"
 #include "interface/Layout.h"
+#include "interface/Look.h"
+#include "interface/MenuViews.h"
 #include "interface/Menus.h"
 #include "interface/Panels.h"
+#include "interface/Pointer.h"
+#include "interface/PopupViews.h"
 #include "interface/Popups.h"
+#include "interface/TitleBar.h"
 #include "interface/Tooltips.h"
 #include "interface/Window.h"
 #include "runtime/Events.h"
@@ -439,7 +445,7 @@ static i32 ECSIApp_ShorterWait(i32 first, i32 second)
 static i32 ECSIApp_GetFrameWait(void)
 {
     i32 menuWait = ECSIMenus_GetWait();
-    return ECSIApp_ShorterWait(menuWait, ECSIWindow_GetFrameWait());
+    return ECSIApp_ShorterWait(menuWait, ECSIFrames_GetWait());
 }
 
 /// @brief Starts from a session in place of the preset: the session's identity wins, so it may name another tool. A session that names its preset takes the
@@ -854,7 +860,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
         ECSIApp_ExitOnFailure(ECSITest_Load(arguments->test, &testPreset), "reading the test", arguments->test);
 
         // a test's screenshots of one state match, so the hint holds still
-        ECSIWindow_HoldHint();
+        ECSITitleBar_HoldHint();
     }
 
     if (APP.test)
@@ -918,8 +924,12 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     // the system's theme is known once SDL has started
     ECSISettings_ApplyTheme();
     ECSIApp_ExitOnFailure(ECSILayout_Initialize(), "declaring the layout settings", nullptr);
-    ECSIApp_ExitOnFailure(ECSIWindow_Initialize(APP.preset.appName), "opening the window", nullptr);
-    ECSIWindow_SetHint(ECSValue_GetString(ECSValue_GetTableField(APP.preset.file, "hint"), nullptr));
+    ECSIApp_ExitOnFailure(ECSILook_Initialize(), "reading the interface's settings and font", nullptr);
+    ECSIApp_ExitOnFailure(ECSIWindow_Initialize(APP.preset.appName), "preparing the window", nullptr);
+    ECSIPopupViews_Initialize();
+    ECSIPointer_Initialize();
+    ECSIApp_ExitOnFailure(ECSIFrames_Initialize(), "opening the window", nullptr);
+    ECSITitleBar_SetHint(ECSValue_GetString(ECSValue_GetTableField(APP.preset.file, "hint"), nullptr));
     // the icon's path is relative to the file whose app table gave it: the preset, or a session's preset, else the session (DESIGN 13.2)
     const char *iconSource = APP.presetPath;
     if (APP.sessionPath != nullptr)
@@ -1498,13 +1508,7 @@ static void ECSIApp_WatchPlugins(void)
 /// @brief Gives how long the main loop may wait before the plugins' files are checked, in milliseconds, or -1 when they are not watched.
 static i32 ECSIApp_GetWatchWait(void)
 {
-    if (!APP.watch)
-    {
-        return -1;
-    }
-
-    u64 now = SDL_GetTicksNS();
-    return now >= APP.nextWatch ? 0 : (i32)SDL_NS_TO_MS(APP.nextWatch - now + SDL_NS_PER_MS - 1);
+    return APP.watch ? ECSITimers_GetWaitUntil(APP.nextWatch) : -1;
 }
 
 /// @brief Reads ecs.reloadPlugins and ecs.reloadInterval. Also their Changed function.
@@ -1598,7 +1602,7 @@ int ECSIApp_Run(void)
 
         if (frameWait == 0 || (frameWait > 0 && ECSITest_IsRunning()))
         {
-            ECSIWindow_Render(SDL_GetTicksNS());
+            ECSIFrames_Render(SDL_GetTicksNS());
         }
 
         ECSIProfile_EndPass();
@@ -1635,7 +1639,13 @@ ECSIRestart ECSIApp_Stop(void)
     ECSIKeys_Terminate();
     ECSIPopups_Terminate();
     ECSILayout_Terminate();
+    ECSIFrames_Terminate();
+    ECSIPointer_Terminate();
+    ECSIMenuViews_Terminate();
+    ECSITitleBar_Terminate();
+    ECSIPopupViews_Terminate();
     ECSIWindow_Terminate();
+    ECSILook_Terminate();
     ECSIPanels_Terminate();
     ECSIServices_DestroyHandles();
 

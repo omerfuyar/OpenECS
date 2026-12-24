@@ -5,6 +5,7 @@
 #include "interface/Input.h"
 #include "interface/Menus.h"
 #include "interface/Panels.h"
+#include "interface/Popups.h"
 #include "runtime/Events.h"
 #include "runtime/Plugins.h"
 #include "runtime/Services.h"

@@ -26,7 +26,7 @@ const char *ECSIMenus_WhyNot(const char *function, ECSPanel panel);
 void ECSIMenus_Update(void);
 
 /// @brief Gets how long until the tooltip of a menu's entry is due, so the main loop wakes for it. Once it is due, it asks for a frame, which shows it.
-/// Call it before ECSIWindow_GetFrameWait, which then counts that frame.
+/// Call it before ECSIFrames_GetWait, which then counts that frame.
 /// @return The milliseconds, or -1 if none waits or it is due.
 i32 ECSIMenus_GetWait(void);
 
@@ -92,7 +92,7 @@ u64 ECSIMenus_GetGeneration(void);
 /// @param retPlaces Gets an stb_ds array of each entry's place, the submenus that an entry a search found is in, or nullptr; the caller frees it with arrfree.
 /// @param retSearch Gets the search typed into the menus (DESIGN 6.8), or nullptr.
 /// @param retRect Gets the menu's rectangle, in the layout units of its OS window.
-/// @param retWindow Gets the number of that OS window, as ECSIWindow_Get counts them.
+/// @param retWindow Gets the number of that OS window, as ECSIWindow_FindByNumber counts them.
 /// @return true if a menu is open.
 bool ECSIMenus_GetItems(ECSPopupItem **retItems, const char ***retPlaces, const char **retSearch, SDL_FRect *retRect, usz *retWindow);
 

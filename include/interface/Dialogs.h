@@ -2,7 +2,7 @@
 
 // Dialogs: the system's file dialogs, and the message dialogs that the core draws (DESIGN 7.7).
 
-#include "interface/Window.h"
+#include "interface/DialogViews.h"
 
 #include "SDL3/SDL_dialog.h"
 

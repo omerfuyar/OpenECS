@@ -177,8 +177,7 @@ void ECSITimers_StopOwnedBy(void *owner)
 
 i32 ECSITimers_GetWait(void)
 {
-    u64 now = SDL_GetTicksNS();
-    u64 wait = UINT64_MAX;
+    u64 due = UINT64_MAX;
 
     for (usz i = 0; i < arrlenu(TIMERS.slots); i++)
     {
@@ -186,17 +185,17 @@ i32 ECSITimers_GetWait(void)
 
         if (timer->used && !timer->stopped)
         {
-            wait = SDL_min(wait, timer->dueNanoseconds > now ? timer->dueNanoseconds - now : 0);
+            due = SDL_min(due, timer->dueNanoseconds);
         }
     }
 
-    if (wait == UINT64_MAX)
-    {
-        return -1;
-    }
+    return due == UINT64_MAX ? -1 : ECSITimers_GetWaitUntil(due);
+}
 
-    // rounded up, so the loop does not wake up just before the timer is due
-    return (i32)SDL_min((wait + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS, (u64)SDL_MAX_SINT32);
+i32 ECSITimers_GetWaitUntil(u64 ticks)
+{
+    u64 now = SDL_GetTicksNS();
+    return now >= ticks ? 0 : (i32)SDL_min((ticks - now + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS, (u64)SDL_MAX_SINT32);
 }
 
 void ECSITimers_Run(void)

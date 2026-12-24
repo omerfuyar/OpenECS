@@ -1,6 +1,7 @@
 #include "app/Workers.h"
 
 #include "base/Lua.h"
+#include "base/Timers.h"
 #include "runtime/Tasks.h"
 #include "runtime/Plugins.h"
 #include "runtime/Services.h"
@@ -356,21 +357,15 @@ static int ECSIWorkers_Receive(lua_State *state)
 
     while (worker->inbox.first == nullptr && !SDL_GetAtomicInt(&worker->stopping))
     {
-        u64 now = SDL_GetTicksNS();
+        i32 wait = seconds < 0.0 ? -1 : ECSITimers_GetWaitUntil(end);
 
-        if (seconds < 0.0)
-        {
-            SDL_WaitCondition(worker->arrived, worker->lock);
-        }
-        else if (now >= end)
+        if (wait == 0)
         {
             break;
         }
-        else
-        {
-            // rounded up, so a short wait still waits
-            SDL_WaitConditionTimeout(worker->arrived, worker->lock, (i32)SDL_min((end - now + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS, (u64)SDL_MAX_SINT32));
-        }
+
+        // -1 waits as long as it takes
+        (void)SDL_WaitConditionTimeout(worker->arrived, worker->lock, wait);
     }
 
     ECSIMessage *message = ECSIWorkers_NextMessage(&worker->inbox);
