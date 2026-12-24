@@ -1072,8 +1072,8 @@ function ecs.path.full(path) end
 function ecs.path.data() end
 
 ---Gives a folder or a file of OpenECS, such as for a launcher that opens it in the system's file manager. Another name is a misuse.
----@param name "openecs"|"presets"|"plugins"|"tool"|"install"|"log" OpenECS's folder, which holds everything of the user's; the user's presets; the user's plugins; the tool's folder, with its settings, its last session and its data; the folder of OpenECS's program, with the plugins it ships; or the log file.
----@return string? path Its path, a folder's ending with a separator; nil if there is none, as OpenECS's own folders in a test.
+---@param name "openecs"|"presets"|"plugins"|"tool"|"install"|"log"|"examples" OpenECS's folder, which holds everything of the user's; the user's presets; the user's plugins; the tool's folder, with its settings, its last session and its data; the folder of OpenECS's program, with the plugins it ships; the log file; or the folder of the examples beside the program, whose presets show what a tool can do.
+---@return string? path Its path, a folder's ending with a separator; nil if there is none, as OpenECS's own folders in a test, or the examples where OpenECS came without them.
 function ecs.path.known(name) end
 
 -- Dialogs
