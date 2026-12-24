@@ -309,7 +309,7 @@ On release, the matching operation is called.
   - A menu's entries have no keys of their own while it is open: an entry's `keys` only show the keys that run its function elsewhere, and key presses go to the menus (7.4), so typed letters never run an entry. Only Space both types and runs: it runs the chosen entry while nothing is typed, and a search never starts with a space, so the menus stay as they were; once something is typed, Space types a space into the search.
   - The text comes as a panel's does (4.6): the core turns text input on in the menus' OS window while a menu is open, with the input method's window at the search, so an input method types into it on every platform. A key that the core or a binding used types no text, so the key after the prefix that opens a menu, such as the prefix, then A, does not start a search.
 - A tab's close button and a middle click on a tab close its panel; panels of a locked group have no close button.
-- The wheel over a tab row shows the next tab, a step down or right, or the one before, a step up or left; it stops at the first and the last tab. When the group has the focus, the shown panel gets it. When a group shows another panel, its tab scrolls into view.
+- The wheel over a tab row shows the next tab, a step down or right, or the one before, a step up or left; it stops at the first and the last tab. When the group has the focus, the shown panel gets it. When a group shows another panel, its tab scrolls into view. The pointer finds only the tabs that their row shows: one scrolled out of its row takes no press, though its place is then over the group beside.
 
 ### 6.9 Clay
 
