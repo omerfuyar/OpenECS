@@ -80,6 +80,9 @@ SHUWUR SHUResult ECSIValue_SetLuaHandle(ECSValue *value, const char *type, void 
 /// @brief Gives the registry reference of the Lua handle that a value keeps, or 0 for a handle that C set, and for any other value.
 int ECSIValue_GetLuaHandle(const ECSValue *value);
 
+/// @brief Tells whether a value is a handle of an object that C lent and keeps, so Lua's handle does not own it (DESIGN 10.6).
+bool ECSIValue_IsLent(const ECSValue *value);
+
 /// @brief Checks whether a value is a whole number: an integer, or a number without a fraction that fits in 64 bits.
 /// @param value The value, or nullptr.
 /// @return true if it is a whole number.

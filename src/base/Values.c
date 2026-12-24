@@ -33,6 +33,7 @@ struct ECSIValue
             void *object;
             int reference;       // a registry reference to the Lua handle it was read from, or 0 for one that C set
             void *const *handle; // that Lua handle's memory, which starts with its object
+            bool lent;           // C set it and keeps the object, so Lua's handle does not own it
         };
 
         // table
@@ -151,7 +152,9 @@ SHUResult ECSValue_Copy(ECSValue *retCopy, const ECSValue *source)
         return ECSValue_SetBuffer(retCopy, (SHUSliceView){.data = source->bytes, .size = source->size});
     case ECSValueType_Handle:
         // a handle whose object was freed while it waited has no object
-        return ECSIValue_SetLuaHandle(retCopy, source->handleType, source->object, source->reference != 0 && VALUES.Keep != nullptr ? VALUES.Keep(source->reference) : 0, source->handle);
+        SHU_ReturnResult(ECSIValue_SetLuaHandle(retCopy, source->handleType, source->object, source->reference != 0 && VALUES.Keep != nullptr ? VALUES.Keep(source->reference) : 0, source->handle));
+        retCopy->lent = source->lent;
+        return SHUResult_Ok;
     case ECSValueType_Table:
         break;
     }
@@ -461,6 +464,11 @@ int ECSIValue_GetLuaHandle(const ECSValue *value)
     return ECSValue_GetType(value) == ECSValueType_Handle ? value->reference : 0;
 }
 
+bool ECSIValue_IsLent(const ECSValue *value)
+{
+    return ECSValue_GetType(value) == ECSValueType_Handle && value->lent;
+}
+
 void ECSIValue_SetLuaFunctions(ECSIValueKeepFunction Keep, ECSIValueDropFunction Drop)
 {
     VALUES.Keep = Keep;
@@ -619,6 +627,17 @@ SHUResult ECSValue_SetHandle(ECSValue *value, const char *type, void *object)
     return ECSIValue_SetLuaHandle(value, type, object, 0, nullptr);
 }
 
+SHUResult ECSValue_LendHandle(ECSValue *value, const char *type, void *object)
+{
+    ECSILog_Check(value != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(object != nullptr, SHUResult_ErrAssertion);
+
+    SHU_ReturnResult(ECSIValue_SetLuaHandle(value, type, object, 0, nullptr));
+    value->lent = true;
+    return SHUResult_Ok;
+}
+
 SHUResult ECSIValue_SetLuaHandle(ECSValue *value, const char *type, void *object, int reference, void *const *handle)
 {
     SDL_assert(value != nullptr);
@@ -642,6 +661,7 @@ SHUResult ECSIValue_SetLuaHandle(ECSValue *value, const char *type, void *object
     value->object = object;
     value->reference = reference;
     value->handle = handle;
+    value->lent = false;
     return SHUResult_Ok;
 }
 
