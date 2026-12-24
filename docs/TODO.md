@@ -54,7 +54,6 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 - **Reaching another plugin's functions without a signature in C.** A C plugin calls another's functions through `ECSService_GetFunction` with a signature, as std's `Audio.c` does with "The functions of mixer that audio uses"; a header that the build generates for each plugin, as ui's `header.h` is by hand, could hide the lookup behind plain C functions.
 - **Where plugins are looked for.** A way to name more plugin folders, such as a setting or a command-line option, besides the preset's `pluginsDir`, the user's folder and the tool's own (DESIGN 16); and a helper that builds a C plugin outside std's build, for a plugin of one's own.
 - **Shuild links again when an object is newer.** A module links only when a file of it compiled in this run, or its linked libraries are newer than it (`dependencies/shuild/shuild.h`, `needsLink`); so after a build into another folder with `-o`, the folder built before keeps an old program and old plugins until a file changes (DESIGN 17.2). Shuild would link when one of the module's objects is newer than its output.
-- **The console's test fails with a long build folder.** `examples/s23_console/test.lua:143`, "the long console follows its last entry", gets the first entries when the build is in a folder with a long path, such as one in `/tmp/` named with `-o`, whose log lines wrap; with `build/` it passes. Find whether the console stops following its last entry when entries wrap, or the test depends on the lines' length. Likely the same cause as the failure found on 2026-12-05, when the core's own lines moved to Debug and the console started empty: an oldest-first console followed its newest entry only while its scroll stayed at its end, which a list too short to scroll has not; std's console now follows by itself. To check again with `-o`.
 - **Tabs a shade apart from the background.** A tab row's tabs, which are not shown, would be a little lighter or darker than the room between panels, so they read as tabs (12.4's `tab` and `background`).
 
 The owner's ideas of 2026-12-03, from ONLR, not chosen or planned yet:
@@ -129,14 +128,6 @@ What would grow it most:
 
 Recommendations from reviews of the code (updated 2026-12-23 at `d72765c` / `std` `5a435d2` / `examples` `6e27515`), by area, the most important first. P1 is a bug, or a design flaw that gets harder to fix with each plugin; P2 is worth doing in its batch under [Next](#next); P3 when the code is touched. Each was checked at the lines it names. An item marked Design is a choice for the owner, who makes it when the item is built: it names the ways to settle it, so ask then, before writing code. An item says when a run proved it or measured it: times are of a Release build, run offscreen, unless they say Debug, whose sanitizers slow C and allocations. Paths under `std/` are OpenECS-std's. Items already under [Tasks](#tasks) for the 2026-12-14 feedback are not repeated here.
 
-### Core: communication
-
-- **P3 · No example forgets a handle, or disables a plugin while another keeps its callback.** c12_sketch frees a handle while Lua holds it, with `ECSHandle_Free`, but nothing in OpenECS-examples calls `ECSHandle_Forget` or `ECSValue_SetHandle`, or disables a plugin while another keeps its callback. Add cases when those paths change. Size: M.
-
-### Core: plugins and threads
-
-- **P3 · No example disables a plugin during its background work.** c13_workers disables its plugin while its workers count, but c12_sketch's export, which runs with `ECS_RunInBackground`, starts from a file dialog that a test cannot answer, so no test disables sketch_c during one. A dialog from a worker's `message`, and a plugin whose start fails after it started work are untested too. Size: M.
-
 ### Core: interface
 
 - **P3 · Design · A tab row shows no sign of the tabs that do not fit.** With eight tabs in a panel of 500 units, one is cut and two are out of sight; the wheel and the menu's Tabs reach them, which nothing says. ui's tabs are cut the same way: a Git panel 280 units wide shows an H for History, and no Branches (seen). Either the row fades at the edge that hides tabs (recommended), or a button there lists them. Size: S.
@@ -166,9 +157,7 @@ Recommendations from reviews of the code (updated 2026-12-23 at `d72765c` / `std
 - **P3 · Design · Settings names a setting by its full name.** `ecs.gripZone` and `ecs.windowWidth` are names for a file, and what one does is in the dim line below. Either a setting's declaration may give a title, which the window shows with the name in the tooltip (recommended), or the window writes the name in words, "Grip zone". Size: M.
 - **P3 · Design · A path that is no font is told only in the log.** `ecs.font` and `draw.monoFont` take any path; when it is no font, the default takes its place with a warning, and the Settings window shows the path as if it were used. Either a setting's declaration may give a check, `check` in Lua and `Check` in C, that says why it refuses a value, so the field says why and the setting stays as it was, as with a number outside its limits (recommended), or it stays as it is. Size: S.
 - **P3 · `process` has no parent-death cleanup for child processes.** `std/plugins/process/Process.c:131-162` Support optional parent-death cleanup (`PR_SET_PDEATHSIG` / Windows Job Objects) so tool runners do not orphan on crash. Size: M.
-- **P3 · Their examples miss failure paths.** s3_network has no peer that closes or untrusted certificate, and fs's `overflow` event is untested. Size: M.
 
 ### Tools and CI
 
 - **P2 · Duplicate `stb` submodule and undocumented vendored config headers in `dependencies/other/`.** Reuse core's `stb`/`stbSDL3.h` in `std/`, add upgrade READMEs to `dependencies/other/` and `std/dependencies/other/`, and check submodule hygiene in CI. Size: M.
-- **P3 · 80 fixed `test.wait(seconds)` calls in `examples/` slow serial Wayland runs.** The tests' own waiting loops use `test.waitUntil` (DESIGN 17.5); the fixed waits that wait for background work, rather than for a timer, could too. Size: M.
