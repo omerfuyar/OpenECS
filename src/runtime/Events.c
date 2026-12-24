@@ -60,8 +60,8 @@ static const char *const OPENECS_CORE_EVENTS[][2] = {
 
 static struct
 {
-    ECSIQueuedEvent *queue; // stb_ds array
-    ECSIQueuedEvent *later; // stb_ds array of the named events emitted while events are delivered, which the next delivery takes
+    ECSIQueuedEvent *queue; // stb_ds array of the events that wait; the two arrays change places at each delivery, and keep their room
+    ECSIQueuedEvent *later; // stb_ds array of the named events emitted while events are delivered, which the next delivery takes; empty otherwise
     bool delivering;
     struct
     {
@@ -516,9 +516,10 @@ void ECSIEvents_Deliver(void)
         EVENTS.queue[i].value = nullptr;
     }
 
-    arrfree(EVENTS.queue);
+    ECSIQueuedEvent *delivered = EVENTS.queue;
+    arrsetlen(delivered, 0);
     EVENTS.queue = EVENTS.later;
-    EVENTS.later = nullptr;
+    EVENTS.later = delivered;
     EVENTS.delivering = false;
     ECSIEvents_FreeCancelled();
 }
@@ -542,6 +543,7 @@ void ECSIEvents_Terminate(void)
     }
 
     arrfree(EVENTS.queue);
+    arrfree(EVENTS.later);
 
     for (usz i = 0; i < arrlenu(EVENTS.subscriptions); i++)
     {

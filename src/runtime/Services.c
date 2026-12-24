@@ -254,7 +254,7 @@ static struct
     {
         ECSPlugin key;
         bool value;
-    } *luaCallers; // stb_ds hash map of the plugins whose C code looked up a function that calls Lua, so Lua calls theirs through the C API
+    } *luaCallers; // stb_ds hash map of the plugins whose C code may call Lua outside its functions' callbacks, so Lua calls their functions through the C API
     struct
     {
         ECSIHandle *key;
@@ -281,6 +281,8 @@ static thread_local struct
 typedef struct ECSIText
 {
     char *data;
+    usz length;
+    usz capacity; // the bytes that data has room for
     bool failed;
 } ECSIText;
 
@@ -288,18 +290,37 @@ static void ECSIText_Add(ECSIText *text, SDL_PRINTF_FORMAT_STRING const char *fo
 
 static void ECSIText_Add(ECSIText *text, const char *format, ...)
 {
-    char *part = nullptr;
-    char *joined = nullptr;
+    if (text->failed)
+    {
+        return;
+    }
+
     va_list arguments;
     va_start(arguments, format);
-    bool succeeded = !text->failed && SDL_vasprintf(&part, format, arguments) >= 0;
+    int part = SDL_vsnprintf(nullptr, 0, format, arguments);
     va_end(arguments);
+    usz needed = text->length + (usz)SDL_max(part, 0) + 1;
 
-    succeeded = succeeded && SDL_asprintf(&joined, "%s%s", text->data == nullptr ? "" : text->data, part) >= 0;
-    SDL_free(part);
-    SDL_free(text->data);
-    text->data = succeeded ? joined : nullptr;
-    text->failed = !succeeded;
+    // the room at least doubles, so a long text is not copied for each part
+    if (part >= 0 && needed > text->capacity)
+    {
+        usz capacity = SDL_max(needed, 2 * text->capacity);
+        char *data = SDL_realloc(text->data, capacity);
+        text->data = data != nullptr ? data : text->data;
+        text->capacity = data != nullptr ? capacity : text->capacity;
+    }
+
+    if (part < 0 || needed > text->capacity)
+    {
+        SDL_free(text->data);
+        *text = (ECSIText){.failed = true};
+        return;
+    }
+
+    va_start(arguments, format);
+    (void)SDL_vsnprintf(text->data + text->length, text->capacity - text->length, format, arguments);
+    va_end(arguments);
+    text->length += (usz)part;
 }
 
 static ECSIHandleType *ECSIServices_FindHandleType(const char *name)
@@ -1669,7 +1690,8 @@ static int ECSIServices_CallC(lua_State *state)
         lua_settop(state, inputs);
     }
 
-    u64 misuses = ECSIPlugin_GetMisuseCount();
+    const u32 *misuses = ECSIPlugin_GetMisuseCounter();
+    u32 before = *misuses;
 
     // the storage is on the C stack, which an argument's error leaves as well; a function of many parameters gets a userdata, which the garbage
     // collector frees then; libffi takes the arguments as an array of pointers
@@ -1718,7 +1740,7 @@ static int ECSIServices_CallC(lua_State *state)
     }
 
     // a misuse that the C function checked stops the Lua code at its line, as Lua's own checks do (DESIGN 1.4)
-    if (ECSIPlugin_GetMisuseCount() != misuses)
+    if (*misuses != before)
     {
         return luaL_error(state, "%s", ECSIPlugin_GetLastMisuse());
     }
@@ -2438,15 +2460,23 @@ static void ECSIServices_CallLuaFor(ffi_cif *cif, void *result, void **arguments
     ECSIServices_RunLua(caller->function, caller->plugin, result, arguments);
 }
 
-/// @brief Gives the code that a plugin's C code calls for a function. A Lua function that keeps callbacks gets code of its own for each plugin, made when
-/// the plugin first asks, so a callback it keeps runs nothing once the plugin that gave it is disabled; every other function has one pointer.
-/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
-static bool ECSIFfi_CallsLua(ECSPlugin plugin);
-
-/// @brief Forgets the Lua functions made for a plugin's C functions, so a later lookup gets them through the C API, now that the plugin calls Lua.
-static void ECSIFfi_ForgetWrappers(ECSPlugin plugin)
+/// @brief Tells whether a plugin's C code may call Lua outside its functions' callbacks: it keeps callbacks, or calls Lua functions that it looked up.
+static bool ECSIFfi_CallsLua(ECSPlugin plugin)
 {
+    return plugin == nullptr || hmget(SERVICES.luaCallers, plugin);
+}
+
+/// @brief Notes that a plugin's C code may call Lua outside its functions' callbacks. Lua cannot run inside compiled code, so the plugin's functions are not called through the FFI
+/// (DESIGN 10.4): the Lua functions made for them before are forgotten, and a later lookup gets them through the C API.
+static void ECSIFfi_NoteLuaCaller(ECSPlugin plugin)
+{
+    if (ECSIFfi_CallsLua(plugin))
+    {
+        return;
+    }
+
     lua_State *state = ECSILua_GetState();
+    hmput(SERVICES.luaCallers, plugin, true);
 
     for (usz i = 0; i < shlenu(SERVICES.functions); i++)
     {
@@ -2464,14 +2494,26 @@ static void ECSIFfi_ForgetWrappers(ECSPlugin plugin)
     }
 }
 
+/// @brief Tells whether a function keeps callbacks that it gets.
+static bool ECSIFunction_KeepsCallbacks(const ECSIFunction *function)
+{
+    for (usz i = 0; i < arrlenu(function->signature.parameters); i++)
+    {
+        if (function->signature.parameters[i].keep)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/// @brief Gives the code that a plugin's C code calls for a function. A Lua function that keeps callbacks gets code of its own for each plugin, made when
+/// the plugin first asks, so a callback it keeps runs nothing once the plugin that gave it is disabled; every other function has one pointer.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 static SHUResult ECSIFunction_GetPointerFor(ECSIFunction *function, ECSPlugin plugin, ECSFunction *retPointer)
 {
-    bool keeps = false;
-
-    for (usz i = 0; function->lua != LUA_NOREF && i < arrlenu(function->signature.parameters); i++)
-    {
-        keeps = keeps || function->signature.parameters[i].keep;
-    }
+    bool keeps = function->lua != LUA_NOREF && ECSIFunction_KeepsCallbacks(function);
 
     if (keeps && hmgeti(function->stubs, plugin) < 0)
     {
@@ -2496,11 +2538,9 @@ static SHUResult ECSIFunction_GetPointerFor(ECSIFunction *function, ECSPlugin pl
         hmput(function->stubs, plugin, caller);
     }
 
-    // a plugin that can call Lua is not called through the FFI, as Lua cannot run inside compiled code (DESIGN 10.4)
-    if (plugin != nullptr && (function->lua != LUA_NOREF || ECSIFfi_CallsLua(function->plugin)) && !hmget(SERVICES.luaCallers, plugin))
+    if (function->lua != LUA_NOREF || ECSIFfi_CallsLua(function->plugin))
     {
-        hmput(SERVICES.luaCallers, plugin, true);
-        ECSIFfi_ForgetWrappers(plugin);
+        ECSIFfi_NoteLuaCaller(plugin);
     }
 
     *retPointer = keeps ? hmget(function->stubs, plugin)->pointer : function->pointer;
@@ -2598,8 +2638,8 @@ static void ECSIServices_FreeSpare(ECSIFunction **spare)
 
 #pragma region Lua Calls C Through the FFI
 
-/// @brief The helpers of Lua's wrappers of C functions (DESIGN 10.4). The chunk gets the FFI, a table of the C functions that the wrappers call and of
-/// Lua C functions for the rare cases, and the registry; it gives the table of helpers that each wrapper gets.
+/// @brief The helpers of Lua's wrappers of C functions (DESIGN 10.4). The chunk gets the FFI, and a table of the C functions that the wrappers call, of what they read in place and of
+/// Lua C functions for the rare cases; it gives the table of helpers that each wrapper gets.
 static const char OPENECS_FFI_HELPERS[] =
     "local ffi, C = ...\n"
     "ffi.cdef('struct ECSIFfiSlice { void *data; size_t size; };')\n"
@@ -2609,8 +2649,8 @@ static const char OPENECS_FFI_HELPERS[] =
 
     "  bytes = ffi.typeof('uint8_t[?]'),\n"
     "  current = ffi.cast('void **', C.current),\n"
-    "  misuses = ffi.cast('uint64_t (*)(void)', C.misuses),\n"
-    "  profiling = ffi.cast('bool (*)(void)', C.profiling),\n"
+    "  misuses = ffi.cast('uint32_t *', C.misuses),\n"
+    "  profiling = ffi.cast('bool *', C.profiling),\n"
     "  enter = ffi.cast('void (*)(void *, void *, const char *)', C.enter),\n"
     "  leave = ffi.cast('void (*)(void *)', C.leave),\n"
     "  parseColor = ffi.cast('bool (*)(const char *, uint32_t *)', C.parseColor),\n"
@@ -2906,8 +2946,10 @@ static SHUResult ECSIFfi_PushHelpers(lua_State *state)
     lua_newtable(state);
     lua_pushlightuserdata(state, (void *)ECSILua_GetFfiCall());
     lua_setfield(state, -2, "current");
-    ECSIFfi_SetCode(state, "misuses", (void (*)(void))ECSIPlugin_GetMisuseCount);
-    ECSIFfi_SetCode(state, "profiling", (void (*)(void))ECSIProfile_IsOn);
+    lua_pushlightuserdata(state, (void *)ECSIPlugin_GetMisuseCounter());
+    lua_setfield(state, -2, "misuses");
+    lua_pushlightuserdata(state, (void *)ECSIProfile_GetSwitch());
+    lua_setfield(state, -2, "profiling");
     ECSIFfi_SetCode(state, "enter", (void (*)(void))ECSIProfile_Enter);
     ECSIFfi_SetCode(state, "leave", (void (*)(void))ECSIProfile_Leave);
     ECSIFfi_SetCode(state, "parseColor", (void (*)(void))ECSColor_Parse);
@@ -2927,30 +2969,6 @@ static SHUResult ECSIFfi_PushHelpers(lua_State *state)
     lua_pushvalue(state, -1);
     SERVICES.ffiHelpers = luaL_ref(state, LUA_REGISTRYINDEX);
     return SHUResult_Ok;
-}
-
-/// @brief Tells whether a plugin's C code may call Lua outside its functions' callbacks: it keeps callbacks, or calls Lua functions that it looked up.
-static bool ECSIFfi_CallsLua(ECSPlugin plugin)
-{
-    if (plugin == nullptr || hmget(SERVICES.luaCallers, plugin))
-    {
-        return true;
-    }
-
-    for (usz i = 0; i < shlenu(SERVICES.functions); i++)
-    {
-        const ECSIFunction *function = SERVICES.functions[i].value;
-
-        for (usz j = 0; function->plugin == plugin && j < arrlenu(function->signature.parameters); j++)
-        {
-            if (function->signature.parameters[j].keep)
-            {
-                return true;
-            }
-        }
-    }
-
-    return false;
 }
 
 /// @brief Tells whether Lua calls a function through a wrapper of the FFI: a plugin's C function whose code calls no Lua. The JIT compiles such a
@@ -3196,7 +3214,7 @@ static void ECSIFfi_AddCall(ECSIText *text, const ECSIFunction *function)
     // the function is the core's while it runs: Lua must not run, and its time is its plugin's, not the caller's (DESIGN 3.5); the core's own
     // functions, its handles' methods, count as their caller's time
     bool scoped = function->plugin != nullptr;
-    ECSIText_Add(text, scoped ? "  local before, profiled = misuses(), profiling()\n  if profiled then enter(scope, PLUGIN, NAME) end\n" : "  local before, profiled = misuses(), false\n");
+    ECSIText_Add(text, scoped ? "  local before, profiled = misuses[0], profiling[0]\n  if profiled then enter(scope, PLUGIN, NAME) end\n" : "  local before, profiled = misuses[0], false\n");
     ECSIText_Add(text, "  local outer = current[0]\n  current[0] = FUNCTION\n  %scall(", signature->result.type != ECSIParameterType_Void ? "local r = " : "");
 
     for (usz i = 0; i < count; i++)
@@ -3204,7 +3222,7 @@ static void ECSIFfi_AddCall(ECSIText *text, const ECSIFunction *function)
         ECSIText_Add(text, "%sp%zu", i > 0 ? ", " : "", i);
     }
 
-    ECSIText_Add(text, ")\n  current[0] = outer\n  if profiled then leave(scope) end\n  if misuses() ~= before then H.free(nil");
+    ECSIText_Add(text, ")\n  current[0] = outer\n  if profiled then leave(scope) end\n  if misuses[0] ~= before then H.free(nil");
     ECSIFfi_AddValues(text, signature, count);
     ECSIText_Add(text, ") H.raise() end\n");
 
@@ -4782,6 +4800,12 @@ SHUResult ECSService_RegisterFunction(ECSPlugin plugin, const char *name, ECSFun
     SHU_ReturnResult(result);
     registered->pointer = function;
     shput(SERVICES.functions, registered->name, registered);
+
+    if (ECSIFunction_KeepsCallbacks(registered))
+    {
+        ECSIFfi_NoteLuaCaller(plugin);
+    }
+
     return SHUResult_Ok;
 }
 

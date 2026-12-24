@@ -21,9 +21,17 @@ static const char OPENECS_WORKER_KEY = 0;
 /// @brief A value that goes between a worker's thread and the main thread: the bytes that LuaJIT's string.buffer encodes it to (DESIGN 3.4).
 typedef struct ECSIMessage
 {
+    struct ECSIMessage *next; // the message after it in its queue, or nullptr
     usz size;
     char bytes[];
 } ECSIMessage;
+
+/// @brief Messages that wait, in the order they came.
+typedef struct ECSIMessageQueue
+{
+    ECSIMessage *first; // or nullptr, as last then
+    ECSIMessage *last;
+} ECSIMessageQueue;
 
 /// @brief A Lua script that runs on a thread of its own, in a Lua state of its own.
 typedef struct ECSIWorker
@@ -41,13 +49,13 @@ typedef struct ECSIWorker
 
     // the lock guards the messages both ways and the end of the script
     SDL_Mutex *lock;
-    SDL_Condition *arrived; // a message came to the worker, or it should stop
-    ECSIMessage **inbox;    // stb_ds array: messages to the worker, oldest first
-    ECSIMessage **outbox;   // stb_ds array: messages to the main thread, oldest first
-    bool finished;          // the script ended, and the thread does nothing more but end
-    bool succeeded;         // the script returned, rather than raised an error
-    ECSIMessage *result;    // what the script returned, or nullptr
-    char *error;            // the error it raised, or nullptr
+    SDL_Condition *arrived;  // a message came to the worker, or it should stop
+    ECSIMessageQueue inbox;  // messages to the worker
+    ECSIMessageQueue outbox; // messages to the main thread
+    bool finished;           // the script ended, and the thread does nothing more but end
+    bool succeeded;          // the script returned, rather than raised an error
+    ECSIMessage *result;     // what the script returned, or nullptr
+    char *error;             // the error it raised, or nullptr
 
     // main thread only: registry references in the core's state
     int messageReference; // the function that gets each message, or LUA_NOREF
@@ -119,6 +127,7 @@ static ECSIMessage *ECSIWorkers_TakeMessage(lua_State *state, int index)
 
     if (message != nullptr)
     {
+        message->next = nullptr;
         message->size = size;
         SDL_memcpy(message->bytes, bytes, size);
     }
@@ -180,15 +189,43 @@ static void ECSIWorkers_PushDecode(lua_State *state)
     }
 }
 
-/// @brief Frees a list of messages.
-static void ECSIWorkers_FreeMessages(ECSIMessage ***messages)
+/// @brief Adds a message to a queue, which owns it then.
+static void ECSIWorkers_AddMessage(ECSIMessageQueue *queue, ECSIMessage *message)
 {
-    for (usz i = 0; i < arrlenu(*messages); i++)
+    if (queue->last == nullptr)
     {
-        SDL_free((*messages)[i]);
+        queue->first = message;
+    }
+    else
+    {
+        queue->last->next = message;
     }
 
-    arrfree(*messages);
+    queue->last = message;
+}
+
+/// @brief Takes the oldest message out of a queue. The caller frees it.
+/// @return The message, or nullptr if none waits.
+static ECSIMessage *ECSIWorkers_NextMessage(ECSIMessageQueue *queue)
+{
+    ECSIMessage *message = queue->first;
+
+    if (message != nullptr)
+    {
+        queue->first = message->next;
+        queue->last = queue->first != nullptr ? queue->last : nullptr;
+    }
+
+    return message;
+}
+
+/// @brief Frees the messages of a queue.
+static void ECSIWorkers_FreeMessages(ECSIMessageQueue *queue)
+{
+    for (ECSIMessage *message = ECSIWorkers_NextMessage(queue); message != nullptr; message = ECSIWorkers_NextMessage(queue))
+    {
+        SDL_free(message);
+    }
 }
 
 /// @brief Gets the worker whose state runs the code.
@@ -302,7 +339,7 @@ static int ECSIWorkers_SendToMain(lua_State *state)
     ECSIMessage *message = ECSIWorkers_CopyMessage(state, 1);
 
     SDL_LockMutex(worker->lock);
-    arrput(worker->outbox, message);
+    ECSIWorkers_AddMessage(&worker->outbox, message);
     SDL_UnlockMutex(worker->lock);
     ECSIWorkers_Post();
     return 0;
@@ -314,11 +351,10 @@ static int ECSIWorkers_Receive(lua_State *state)
     f64 seconds = (f64)ECSILua_OptNumber(state, 1, -1.0);
     ECSIWorker *worker = ECSIWorkers_GetCurrent(state);
     u64 end = SDL_GetTicksNS() + (u64)(SDL_max(seconds, 0.0) * (f64)SDL_NS_PER_SECOND);
-    ECSIMessage *message = nullptr;
 
     SDL_LockMutex(worker->lock);
 
-    while (arrlenu(worker->inbox) == 0 && !SDL_GetAtomicInt(&worker->stopping))
+    while (worker->inbox.first == nullptr && !SDL_GetAtomicInt(&worker->stopping))
     {
         u64 now = SDL_GetTicksNS();
 
@@ -337,12 +373,7 @@ static int ECSIWorkers_Receive(lua_State *state)
         }
     }
 
-    if (arrlenu(worker->inbox) > 0 && !SDL_GetAtomicInt(&worker->stopping))
-    {
-        message = worker->inbox[0];
-        arrdel(worker->inbox, 0);
-    }
-
+    ECSIMessage *message = ECSIWorkers_NextMessage(&worker->inbox);
     SDL_UnlockMutex(worker->lock);
 
     if (SDL_GetAtomicInt(&worker->stopping))
@@ -564,16 +595,16 @@ static void ECSIWorkers_Deliver(ECSIWorker *worker, int function, const ECSIMess
 static bool ECSIWorkers_DeliverMessages(ECSIWorker *worker)
 {
     SDL_LockMutex(worker->lock);
-    ECSIMessage **messages = worker->outbox;
-    worker->outbox = nullptr;
+    ECSIMessageQueue messages = worker->outbox;
+    worker->outbox = (ECSIMessageQueue){0};
     bool finished = worker->finished;
     SDL_UnlockMutex(worker->lock);
 
-    for (usz i = 0; i < arrlenu(messages) && worker->messageReference != LUA_NOREF; i++)
+    for (const ECSIMessage *message = messages.first; message != nullptr && worker->messageReference != LUA_NOREF; message = message->next)
     {
         if (!SDL_GetAtomicInt(&worker->stopping))
         {
-            ECSIWorkers_Deliver(worker, worker->messageReference, messages[i], 0);
+            ECSIWorkers_Deliver(worker, worker->messageReference, message, 0);
         }
     }
 
@@ -739,7 +770,7 @@ static int ECSIWorkers_SendToWorker(lua_State *state)
     ECSIMessage *message = ECSIWorkers_CopyMessage(state, 2);
 
     SDL_LockMutex(worker->lock);
-    arrput(worker->inbox, message);
+    ECSIWorkers_AddMessage(&worker->inbox, message);
     SDL_SignalCondition(worker->arrived);
     SDL_UnlockMutex(worker->lock);
     return 0;

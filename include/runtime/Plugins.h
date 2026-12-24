@@ -244,8 +244,9 @@ void ECSIPlugin_NoteMisuse(ECSPlugin checker, const char *message);
 /// @param state The Lua state whose code made the call; its stack trace names the line.
 void ECSIPlugin_ReportDeferredMisuse(lua_State *state);
 
-/// @brief Counts the misuses on this thread, so a caller sees whether a call misused a function.
-u64 ECSIPlugin_GetMisuseCount(void);
+/// @brief Gets where the number of misuses that this thread noted is, so a caller sees whether a call misused a function. Lua's wrappers of C functions read it in place (DESIGN 10.4).
+/// @return The number, which goes up with each misuse and stays at that place while the thread runs.
+const u32 *ECSIPlugin_GetMisuseCounter(void);
 
 /// @brief Gets what the last misuse on this thread said, without a stack trace, for the error that Lua raises for it.
 /// @return The message, valid until the next misuse on this thread.

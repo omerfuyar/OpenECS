@@ -9,23 +9,25 @@
 #pragma region Declarations
 
 /// @brief Checks a rule that a public function's caller must keep (DESIGN 1.4). A broken rule is a misuse: it is reported, and the function returns the value given after the condition, or nothing.
-#define ECSILog_Check(condition, ...)                                              \
-    do                                                                             \
-    {                                                                              \
-        if (!ECS_Check(nullptr, (condition), "%s needs %s", __func__, #condition)) \
-        {                                                                          \
-            return __VA_ARGS__;                                                    \
-        }                                                                          \
+#define ECSILog_Check(condition, ...)                                       \
+    do                                                                      \
+    {                                                                       \
+        if (!(condition))                                                   \
+        {                                                                   \
+            ECS_Check(nullptr, false, "%s needs %s", __func__, #condition); \
+            return __VA_ARGS__;                                             \
+        }                                                                   \
     } while (0)
 
 /// @brief Checks that a public function which is for the main thread only runs there, as ECSILog_Check does. It comes before the function's other checks.
-#define ECSILog_CheckMainThread(...)                                                                                       \
-    do                                                                                                                     \
-    {                                                                                                                      \
-        if (!ECS_Check(nullptr, SDL_IsMainThread(), "%s runs on the main thread only; use ECS_RunOnMainThread", __func__)) \
-        {                                                                                                                  \
-            return __VA_ARGS__;                                                                                            \
-        }                                                                                                                  \
+#define ECSILog_CheckMainThread(...)                                                                         \
+    do                                                                                                       \
+    {                                                                                                        \
+        if (!SDL_IsMainThread())                                                                             \
+        {                                                                                                    \
+            ECS_Check(nullptr, false, "%s runs on the main thread only; use ECS_RunOnMainThread", __func__); \
+            return __VA_ARGS__;                                                                              \
+        }                                                                                                    \
     } while (0)
 
 /// @brief A line of the log that waits for the main loop, which emits it as ecs.logged.

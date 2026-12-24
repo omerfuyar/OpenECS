@@ -17,7 +17,7 @@ A plugin can declare its own events, such as `canvas.selectionChanged`, and emit
 ### 8.2 Delivery
 
 - Events are queued and delivered on the main thread after the current callback returns, never inside another event handler.
-- An event that a handler emits waits for the next delivery, which follows at once.
+- An event that a handler emits waits for the next delivery, which follows at once, so handlers that emit when they hear one cannot hold the main loop. What a handler does to a panel or a popup, such as giving a panel the focus, reaches it in the same delivery, after the events that wait.
 - An event goes to its subscriptions in the order they were made. A subscription made in a handler hears the next event, not the one being delivered.
 - Changes take effect immediately; only the notification waits. A closed panel leaves the layout at once, but its `Destroy` runs after the current delivery finishes, so no handler meets a destroyed panel.
 

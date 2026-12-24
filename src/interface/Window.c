@@ -379,11 +379,10 @@ static void ECSIWindow_FreeTexts(ECSIOSWindow *osWindow)
 
 /// @brief Gives a text with a line break inside each word wider than a width, as Clay breaks lines only between words, so a long path wraps
 /// too, and two spaces for each tab; the OS window keeps it until its next frame. Gives the text itself when it cannot be copied.
-static const char *ECSIWindow_BreakWords(ECSIOSWindow *osWindow, const char *text, f32 width, u16 fontSize)
+static const char *ECSIWindow_BreakWords(ECSIOSWindow *osWindow, const char *text, f32 width)
 {
     usz length = SDL_strlen(text);
     char *broken = nullptr;
-    TTF_SetFontSize(WINDOW.font, fontSize);
 
     for (usz i = 0; i < length;)
     {
@@ -448,15 +447,43 @@ static const char *ECSIWindow_BreakWords(ECSIOSWindow *osWindow, const char *tex
     return copy;
 }
 
-/// @brief Measures text for Clay, with the core's font.
+/// @brief Gets the copy of the core's font at a size, made when first asked for.
+/// @return The font, or nullptr if it cannot be made.
+static TTF_Font *ECSIWindow_FontOfSize(u16 size)
+{
+    for (usz i = 0; i < arrlenu(WINDOW.sizedFonts); i++)
+    {
+        if (WINDOW.sizedFonts[i].size == size)
+        {
+            return WINDOW.sizedFonts[i].font;
+        }
+    }
+
+    TTF_Font *font = TTF_CopyFont(WINDOW.font);
+
+    if (font == nullptr || !TTF_SetFontSize(font, (f32)size))
+    {
+        TTF_CloseFont(font);
+        return nullptr;
+    }
+
+    arrput(WINDOW.sizedFonts, ((typeof(*WINDOW.sizedFonts)){size, font}));
+    return font;
+}
+
+/// @brief Measures text for Clay, with the copy of the core's font that draws it.
 static Clay_Dimensions ECSIWindow_MeasureText(Clay_StringSlice text, Clay_TextElementConfig *config, void *userData)
 {
     (void)userData;
 
     int width = 0;
     int height = 0;
-    TTF_SetFontSize(WINDOW.font, config->fontSize);
-    TTF_GetStringSize(WINDOW.font, text.chars, (size_t)text.length, &width, &height);
+    TTF_Font *font = ECSIWindow_FontOfSize(config->fontSize);
+
+    if (font != nullptr)
+    {
+        TTF_GetStringSize(font, text.chars, (size_t)text.length, &width, &height);
+    }
 
     return (Clay_Dimensions){(f32)width, (f32)height};
 }
@@ -1069,7 +1096,6 @@ static f32 ECSIWindow_GetBadgeWidth(ECSPanel panel)
     }
 
     int textWidth = 0;
-    TTF_SetFontSize(WINDOW.font, WINDOW.fontSize);
     TTF_GetStringSize(WINDOW.font, panel->badge, 0, &textWidth, nullptr);
     return (f32)textWidth + 2.0f * ECSIWindow_Px(OPENECS_BADGE_PADDING) + ECSIWindow_Px(OPENECS_BADGE_GAP) + 2.0f;
 }
@@ -1148,7 +1174,6 @@ static f32 ECSIWindow_TextWidth(const char *text)
 
     int width = 0;
     int height = 0;
-    TTF_SetFontSize(WINDOW.font, (f32)(u16)WINDOW.fontSize);
     TTF_GetStringSize(WINDOW.font, text, 0, &width, &height);
     shput(WINDOW.textWidths, text, (f32)width);
     return (f32)width;
@@ -1544,7 +1569,7 @@ static void ECSIWindow_DeclareCard(ECSIOSWindow *osWindow, ECSPanel panel)
             // a traceback's paths are words wider than the panel, which Clay alone would not break
             if (why != nullptr)
             {
-                CLAY_TEXT(ECSIWindow_ClayText(ECSIWindow_BreakWords(osWindow, why, room, (u16)WINDOW.fontSize)), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize}));
+                CLAY_TEXT(ECSIWindow_ClayText(ECSIWindow_BreakWords(osWindow, why, room)), CLAY_TEXT_CONFIG({.textColor = WINDOW.colors[ECSIColor_TextDim], .fontSize = (u16)WINDOW.fontSize}));
             }
         }
 
@@ -1729,8 +1754,8 @@ static void ECSIWindow_DeclareDialog(ECSIOSWindow *osWindow)
     f32 width = SDL_max(1.0f, SDL_min(ECSIWindow_Px(OPENECS_DIALOG_WIDTH), osWindow->width - 2.0f * ECSIWindow_Px(OPENECS_DIALOG_MARGIN)));
     // a path is a word wider than the box, which Clay alone would not break
     f32 room = width - 2.0f * (f32)ECSIWindow_Spacing(16);
-    const char *title = ECSIWindow_BreakWords(osWindow, dialog->title, room, (u16)WINDOW.fontSize);
-    const char *message = ECSIWindow_BreakWords(osWindow, dialog->message, room, (u16)WINDOW.fontSize);
+    const char *title = ECSIWindow_BreakWords(osWindow, dialog->title, room);
+    const char *message = ECSIWindow_BreakWords(osWindow, dialog->message, room);
     WINDOW.dialogMessage = message;
     Clay_Color shade = WINDOW.colors[ECSIColor_Background];
     shade.a = 176.0f;
@@ -1799,7 +1824,6 @@ static void ECSIWindow_DeclareGrip(ECSINode *group, const ECSIRoot *root, bool t
 {
     const char *title = group->panels[0]->title;
     int titleWidth = 0;
-    TTF_SetFontSize(WINDOW.font, WINDOW.fontSize);
     TTF_GetStringSize(WINDOW.font, title, 0, &titleWidth, nullptr);
     f32 width = SDL_min((f32)titleWidth + ECSIWindow_GetBadgeWidth(group->panels[0]) + ECSIWindow_GetMarksWidth(group, root) + 2.0f * ECSIWindow_Px(OPENECS_MENU_ITEM_PADDING),
                         group->width);
@@ -2083,8 +2107,8 @@ static Clay_RenderCommandArray ECSIWindow_DeclareInterface(ECSIOSWindow *osWindo
     ECSIRoot *focusRoot = ECSILayout_RootOf(focus);
     bool focusWindow = focusRoot == root || (focusRoot == nullptr && osWindow->rootID == 0);
 
-    arrfree(osWindow->tabs);
-    arrfree(osWindow->cards);
+    arrsetlen(osWindow->tabs, 0);
+    arrsetlen(osWindow->cards, 0);
     ECSIWindow_FreeTexts(osWindow);
     CLAY(CLAY_ID("Root"), {.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}})
     {
@@ -2791,6 +2815,13 @@ static void ECSIWindow_ReadSettings(void)
     // the sizes are kept in pixels, so ecs.scale is read first
     ECSIPanels_SetScale(ECSIWindow_ReadNumber("ecs.scale"));
     WINDOW.fontSize = ECSIWindow_Px(ECSIWindow_ReadNumber("ecs.fontSize"));
+
+    // the core's font keeps this size, as a change of size empties its glyphs; a larger text has a copy of the font (ECSIWindow_FontOfSize)
+    if (WINDOW.font != nullptr)
+    {
+        TTF_SetFontSize(WINDOW.font, WINDOW.fontSize);
+    }
+
     WINDOW.gripHeight = ECSIWindow_Px(ECSIWindow_ReadNumber("ecs.gripHeight"));
     WINDOW.gripZone = ECSIWindow_Px(ECSIWindow_ReadNumber("ecs.gripZone"));
     WINDOW.dragThreshold = ECSIWindow_Px(ECSIWindow_ReadNumber("ecs.dragThreshold"));
@@ -2845,30 +2876,6 @@ static void ECSIWindow_ReadVsync(void *data)
     {
         SDL_SetRenderVSync(renderer, 1);
     }
-}
-
-/// @brief Gets the copy of the core's font at a size, made when first asked for.
-/// @return The font, or nullptr if it cannot be made.
-static TTF_Font *ECSIWindow_FontOfSize(u16 size)
-{
-    for (usz i = 0; i < arrlenu(WINDOW.sizedFonts); i++)
-    {
-        if (WINDOW.sizedFonts[i].size == size)
-        {
-            return WINDOW.sizedFonts[i].font;
-        }
-    }
-
-    TTF_Font *font = TTF_CopyFont(WINDOW.font);
-
-    if (font == nullptr || !TTF_SetFontSize(font, (f32)size))
-    {
-        TTF_CloseFont(font);
-        return nullptr;
-    }
-
-    arrput(WINDOW.sizedFonts, ((typeof(*WINDOW.sizedFonts)){size, font}));
-    return font;
 }
 
 /// @brief Draws a text command of Clay with the text an earlier frame made for the same size and content, or makes one.
@@ -3873,7 +3880,6 @@ void ECSIWindow_MeasureTooltip(const char *text, const char *keys, f32 *retWidth
 {
     SDL_assert(retWidth != nullptr && retHeight != nullptr);
 
-    TTF_SetFontSize(WINDOW.font, WINDOW.fontSize);
     int textWidth = 0;
     int textHeight = 0;
     int keysWidth = 0;
@@ -3967,7 +3973,6 @@ void ECSIWindow_DrawTooltip(ECSSurface *surface, const char *text, const char *k
     SDL_FillSurfaceRect(pixels, nullptr, SDL_MapSurfaceRGB(pixels, frame.r, frame.g, frame.b));
     SDL_FillSurfaceRect(pixels, &(SDL_Rect){1, 1, pixels->w - 2, pixels->h - 2}, SDL_MapSurfaceRGB(pixels, overlay.r, overlay.g, overlay.b));
 
-    TTF_SetFontSize(WINDOW.font, WINDOW.fontSize);
     int x = (int)ECSIWindow_Px(OPENECS_MENU_PADDING);
     int y = (int)ECSIWindow_Px(4.0f);
     int wrap = (int)ECSIWindow_Px(OPENECS_TOOLTIP_WIDTH);
@@ -4553,7 +4558,6 @@ void ECSIWindow_ShowMenu(usz level, ECSPanel panel, SDL_FRect anchor, const ECSI
 
     // the menu's size is measured here, so it can be kept inside the OS window
     TTF_Font *font = WINDOW.font;
-    TTF_SetFontSize(font, WINDOW.fontSize);
     f32 width = 0.0f;
     menu->itemHeight = (f32)TTF_GetFontHeight(font) + ECSIWindow_Px(6.0f);
 
