@@ -23,9 +23,9 @@ How plugins talk to the core and to each other.
 
 ## Core: interface
 
-- Files: `src/interface/` (Window.c, Layout.c, Panels.c, Input.c, Keys.c, Menus.c, Popups.c, Dialogs.c).
+- Files: `src/interface/`, whose modules DESIGN 2.1 lists.
 - DESIGN.md: 4, 5, 6, 7.
-- Ask: what is drawn or laid out again each frame without a change; how focus and pointer routing behave when a panel closes during an event; Window.c's size and what could leave it.
+- Ask: what is drawn or laid out again each frame without a change; how focus and pointer routing behave when a panel closes during an event.
 
 ## Core: app
 
