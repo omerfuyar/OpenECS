@@ -47,6 +47,10 @@ void ECSISettings_ApplyTheme(void);
 /// @return The value, or fallback if no layer sets it.
 bool ECSISettings_PeekBool(const char *name, bool fallback);
 
+/// @brief Gets a setting's default, for what takes its place when the value in effect turns out to be of no use, such as the path of a font that is gone.
+/// @return The default, or nullptr if the setting is not declared. Valid while it is declared.
+const ECSValue *ECSISettings_GetDefault(const char *name);
+
 /// @brief Reads a colour written as "#RRGGBB" or "#RRGGBBAA".
 /// @param text The text.
 /// @param retColor The colour as ARGB.
