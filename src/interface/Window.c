@@ -4099,6 +4099,29 @@ static i32 ECSIWindow_WindowButtonAt(const ECSIOSWindow *osWindow, f32 x)
     return 0;
 }
 
+/// @brief Finds the tab at a point of an OS window, as its last frame drew it. Only the tabs of the row at the point count, as those scrolled out of a row reach into the group
+/// beside it, and none under the marks at the row's end.
+/// @return The tab's place in osWindow->tabs, or -1.
+static i64 ECSIWindow_FindTab(const ECSIOSWindow *osWindow, f32 x, f32 y)
+{
+    const ECSINode *group = ECSIWindow_TabRowGroupAt(osWindow, x, y);
+
+    if (group == nullptr || x >= group->x + group->width - ECSIWindow_GetTabEndWidth(group, ECSIWindow_RootOf(osWindow)))
+    {
+        return -1;
+    }
+
+    for (usz i = 0; i < arrlenu(osWindow->tabs); i++)
+    {
+        if (osWindow->tabs[i].group == group && ECSIWindow_OnElement(osWindow, CLAY_IDI("Tab", (u32)i), x, y))
+        {
+            return (i64)i;
+        }
+    }
+
+    return -1;
+}
+
 /// @brief Handles a press of the main button on the title bar: the buttons from the right close, maximize or restore, and minimize the window;
 /// the rest of the bar moves the window, which the system does.
 /// @return false on the tool's name, a menu, a button or the workspaces' menu, which Menus handles.
@@ -4170,35 +4193,32 @@ bool ECSIWindow_PointerDown(f32 x, f32 y)
         return true;
     }
 
-    for (usz i = 0; i < arrlenu(osWindow->tabs); i++)
+    ECSINode *group = ECSIWindow_TabRowGroupAt(osWindow, x, y);
+    i64 tab = ECSIWindow_FindTab(osWindow, x, y);
+
+    if (tab >= 0)
     {
-        ECSINode *group = osWindow->tabs[i].group;
-        ECSPanel panel = group->panels[osWindow->tabs[i].index];
+        ECSPanel panel = group->panels[osWindow->tabs[tab].index];
 
         // closing may ask about unsaved work; the tabs of the last frame are not used after it
-        if (ECSIWindow_OnElement(osWindow, CLAY_IDI("TabClose", (u32)i), x, y))
+        if (ECSIWindow_OnElement(osWindow, CLAY_IDI("TabClose", (u32)tab), x, y))
         {
             ECSLayout_Close(panel);
             return true;
         }
 
-        if (ECSIWindow_OnElement(osWindow, CLAY_IDI("Tab", (u32)i), x, y))
+        ECSLayout_Focus(panel);
+
+        // a locked panel cannot be dragged, but its tab still shows it
+        if (!group->locked)
         {
-            ECSLayout_Focus(panel);
-
-            // a locked panel cannot be dragged, but its tab still shows it
-            if (!group->locked)
-            {
-                ECSIWindow_ArmDrag(panel, x, y);
-            }
-
-            return true;
+            ECSIWindow_ArmDrag(panel, x, y);
         }
+
+        return true;
     }
 
     // the empty part of a tab row drags the whole group
-    ECSINode *group = ECSIWindow_TabRowGroupAt(osWindow, x, y);
-
     if (group != nullptr)
     {
         ECSILayout_SetFocus(group->panels[group->shown]);
@@ -4237,14 +4257,17 @@ static void ECSIWindow_FindDragDrop(f32 x, f32 y)
     ECSILayout_RequestFrame();
 }
 
-/// @brief Finds the button of a card at a point of an OS window, as its last frame drew it.
+/// @brief Finds the button of a card at a point of an OS window, as its last frame drew it. Only the card in the place of the panel at the point counts, as a button wider than its card
+/// reaches into the panel beside it.
 static const ECSIDrawnCardButton *ECSIWindow_FindCardButton(const ECSIOSWindow *osWindow, f32 x, f32 y)
 {
-    for (usz i = 0; i < arrlenu(osWindow->cards); i++)
+    ECSPanel panel = ECSILayout_PanelAt(ECSIWindow_RootOf(osWindow), x, y);
+
+    for (usz i = 0; panel != nullptr && i < arrlenu(osWindow->cards); i++)
     {
         const ECSIDrawnCardButton *drawn = &osWindow->cards[i];
 
-        if (ECSIWindow_OnElement(osWindow, ECSIWindow_CardButtonID(drawn->panelID, drawn->index), x, y))
+        if (drawn->panelID == panel->id && ECSIWindow_OnElement(osWindow, ECSIWindow_CardButtonID(drawn->panelID, drawn->index), x, y))
         {
             return drawn;
         }
@@ -4463,13 +4486,11 @@ bool ECSIWindow_CancelDrag(void)
 ECSPanel ECSIWindow_TabAt(f32 x, f32 y)
 {
     ECSIOSWindow *osWindow = WINDOW.eventWindow;
+    i64 tab = ECSIWindow_FindTab(osWindow, x, y);
 
-    for (usz i = 0; i < arrlenu(osWindow->tabs); i++)
+    if (tab >= 0)
     {
-        if (ECSIWindow_OnElement(osWindow, CLAY_IDI("Tab", (u32)i), x, y))
-        {
-            return osWindow->tabs[i].group->panels[osWindow->tabs[i].index];
-        }
+        return osWindow->tabs[tab].group->panels[osWindow->tabs[tab].index];
     }
 
     if (WINDOW.gripGroup != nullptr && WINDOW.gripWindow == osWindow && ECSIWindow_OnElement(osWindow, CLAY_ID("Grip"), x, y))
@@ -4508,7 +4529,10 @@ bool ECSIWindow_GetCardButton(ECSPanel panel, usz index, ECSICardButton *retButt
 
         Clay_SetCurrentContext(osWindow->clay);
         Clay_BoundingBox box = Clay_GetElementData(ECSIWindow_CardButtonID(panel->id, index)).boundingBox;
-        *retRect = (SDL_FRect){box.x, box.y, box.width, box.height};
+
+        // the card cuts off a button wider than its room
+        f32 right = SDL_min(box.x + box.width, panel->x + panel->width - (f32)ECSIWindow_Spacing(16));
+        *retRect = (SDL_FRect){box.x, box.y, SDL_max(right - box.x, 0.0f), box.height};
         *retButton = osWindow->cards[i].button;
         return true;
     }

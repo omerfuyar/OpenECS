@@ -86,7 +86,7 @@ const char *ECSIWindow_CardButtonAt(ECSPanel panel, f32 x, f32 y);
 /// @brief Gets a button of the card in a panel's place, as its OS window drew it in its last frame.
 /// @param index The button's place among the card's.
 /// @param retButton Gets the button; its keys are the window's, valid until its next frame.
-/// @param retRect Gets where it is, in the OS window's layout units.
+/// @param retRect Gets where the card shows it, in the OS window's layout units: the card cuts off a button wider than its room.
 /// @return false when the card has no such button.
 bool ECSIWindow_GetCardButton(ECSPanel panel, usz index, ECSICardButton *retButton, SDL_FRect *retRect);
 
