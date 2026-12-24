@@ -121,7 +121,7 @@ static struct
 static thread_local struct
 {
     ECSICallback *callback; // the innermost plugin callback that runs on this thread, or nullptr
-    u64 misuses;            // how many misuses this thread noted
+    u32 misuses;            // how many misuses this thread noted
     char *misuse;           // what the last one said, or nullptr
     bool deferred;          // the last misuse came during a call through the FFI, and waits to be reported until Lua can run
     ECSPlugin checker;      // the plugin whose check that misuse failed, or nullptr for the core
@@ -1817,9 +1817,9 @@ void ECSIPlugin_ReportDeferredMisuse(lua_State *state)
     }
 }
 
-u64 ECSIPlugin_GetMisuseCount(void)
+const u32 *ECSIPlugin_GetMisuseCounter(void)
 {
-    return PLUGINS_THREAD.misuses;
+    return &PLUGINS_THREAD.misuses;
 }
 
 const char *ECSIPlugin_GetLastMisuse(void)

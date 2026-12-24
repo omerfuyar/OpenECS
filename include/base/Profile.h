@@ -50,9 +50,9 @@ void ECSIProfile_SetPluginFinder(ECSIProfileFindPluginFunction Find);
 /// @param measure Whether to measure.
 void ECSIProfile_SetOn(bool measure);
 
-/// @brief Checks whether measuring is on.
-/// @return true while ecs.profile is on.
-bool ECSIProfile_IsOn(void);
+/// @brief Gets where Profile keeps whether measuring is on, which Lua's wrappers of C functions read in place (DESIGN 10.4).
+/// @return true at that place while ecs.profile is on.
+const bool *ECSIProfile_GetSwitch(void);
 
 /// @brief Moves the pass into a step, until the next call. Main thread only.
 /// @param step The step that the pass enters.

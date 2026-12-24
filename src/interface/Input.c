@@ -23,6 +23,7 @@ static const char *const OPENECS_FOCUS_CHOICES[] = {"click", "hover", nullptr};
 static struct
 {
     bool prefixActive;
+    bool hoverFocus; // the pointer gives a panel the focus as it moves over it, from ecs.focus
     // a panel or popup is kept with its id, as a new one may get a freed one's address
     ECSPanel pointerPanel; // panel that got the press; it gets pointer events until the last held button is released
     u32 pointerPanelID;
@@ -1017,7 +1018,7 @@ static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
     }
 
     // in hover mode, only real pointer movement over a panel moves focus; dividers and tab rows are outside every panel
-    if (INPUT.pointerPanel == nullptr && SDL_strcmp(ECSValue_GetString(ECSSetting_Get("ecs.focus"), ""), "hover") == 0)
+    if (INPUT.pointerPanel == nullptr && INPUT.hoverFocus)
     {
         ECSILayout_SetFocus(panel);
     }
@@ -1378,6 +1379,13 @@ static bool ECSIInput_HandleEvent(const SDL_Event *event)
     return true;
 }
 
+/// @brief Reads ecs.focus. Also its Changed function.
+static void ECSIInput_ReadFocus(void *data)
+{
+    (void)data;
+    INPUT.hoverFocus = SDL_strcmp(ECSValue_GetString(ECSSetting_Get("ecs.focus"), ""), "hover") == 0;
+}
+
 #pragma endregion Source Only
 
 SHUResult ECSIInput_Initialize(void)
@@ -1390,9 +1398,12 @@ SHUResult ECSIInput_Initialize(void)
         .type = ECSSettingType_Choice,
         .description = "How panel focus follows the pointer (click or hover)",
         .choices = OPENECS_FOCUS_CHOICES,
+        .Changed = ECSIInput_ReadFocus,
     };
 
-    return ECSISettings_DeclareCore(&focus);
+    SHU_ReturnResult(ECSISettings_DeclareCore(&focus));
+    ECSIInput_ReadFocus(nullptr);
+    return SHUResult_Ok;
 }
 
 void ECSIInput_Terminate(void)

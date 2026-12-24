@@ -336,9 +336,9 @@ void ECSIProfile_SetOn(bool measure)
     PROFILE.secondStart = PROFILE.stepStart;
 }
 
-bool ECSIProfile_IsOn(void)
+const bool *ECSIProfile_GetSwitch(void)
 {
-    return PROFILE.on;
+    return &PROFILE.on;
 }
 
 ECSIProfileStep ECSIProfile_SetStep(ECSIProfileStep step)
