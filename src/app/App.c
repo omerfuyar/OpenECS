@@ -1358,6 +1358,18 @@ static void ECSIApp_ReloadPlugin(const char *name)
     arrput(APP.waiting, ((typeof(*APP.waiting)){.name = copy, .group = names}));
 }
 
+/// @brief Frees requests to change plugins, once they are carried out, or when the program ends before that.
+static void ECSIApp_FreePluginRequests(typeof(APP.pluginRequests) requests)
+{
+    for (usz i = 0; i < arrlenu(requests); i++)
+    {
+        SDL_free(requests[i].name);
+        SDL_free(requests[i].misuse);
+    }
+
+    arrfree(requests);
+}
+
 /// @brief Makes the changes to plugins that were asked for during the pass, now that no plugin's code runs.
 static void ECSIApp_ChangePlugins(void)
 {
@@ -1379,12 +1391,9 @@ static void ECSIApp_ChangePlugins(void)
         {
             ECSIApp_DisablePlugin(requests[i].name, requests[i].misuse);
         }
-
-        SDL_free(requests[i].name);
-        SDL_free(requests[i].misuse);
     }
 
-    arrfree(requests);
+    ECSIApp_FreePluginRequests(requests);
 }
 
 /// @brief Asks for a plugin to be enabled, disabled or reloaded when the current pass of the main loop ends.
@@ -1633,12 +1642,8 @@ ECSIRestart ECSIApp_Stop(void)
     SDL_free(APP.logFile);
     SDL_free(APP.firstPartyPlugins);
 
-    for (usz i = 0; i < arrlenu(APP.pluginRequests); i++)
-    {
-        SDL_free(APP.pluginRequests[i].name);
-    }
-
-    arrfree(APP.pluginRequests);
+    ECSIApp_FreePluginRequests(APP.pluginRequests);
+    APP.pluginRequests = nullptr;
 
     for (usz i = 0; i < arrlenu(APP.waiting); i++)
     {
