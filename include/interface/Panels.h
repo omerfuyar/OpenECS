@@ -58,6 +58,7 @@ struct ECSIPanel
     char *fault;        // the error of a callback, or nullptr; a faulted panel shows it and its type is not called again, except Destroy
     char **accepts;     // stb_ds array of the types of data the panel accepts when data is dropped on it
     bool textInput;     // the panel accepts typed text
+    bool pointerLock;   // the panel locked the pointer (ECSPanel_LockPointer), and Input has not ended the lock
     SDL_FRect textArea; // its text cursor, in surface pixels
     ECSRect *controls;  // stb_ds array of its controls' rectangles, in surface pixels, where the grip does not show (ECSPanel_SetControls)
 };

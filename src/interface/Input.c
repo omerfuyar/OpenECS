@@ -29,7 +29,9 @@ static struct
     u32 pointerButtons;    // SDL's mask of the buttons whose press the panel got and that are still held
     ECSPopup pointerPopup; // popup that got the press; it gets pointer events until the last held button is released
     u32 pointerPopupID;
-    u32 popupButtons;       // SDL's mask of the buttons whose press the popup got and that are still held
+    u32 popupButtons;   // SDL's mask of the buttons whose press the popup got and that are still held
+    ECSPanel lockPanel; // the panel that the pointer is locked to, which gets all of its events, or nullptr (DESIGN 4.6)
+    u32 lockPanelID;
     char *dragType;         // type of the data a panel or a popup drags, or nullptr
     ECSValue *dragValue;    // the dragged data
     u32 dragButtons;        // SDL's mask of the buttons that were held as the drag started and still are; the data drops with the last of them
@@ -110,16 +112,81 @@ static u32 ECSIInput_ConvertModifiers(SDL_Keymod modifiers)
     return result;
 }
 
-/// @brief Sends a pointer event to a panel, with the position made relative to the panel.
-static void ECSIInput_SendPointer(ECSPanel panel, ECSPanelEventType type, f32 x, f32 y, i32 button, i32 clicks)
+/// @brief Makes the event of a press or a release of a mouse button, at a position in a panel's or a popup's surface.
+/// @param type PointerDown or PointerUp.
+static ECSPanelEvent ECSIInput_MakeButtonEvent(ECSPanelEventType type, const SDL_MouseButtonEvent *button, f32 x, f32 y)
 {
-    ECSPanelEvent event = {
+    return (ECSPanelEvent){
         .type = type,
         .modifiers = ECSIInput_ConvertModifiers(SDL_GetModState()),
-        .pointer = {.x = x - panel->x, .y = y - panel->y, .button = button, .clicks = clicks},
+        .pointer = {.x = x, .y = y, .button = button->button, .clicks = button->clicks},
     };
+}
 
+/// @brief Makes the event of a move of the pointer to a position in a panel's or a popup's surface.
+/// @param moved How far it moved since its last move.
+static ECSPanelEvent ECSIInput_MakeMoveEvent(f32 x, f32 y, SDL_FPoint moved)
+{
+    return (ECSPanelEvent){
+        .type = ECSPanelEventType_PointerMove,
+        .modifiers = ECSIInput_ConvertModifiers(SDL_GetModState()),
+        .pointer = {.x = x, .y = y, .moveX = moved.x, .moveY = moved.y},
+    };
+}
+
+/// @brief Sends a press or a release of a mouse button to a panel, at a position in its OS window.
+static void ECSIInput_SendButton(ECSPanel panel, ECSPanelEventType type, const SDL_MouseButtonEvent *button, f32 x, f32 y)
+{
+    ECSPanelEvent event = ECSIInput_MakeButtonEvent(type, button, x - panel->x, y - panel->y);
     ECSIPanel_PostEvent(panel, &event);
+}
+
+/// @brief Sends a move of the pointer to a panel, at a position in its OS window.
+static void ECSIInput_SendMove(ECSPanel panel, f32 x, f32 y, SDL_FPoint moved)
+{
+    ECSPanelEvent event = ECSIInput_MakeMoveEvent(x - panel->x, y - panel->y, moved);
+    ECSIPanel_PostEvent(panel, &event);
+}
+
+/// @brief Ends the pointer's lock, if it is locked: the pointer shows again where it was, and the panel hears it, unless its code failed or is gone (DESIGN 4.6).
+static void ECSIInput_EndLock(void)
+{
+    ECSPanel panel = INPUT.lockPanel;
+
+    if (panel == nullptr)
+    {
+        return;
+    }
+
+    INPUT.lockPanel = nullptr;
+    ECSIWindow_UnlockPointer();
+
+    if (ECSILayout_HasPanel(panel) && panel->id == INPUT.lockPanelID && panel->pointerLock)
+    {
+        panel->pointerLock = false;
+        ECSPanelEvent event = {.type = ECSPanelEventType_PointerUnlocked, .modifiers = ECSIInput_ConvertModifiers(SDL_GetModState())};
+        ECSIPanel_PostEvent(panel, &event);
+    }
+}
+
+/// @brief Checks whether one of the core's menus or a plugin's is open, which needs the pointer and the keys.
+static bool ECSIInput_HasMenu(void)
+{
+    return ECSIMenus_IsOpen() || ECSIPopups_GetMenu() != nullptr;
+}
+
+/// @brief Gets the panel that the pointer is locked to, or nullptr. The lock ends here once the panel has no more right to it: it lost the focus, as it does when it is hidden or
+/// closed, its code failed or is gone, a menu opened, or its OS window no longer has the lock, as when a message dialog took it or the panel moved to another OS window.
+static ECSPanel ECSIInput_GetLockedPanel(void)
+{
+    ECSPanel panel = INPUT.lockPanel;
+
+    if (panel != nullptr && (ECSILayout_GetFocus() != panel || panel->id != INPUT.lockPanelID || !panel->pointerLock || !ECSIWindow_IsPointerLocked(panel) || ECSIInput_HasMenu()))
+    {
+        ECSIInput_EndLock();
+    }
+
+    return INPUT.lockPanel;
 }
 
 /// @brief Gets the direction of the wheel: -1 when the system flips it, so the amounts can be turned back, else 1.
@@ -193,18 +260,6 @@ static ECSPopup ECSIInput_PointerPopup(void)
     return INPUT.pointerPopup;
 }
 
-/// @brief Sends a pointer event to a popup, at a position in its surface.
-static void ECSIInput_SendPopupPointer(ECSPopup popup, ECSPanelEventType type, f32 x, f32 y, i32 button, i32 clicks)
-{
-    ECSPanelEvent event = {
-        .type = type,
-        .modifiers = ECSIInput_ConvertModifiers(SDL_GetModState()),
-        .pointer = {.x = x, .y = y, .button = button, .clicks = clicks},
-    };
-
-    ECSIPopup_PostEvent(popup, &event);
-}
-
 /// @brief Gives the popup under a point of a window, and the point in its units, or nullptr when no popup is open there.
 static ECSPopup ECSIInput_PopupAt(f32 windowX, f32 windowY, f32 *retX, f32 *retY)
 {
@@ -237,7 +292,8 @@ static bool ECSIInput_PressPopups(const SDL_MouseButtonEvent *button)
         INPUT.pointerPopup = popup;
         INPUT.pointerPopupID = popup->id;
         INPUT.popupButtons |= SDL_BUTTON_MASK(button->button);
-        ECSIInput_SendPopupPointer(popup, ECSPanelEventType_PointerDown, x, y, button->button, button->clicks);
+        ECSPanelEvent event = ECSIInput_MakeButtonEvent(ECSPanelEventType_PointerDown, button, x, y);
+        ECSIPopup_PostEvent(popup, &event);
         return true;
     }
 
@@ -270,7 +326,8 @@ static bool ECSIInput_MovePopupPointer(const SDL_MouseMotionEvent *motion)
 
     if (popup != nullptr)
     {
-        ECSIInput_SendPopupPointer(popup, ECSPanelEventType_PointerMove, x, y, 0, 0);
+        ECSPanelEvent event = ECSIInput_MakeMoveEvent(x, y, (SDL_FPoint){motion->xrel, motion->yrel});
+        ECSIPopup_PostEvent(popup, &event);
     }
 
     return popup != nullptr;
@@ -293,7 +350,8 @@ static bool ECSIInput_ReleasePopupPointer(const SDL_MouseButtonEvent *button)
     f32 x = 0.0f;
     f32 y = 0.0f;
     ECSIWindow_ToPopup(popup, button->x, button->y, &x, &y);
-    ECSIInput_SendPopupPointer(popup, ECSPanelEventType_PointerUp, x, y, button->button, button->clicks);
+    ECSPanelEvent event = ECSIInput_MakeButtonEvent(ECSPanelEventType_PointerUp, button, x, y);
+    ECSIPopup_PostEvent(popup, &event);
     return true;
 }
 
@@ -339,7 +397,7 @@ static bool ECSIInput_SendMenuKey(const SDL_KeyboardEvent *key)
     return menu != nullptr;
 }
 
-static void ECSIInput_MoveDataDrag(f32 x, f32 y);
+static void ECSIInput_MoveDataDrag(f32 x, f32 y, SDL_FPoint moved);
 static void ECSIInput_EndDataDrag(void);
 static void ECSIInput_ReleaseData(f32 x, f32 y, u8 button);
 
@@ -355,7 +413,7 @@ static bool ECSIInput_DragFromPopup(const SDL_Event *event)
         f32 y = event->motion.y;
         ECSIWindow_EventToWindow(&x, &y);
         ECSIWindow_SetPointer(x, y);
-        ECSIInput_MoveDataDrag(x, y);
+        ECSIInput_MoveDataDrag(x, y, (SDL_FPoint){event->motion.xrel, event->motion.yrel});
         return true;
     }
 
@@ -435,14 +493,15 @@ static void ECSIInput_LeaveDragOver(void)
 /// @brief Moves dragged data to a position of the event window: the panel under the pointer gets the move unless it started the drag, and gets
 /// DragOver if it accepts the type, even if it started the drag, so it marks where the data lands; the panel the data left gets DragLeave. The
 /// focus stays.
-static void ECSIInput_MoveDataDrag(f32 x, f32 y)
+/// @param moved How far the pointer moved.
+static void ECSIInput_MoveDataDrag(f32 x, f32 y, SDL_FPoint moved)
 {
     ECSPanel over = ECSIWindow_PanelAt(x, y, &x, &y);
     ECSIPanels_SetPointer(over);
 
     if (over != nullptr && over != ECSIInput_PointerPanel())
     {
-        ECSIInput_SendPointer(over, ECSPanelEventType_PointerMove, x, y, 0, 0);
+        ECSIInput_SendMove(over, x, y, moved);
     }
 
     over = over != nullptr && ECSIPanel_Accepts(over, INPUT.dragType) ? over : nullptr;
@@ -714,9 +773,10 @@ static void ECSIInput_EndPrefix(const char *key, const char *why)
     ECSIInput_EmitPrefix(false, key, why);
 }
 
-/// @brief Starts waiting for the key after the prefix, closing open menus first (DESIGN 6.8, 7.4).
+/// @brief Starts waiting for the key after the prefix, closing open menus and giving a locked pointer back first (DESIGN 4.6, 6.8, 7.4).
 static void ECSIInput_StartPrefix(void)
 {
+    ECSIInput_EndLock();
     ECSIMenus_CloseAll();
     ECSIPopups_CloseMenus();
     INPUT.prefixActive = true;
@@ -824,6 +884,36 @@ static bool ECSIInput_PressTab(const SDL_MouseButtonEvent *button)
     return true;
 }
 
+/// @brief Checks whether a mouse button is the back or the forward button, which keys tables bind as MouseBack and MouseForward (DESIGN 7.3).
+static bool ECSIInput_IsMouseKey(const SDL_MouseButtonEvent *button)
+{
+    return button->button == SDL_BUTTON_X1 || button->button == SDL_BUTTON_X2;
+}
+
+/// @brief Runs what the mouse's back or forward button is bound to for the focused panel.
+/// @return false if nothing binds it.
+static bool ECSIInput_RunMouseKey(const SDL_MouseButtonEvent *button, ECSPanel focus)
+{
+    u32 key = button->button == SDL_BUTTON_X1 ? OPENECS_KEY_MOUSE_BACK : OPENECS_KEY_MOUSE_FORWARD;
+    const char *function = ECSIKeys_Find(key, ECSIInput_ConvertModifiers(SDL_GetModState()), focus);
+
+    if (function != nullptr)
+    {
+        ECSIServices_CallBound(function, focus);
+    }
+
+    return function != nullptr;
+}
+
+/// @brief Gives a press of a mouse button to a panel, at a position in its OS window; the panel gets the pointer's events until the last button that it got is released.
+static void ECSIInput_PressPanel(ECSPanel panel, const SDL_MouseButtonEvent *button, f32 x, f32 y)
+{
+    INPUT.pointerButtons = (ECSIInput_PointerPanel() == panel ? INPUT.pointerButtons : 0) | SDL_BUTTON_MASK(button->button);
+    INPUT.pointerPanel = panel;
+    INPUT.pointerPanelID = panel->id;
+    ECSIInput_SendButton(panel, ECSPanelEventType_PointerDown, button, x, y);
+}
+
 /// @brief Handles a press of a mouse button: on a tab, a divider or a grip, or else on the panel under the pointer, which gets the focus.
 static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
 {
@@ -837,8 +927,7 @@ static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
     // while a button is held on a panel, the press of another goes to that panel too
     if (ECSIInput_PointerPanel() != nullptr)
     {
-        INPUT.pointerButtons |= SDL_BUTTON_MASK(button->button);
-        ECSIInput_SendPointer(INPUT.pointerPanel, ECSPanelEventType_PointerDown, button->x, button->y, button->button, button->clicks);
+        ECSIInput_PressPanel(INPUT.pointerPanel, button, button->x, button->y);
         return;
     }
 
@@ -863,20 +952,15 @@ static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
     f32 y = 0.0f;
     ECSPanel panel = ECSIWindow_PanelAt(button->x, button->y, &x, &y);
 
-    if (button->button == SDL_BUTTON_X1 || button->button == SDL_BUTTON_X2)
+    if (ECSIInput_IsMouseKey(button))
     {
         if (panel != nullptr)
         {
             ECSILayout_SetFocus(panel);
         }
 
-        ECSPanel target = panel != nullptr ? panel : ECSILayout_GetFocus();
-        u32 key = button->button == SDL_BUTTON_X1 ? OPENECS_KEY_MOUSE_BACK : OPENECS_KEY_MOUSE_FORWARD;
-        const char *function = ECSIKeys_Find(key, ECSIInput_ConvertModifiers(SDL_GetModState()), target);
-
-        if (function != nullptr)
+        if (ECSIInput_RunMouseKey(button, ECSILayout_GetFocus()))
         {
-            ECSIServices_CallBound(function, target);
             return;
         }
     }
@@ -896,11 +980,7 @@ static void ECSIInput_PressPointer(const SDL_MouseButtonEvent *button)
     if (panel != nullptr)
     {
         ECSILayout_SetFocus(panel);
-        INPUT.pointerPanel = panel;
-        INPUT.pointerPanelID = panel->id;
-        INPUT.pointerButtons = SDL_BUTTON_MASK(button->button);
-
-        ECSIInput_SendPointer(panel, ECSPanelEventType_PointerDown, x, y, button->button, button->clicks);
+        ECSIInput_PressPanel(panel, button, x, y);
     }
 }
 
@@ -909,9 +989,11 @@ static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
 {
     ECSIWindow_SetPointer(motion->x, motion->y);
 
+    SDL_FPoint moved = {motion->xrel, motion->yrel};
+
     if (INPUT.dragType != nullptr)
     {
-        ECSIInput_MoveDataDrag(motion->x, motion->y);
+        ECSIInput_MoveDataDrag(motion->x, motion->y, moved);
         return;
     }
 
@@ -940,7 +1022,7 @@ static void ECSIInput_MovePointer(const SDL_MouseMotionEvent *motion)
         ECSILayout_SetFocus(panel);
     }
 
-    ECSIInput_SendPointer(panel, ECSPanelEventType_PointerMove, x, y, 0, 0);
+    ECSIInput_SendMove(panel, x, y, moved);
 }
 
 /// @brief Handles a release of a mouse button: it drops dragged data, ends what the window drags, and goes to the panel that got the press.
@@ -961,7 +1043,7 @@ static void ECSIInput_ReleasePointer(const SDL_MouseButtonEvent *button)
     {
         INPUT.pointerButtons &= ~SDL_BUTTON_MASK(button->button);
         INPUT.pointerPanel = INPUT.pointerButtons == 0 ? nullptr : panel;
-        ECSIInput_SendPointer(panel, ECSPanelEventType_PointerUp, button->x, button->y, button->button, button->clicks);
+        ECSIInput_SendButton(panel, ECSPanelEventType_PointerUp, button, button->x, button->y);
     }
 }
 
@@ -1141,6 +1223,54 @@ static void ECSIInput_ChangeLayout(void)
     }
 }
 
+/// @brief Gives an event of the pointer to the panel that it is locked to, wherever the pointer is: at the place where it stays, and with how far the mouse moved (DESIGN 4.6). The
+/// mouse's back and forward buttons run their bindings, as keys do.
+/// @return false if the event is none of the pointer's.
+static bool ECSIInput_HandleLocked(ECSPanel panel, const SDL_Event *event)
+{
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    (void)ECSIWindow_GetPointer(&x, &y);
+
+    switch (event->type)
+    {
+    case SDL_EVENT_MOUSE_MOTION:
+        ECSIInput_SendMove(panel, x, y, (SDL_FPoint){event->motion.xrel, event->motion.yrel});
+        return true;
+
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if (!ECSIInput_IsMouseKey(&event->button) || !ECSIInput_RunMouseKey(&event->button, panel))
+        {
+            ECSIInput_PressPanel(panel, &event->button, x, y);
+        }
+
+        return true;
+
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+    {
+        SDL_MouseButtonEvent button = event->button;
+        button.x = x;
+        button.y = y;
+        ECSIInput_ReleasePointer(&button);
+        return true;
+    }
+
+    case SDL_EVENT_MOUSE_WHEEL:
+    {
+        ECSPanelEvent wheel = ECSIInput_MakeWheelEvent(&event->wheel, x - panel->x, y - panel->y);
+        ECSIPanel_PostEvent(panel, &wheel);
+        return true;
+    }
+
+    case SDL_EVENT_WINDOW_MOUSE_ENTER:
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        return true;
+
+    default:
+        return false;
+    }
+}
+
 /// @brief Handles an event that neither the menus nor a popup took.
 /// @return false if the event asked to close a window or quit, and that was cancelled.
 static bool ECSIInput_HandleEvent(const SDL_Event *event)
@@ -1163,6 +1293,11 @@ static bool ECSIInput_HandleEvent(const SDL_Event *event)
 
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
         ECSIInput_FocusWindow(event->window.windowID);
+        break;
+
+    // another window has the keyboard now, so it needs the pointer
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        ECSIInput_EndLock();
         break;
 
     case SDL_EVENT_WINDOW_RESIZED:
@@ -1337,6 +1472,14 @@ bool ECSIInput_Handle(const SDL_Event *event)
         return true;
     }
 
+    // a locked pointer is its panel's: no other panel, popup or part of the core's interface gets its events
+    ECSPanel locked = ECSIInput_GetLockedPanel();
+
+    if (locked != nullptr && ECSIInput_HandleLocked(locked, event))
+    {
+        return true;
+    }
+
     // text typed while the core's menus are open is their search (DESIGN 6.8), unless the key that typed it was used, such as the key that opened them
     if (event->type == SDL_EVENT_TEXT_INPUT && ECSIMenus_IsOpen())
     {
@@ -1472,9 +1615,16 @@ void ECSIInput_UpdateTextInput(void)
     INPUT.textArea = area;
 }
 
-/// @brief Starts dragging data, from a panel or a popup that holds the press of the buttons in SDL's mask.
+void ECSIInput_UpdatePointerLock(void)
+{
+    (void)ECSIInput_GetLockedPanel();
+}
+
+/// @brief Starts dragging data, from a panel or a popup that holds the press of the buttons in SDL's mask. The user needs to see the pointer that drags it, so a locked one is unlocked.
 static SHUResult ECSIInput_StartDataDrag(const char *type, const ECSValue *value, u32 buttons)
 {
+    ECSIInput_EndLock();
+
     // a new drag replaces one started before in the same press
     ECSIInput_EndDataDrag();
     INPUT.dragButtons = buttons;
@@ -1491,7 +1641,7 @@ static SHUResult ECSIInput_StartDataDrag(const char *type, const ECSValue *value
     f32 x = 0.0f;
     f32 y = 0.0f;
     (void)ECSIWindow_GetPointer(&x, &y);
-    ECSIInput_MoveDataDrag(x, y);
+    ECSIInput_MoveDataDrag(x, y, (SDL_FPoint){0.0f, 0.0f});
     return SHUResult_Ok;
 }
 
@@ -1511,4 +1661,44 @@ SHUResult ECSPopup_StartDrag(ECSPopup popup, const char *type, const ECSValue *v
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
 
     return ECSIInput_PointerPopup() != popup ? SHUResult_Err : ECSIInput_StartDataDrag(type, value, INPUT.popupButtons);
+}
+
+SHUResult ECSPanel_LockPointer(ECSPanel panel)
+{
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
+
+    if (ECSIInput_GetLockedPanel() == panel)
+    {
+        return SHUResult_Ok;
+    }
+
+    // a press on another panel or a popup, a menu, a drag, and the key after the prefix come first
+    ECSPanel pressed = ECSIInput_PointerPanel();
+    bool taken = (pressed != nullptr && pressed != panel) || ECSIInput_PointerPopup() != nullptr || ECSIInput_HasMenu() || INPUT.dragType != nullptr || ECSIWindow_IsDragging() || INPUT.prefixActive;
+
+    if (ECSILayout_GetFocus() != panel || panel->fault != nullptr || taken)
+    {
+        return SHUResult_Err;
+    }
+
+    SHU_ReturnResult(ECSIWindow_LockPointer(panel));
+    INPUT.lockPanel = panel;
+    INPUT.lockPanelID = panel->id;
+    panel->pointerLock = true;
+
+    // the panel has the pointer, also when a key locked it over another one, which hears that it left
+    ECSIPanels_SetPointer(panel);
+    return SHUResult_Ok;
+}
+
+void ECSPanel_UnlockPointer(ECSPanel panel)
+{
+    ECSILog_CheckMainThread();
+    ECSILog_Check(panel != nullptr);
+
+    if (ECSIInput_GetLockedPanel() == panel)
+    {
+        ECSIInput_EndLock();
+    }
 }

@@ -63,7 +63,6 @@ The owner's ideas of 2026-12-03, from ONLR, not chosen or planned yet:
 
 What follows comes from an audit of the documents against what the code does, each checked at the lines it names. "Doc" is the side the item recommends changing when it says so.
 
-- **DESIGN 4 promises a pointer lock that does not exist.** `docs/design/02-interface.md:58` names `ECSPanel_LockPointer` and `:97` says how it works, but it is not in OpenECS.h or ecs.lua, and nothing in `src/` calls `SDL_SetWindowRelativeMouseMode`. Make it, as 0.2 counts the pointer as the core's: a 3D view needs the lock.
 - **files: the app for each kind of file.** The owner, on 2026-12-02: the user chooses which app opens each kind of file, in place of the system's default (OpenECS-std DESIGN 29).
 - **The core's menus show below popup windows.** They are drawn inside the OS window with Clay (DESIGN 4.7), so a plugin's popup that is a window of its own covers a menu opened over it, such as a panel's menu opened while its palette is open. Draw the menus in popup windows of their own, as the tooltip is, when a tool needs a menu over a popup.
 - **Data cannot be dropped on a popup.** A drag starts from a popup (DESIGN 7.9), but only panels accept drops, so a palette cannot take a file dragged onto it. Let a popup accept types, as a panel does, when a tool needs it.

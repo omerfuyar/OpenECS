@@ -166,14 +166,15 @@ typedef enum ECSPanelEventType
     ECSPanelEventType_KeyUp,
     ECSPanelEventType_Focused,
     ECSPanelEventType_Unfocused,
-    ECSPanelEventType_Shown,        // the panel became visible
-    ECSPanelEventType_Hidden,       // the panel is no longer visible: another tab, workspace or maximized group is shown
-    ECSPanelEventType_Resized,      // the panel's size changed while it is visible
-    ECSPanelEventType_Drop,         // data of a type the panel accepts was dropped on it
-    ECSPanelEventType_Text,         // text typed while the panel has focus and accepts text
-    ECSPanelEventType_DragOver,     // data of a type the panel accepts is dragged over it, also by the panel itself; sent at each move
-    ECSPanelEventType_DragLeave,    // the data that DragOver told of left the panel, or its drag was dropped or cancelled
-    ECSPanelEventType_PointerLeave, // the pointer left the panel: to another panel, the core's interface, a popup or out of the OS window, or a menu opened
+    ECSPanelEventType_Shown,           // the panel became visible
+    ECSPanelEventType_Hidden,          // the panel is no longer visible: another tab, workspace or maximized group is shown
+    ECSPanelEventType_Resized,         // the panel's size changed while it is visible
+    ECSPanelEventType_Drop,            // data of a type the panel accepts was dropped on it
+    ECSPanelEventType_Text,            // text typed while the panel has focus and accepts text
+    ECSPanelEventType_DragOver,        // data of a type the panel accepts is dragged over it, also by the panel itself; sent at each move
+    ECSPanelEventType_DragLeave,       // the data that DragOver told of left the panel, or its drag was dropped or cancelled
+    ECSPanelEventType_PointerLeave,    // the pointer left the panel: to another panel, the core's interface, a popup or out of the OS window, or a menu opened
+    ECSPanelEventType_PointerUnlocked, // the pointer is no longer locked to the panel (ECSPanel_LockPointer), whatever ended the lock
 } ECSPanelEventType;
 
 /// @brief Handle of dragged or dropped data, valid only during the DragOver or Drop event that carries it. ECSDropData_GetType and ECSDropData_GetValue read it.
@@ -194,6 +195,8 @@ typedef struct ECSPanelEvent
             f32 y;      // position in surface pixels
             i32 button; // PointerDown and PointerUp: 1 left, 2 middle, 3 right
             i32 clicks; // PointerDown and PointerUp: the press's place in a row of quick presses there, as the system counts them; 2 for a double click
+            f32 moveX;  // PointerMove: how far it moved to the right since its last move, in surface pixels; while it is locked (ECSPanel_LockPointer), x and y stay and this goes on
+            f32 moveY;  // PointerMove: how far it moved down
         } pointer;
 
         // Wheel
@@ -1278,6 +1281,21 @@ OPENECS_EXPORT void ECSPanel_SetCursor(ECSPanel panel, ECSCursor cursor);
 /// @lua panel.cursor
 OPENECS_EXPORT ECSCursor ECSPanel_GetCursor(ECSPanel panel);
 
+/// @brief Locks the pointer to a panel that has the focus, such as a 3D view that turns while a button is held: the pointer hides and stays where it is, and the panel alone gets its
+/// events, whose moveX and moveY give how far the mouse moved, past the screen's edges too. The lock ends with ECSPanel_UnlockPointer, and when the user presses the core prefix, the panel
+/// loses the focus or fails, its OS window loses the keyboard, a menu or a message dialog opens, or a drag starts. The pointer then shows where it was, and the panel gets PointerUnlocked,
+/// whatever ended the lock. Nothing happens if the pointer is locked to the panel already. Main thread only.
+/// @param panel The panel.
+/// @return SHUResult_Ok, SHUResult_Err if the panel does not have the focus, the pointer is outside its OS window, or a menu, a drag, another panel's press or the core prefix has it, or
+/// SHUResult_ErrInternal if the system cannot lock the pointer.
+/// @lua panel:lockPointer
+OPENECS_EXPORT SHUWUR SHUResult ECSPanel_LockPointer(ECSPanel panel);
+
+/// @brief Ends the lock of the pointer to a panel (ECSPanel_LockPointer). Nothing happens if it is not locked to the panel. Main thread only.
+/// @param panel The panel.
+/// @lua panel:unlockPointer
+OPENECS_EXPORT void ECSPanel_UnlockPointer(ECSPanel panel);
+
 /// @brief Gets whether a panel is marked as having unsaved work. Main thread only.
 /// @param panel The panel.
 /// @return true if it has unsaved work.
@@ -1435,7 +1453,7 @@ OPENECS_EXPORT void ECSPanel_SetControls(ECSPanel panel, const ECSRect *rects, u
 /// @lua panel:acceptDrops
 OPENECS_EXPORT SHUWUR SHUResult ECSPanel_AcceptDrops(ECSPanel panel, const char *const *types, usz count);
 
-/// @brief Starts dragging data from a panel, while a pointer button that was pressed on the panel is held, usually from its PointerDown or PointerMove event. The panel then gets no pointer moves until the release, and still gets its PointerUp; another panel under the pointer gets them. The core marks the panels that accept the type, and the one under the pointer gets DragOver at each move, the panel itself too, and DragLeave when the data leaves it; on release of the button that was held as the drag started, it gets DragLeave, then a Drop event. Another button does nothing meanwhile. Escape cancels, and sends DragLeave. Main thread only.
+/// @brief Starts dragging data from a panel, while a pointer button that was pressed on the panel is held, usually from its PointerDown or PointerMove event. The panel then gets no pointer moves until the release, and still gets its PointerUp; another panel under the pointer gets them. A locked pointer is unlocked first (ECSPanel_LockPointer). The core marks the panels that accept the type, and the one under the pointer gets DragOver at each move, the panel itself too, and DragLeave when the data leaves it; on release of the button that was held as the drag started, it gets DragLeave, then a Drop event. Another button does nothing meanwhile. Escape cancels, and sends DragLeave. Main thread only.
 /// @param panel The panel the drag starts from.
 /// @param type The type of the data, such as "color".
 /// @param value The data, or nullptr. The core copies it.

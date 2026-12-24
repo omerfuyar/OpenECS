@@ -368,6 +368,17 @@ void ECSIWindow_DrawTooltip(ECSSurface *surface, const char *text, const char *k
 /// @return The parts, valid until the next frame, or nullptr if there is no such window or it shows no title bar.
 const ECSIDrawnTitleItem *ECSIWindow_GetTitleBar(usz number, usz *retCount);
 
+/// @brief Locks the pointer to the OS window that shows a panel (DESIGN 4.6): it hides and stays where it is, or in the panel's middle when it was over another OS window, and SDL gives
+/// the mouse's moves past the screen's edges too. ECSIWindow_GetPointer gives where it stays, and no part of the core's interface is under it.
+/// @return SHUResult_Ok, SHUResult_Err if the pointer is not over the OS window or the window does not have the keyboard, or SHUResult_ErrInternal if the system cannot lock it.
+SHUWUR SHUResult ECSIWindow_LockPointer(ECSPanel panel);
+
+/// @brief Ends the pointer's lock, if it is locked, and shows it where it stayed.
+void ECSIWindow_UnlockPointer(void);
+
+/// @brief Checks whether the pointer is locked to the OS window that shows a panel.
+bool ECSIWindow_IsPointerLocked(ECSPanel panel);
+
 /// @brief Gets the parts of the title bar of a panel's OS window as its last frame drew them.
 /// @param panel The panel, or nullptr for the main window.
 /// @param retCount Gets how many there are.
@@ -388,7 +399,8 @@ typedef struct ECSIDialogView
     i32 hover;    // the button under the pointer, or -1
 } ECSIDialogView;
 
-/// @brief Shows a message dialog over the OS window of the event being handled, or over the main window; nullptr hides it. The view lives until it is hidden.
+/// @brief Shows a message dialog over the OS window of the event being handled, or over the main window; nullptr hides it. The view lives until it is hidden. A locked pointer is
+/// unlocked, for the dialog's buttons.
 /// @return The SDL id of the OS window that shows it, or 0 when there is none.
 SDL_WindowID ECSIWindow_ShowDialog(const ECSIDialogView *dialog);
 

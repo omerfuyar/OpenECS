@@ -96,7 +96,7 @@ static struct
 } BINDINGS = {0};
 
 /// @brief Names of the event types in Lua, in the order of ECSPanelEventType.
-static const char *const OPENECS_BINDINGS_EVENT_TYPES[] = {"pointerDown", "pointerUp", "pointerMove", "wheel", "keyDown", "keyUp", "focused", "unfocused", "shown", "hidden", "resized", "drop", "text", "dragOver", "dragLeave", "pointerLeave"};
+static const char *const OPENECS_BINDINGS_EVENT_TYPES[] = {"pointerDown", "pointerUp", "pointerMove", "wheel", "keyDown", "keyUp", "focused", "unfocused", "shown", "hidden", "resized", "drop", "text", "dragOver", "dragLeave", "pointerLeave", "pointerUnlocked"};
 
 /// @brief Names of the setting types in Lua, in the order of ECSSettingType.
 static const char *const OPENECS_BINDINGS_SETTING_TYPES[] = {"bool", "integer", "number", "string", "choice", "key", "list", "table", "color", "path", "folder", nullptr};
@@ -1619,12 +1619,20 @@ static void ECSIBindings_PushEvent(lua_State *state, const ECSPanelEvent *event)
         lua_setfield(state, -2, "button");
         lua_pushinteger(state, event->pointer.clicks);
         lua_setfield(state, -2, "clicks");
-        // fall through
+        lua_pushnumber(state, (lua_Number)event->pointer.x);
+        lua_setfield(state, -2, "x");
+        lua_pushnumber(state, (lua_Number)event->pointer.y);
+        lua_setfield(state, -2, "y");
+        break;
     case ECSPanelEventType_PointerMove:
         lua_pushnumber(state, (lua_Number)event->pointer.x);
         lua_setfield(state, -2, "x");
         lua_pushnumber(state, (lua_Number)event->pointer.y);
         lua_setfield(state, -2, "y");
+        lua_pushnumber(state, (lua_Number)event->pointer.moveX);
+        lua_setfield(state, -2, "moveX");
+        lua_pushnumber(state, (lua_Number)event->pointer.moveY);
+        lua_setfield(state, -2, "moveY");
         break;
     case ECSPanelEventType_Wheel:
         lua_pushnumber(state, (lua_Number)event->wheel.x);
@@ -1915,6 +1923,30 @@ static int ECSIBindings_PanelSetTextInput(lua_State *state)
     f32 width = (f32)ECSILua_OptNumber(state, 5, 0.0);
     f32 height = (f32)ECSILua_OptNumber(state, 6, 0.0);
     ECSPanel_SetTextInput(panel, accept, x, y, width, height);
+    return 0;
+}
+
+/// @brief panel:lockPointer(): true, or nil and why.
+static int ECSIBindings_PanelLockPointer(lua_State *state)
+{
+    SHUResult result = ECSPanel_LockPointer(ECSIBindings_CheckPanel(1));
+
+    if (result)
+    {
+        lua_pushnil(state);
+        lua_pushstring(state, result == SHUResult_Err ? "the pointer is not free: the panel does not have the focus, the pointer is outside its OS window, or a menu, a drag, another panel's press or the core prefix has it"
+                                                      : "the system cannot lock the pointer");
+        return 2;
+    }
+
+    lua_pushboolean(state, true);
+    return 1;
+}
+
+static int ECSIBindings_PanelUnlockPointer(lua_State *state)
+{
+    (void)state;
+    ECSPanel_UnlockPointer(ECSIBindings_CheckPanel(1));
     return 0;
 }
 
@@ -2753,6 +2785,8 @@ static const luaL_Reg OPENECS_BINDINGS_PANEL_TABLE_FIELDS[] = {
 static const luaL_Reg OPENECS_BINDINGS_PANEL_METHODS[] = {
     {"openPopup", ECSIBindings_PanelOpenPopup},
     {"setTextInput", ECSIBindings_PanelSetTextInput},
+    {"lockPointer", ECSIBindings_PanelLockPointer},
+    {"unlockPointer", ECSIBindings_PanelUnlockPointer},
     {"setControls", ECSIBindings_PanelSetControls},
     {"findTitleButton", ECSIBindings_PanelFindTitleButton},
     {"setBadge", ECSIBindings_PanelSetBadge},
