@@ -70,21 +70,21 @@ return {
   | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
   | `background`                     | The title bar, and the room between panels.                                                                                 |
   | `frame`                          | The line around each group, menu and field, and between the parts of a view.                                                |
-  | `tabRow`, `tab`, `tabShown`      | Tab rows and the headers inside panels; the tabs that are not shown; the shown tab.                                         |
+  | `tabRow`, `tab`, `tabShown`      | Tab rows and the headers inside panels; the tabs that are not shown; the shown tab, which holds `text` alone.               |
   | `panel`                          | What a panel's view is drawn on.                                                                                            |
   | `card`                           | Raised cards and sections, such as a folding group of settings, a subtle step from `panel` in both dark and light themes.   |
   | `field`                          | What the user types into or sets: fields, check boxes, and the tracks of sliders and scroll bars.                           |
   | `button`, `buttonHover`          | Buttons and the other controls that are clicked, and one under the pointer, a shade of `accent`.                            |
-  | `hover`                          | A row, item or menu entry under the pointer, a shade of `accent` distinct from `card`.                                      |
-  | `selected`                       | The chosen item, menu entry or text.                                                                                        |
+  | `hover`                          | A row, item or menu entry under the pointer, halfway from `panel` to `selected`.                                            |
+  | `selected`                       | The chosen item, menu entry or text, a shade of `accent` about as light as `panel`.                                         |
   | `accent`                         | The focus, links, keys, headings and what is on, such as a pressed button.                                                  |
   | `text`, `textDim`                | Text, and text of less weight, such as notes and keys.                                                                      |
   | `overlay`, `drop`, `placeholder` | Menus, grips and tooltips; the place where a dragged panel lands; a panel whose type is missing or that failed.             |
-  | `error`, `warning`               | Errors, such as a line of the log or a value that is not valid, and warnings, as text on any of the colours above.          |
+  | `error`, `warning`               | Errors, such as a line of the log or a value that is not valid, and warnings.                                               |
   | `info`                           | Information, such as a line of the log that tells what happened: a blue, apart from the accent of a theme that is not blue. |
 
-- `dark` and `light` keep one order of greys, so areas, headers and controls stand apart without lines: `background` is the darkest, then `tabRow`, then `panel`. `tabShown` is `selected`, the accent's muted shade, so the shown tab of every group stands out from the others, as a selector's chosen choice does; its text and its marks are `text` there. `field` is darker than `panel` in the dark theme and lighter in the light one, so what the user types stands out, and `button` is lighter than `panel` in both. The greys have no tint. `selected` is a muted blue, under text, and `accent` a brighter blue. `text` on `panel` has a contrast of at least 7 to 1, and `textDim`, `accent`, `error` and `warning` at least 4.5 to 1.
-- The other shipped themes keep the same jobs and the same contrasts, on `panel` and `field`, with `text` at least 4.5 to 1 on `selected` and so on `tabShown`, and tint their greys; the two of high contrast keep 7 to 1 for every text.
+- `dark` and `light` keep one order of greys, so areas, headers and controls stand apart without lines: `background` is the darkest, then `tabRow`, then `panel`. `field` is darker than `panel` in the dark theme and lighter in the light one, so what the user types stands out, and `button` is lighter than `panel` in both. The greys have no tint, and `accent` is a blue. `selected` is a shade of it about as light as `panel`: a chosen row stands out by its hue, so its notes, links and errors stay readable. `tabShown` is a shade further from `panel`, so the shown tab of every group stands out from the others. The other themes keep these jobs and tint their greys.
+- Every text can be read on what panels and menus draw behind it, in every theme: `text`, `textDim`, `accent`, `error`, `warning` and `info` have a contrast of at least 4.5 to 1 on `panel`, `card`, `field`, `overlay`, `hover` and `selected`, and of at least 7 to 1 in the two themes of high contrast. `text` has at least 7 to 1 on `panel`, and 4.5 to 1 on `tabShown`, `button` and `buttonHover`. The examples' test of the themes checks each one.
 - The interface is dense, as an editor's is: the font is 13 layout units, a tab row 24 and the title bar 28, and a control is a line of text with 3 units above and below it, so a list shows many rows.
 
 ### 12.5 The settings window
