@@ -66,6 +66,7 @@ typedef struct ECSIHandleType
     const struct ECSIFunction **targets; // stb_ds array: the function each method calls, in the same order
     bool kept;                           // its plugin went; it takes the type back when it registers it again
     int ctype;                           // registry reference of its FFI type, made when the first handle or wrapper needs it, or LUA_NOREF
+    usz lent;                            // how many objects that Lua has handles of are only lent
 } ECSIHandleType;
 
 /// @brief A field of a struct type: one value, or a list of a fixed length.
@@ -103,11 +104,12 @@ typedef struct ECSIHandle
 static_assert(offsetof(ECSIHandle, object) == 0, "a value reads a Lua handle's object at the start of its memory");
 
 /// @brief An object that Lua has handles of, with every one of them that is not collected yet.
-/// A handle the garbage collector is about to finalize has left the weak table already, so the object can get a new handle meanwhile; the object is destroyed when its last handle is collected (10.6).
+/// A handle the garbage collector is about to finalize has left the weak table already, so the object can get a new handle meanwhile; the object is destroyed when its last handle is collected, unless C only lent it (10.6).
 typedef struct ECSIHandleObject
 {
     ECSIHandleType *type;
     ECSIHandle **handles; // stb_ds array; a userdata's memory does not move
+    bool lent;            // C keeps the object, and frees it
 } ECSIHandleObject;
 
 /// @brief The object of a handle whose type a Lua plugin provides: the Lua value it stands for.
@@ -834,7 +836,7 @@ static SHUResult ECSIServices_MakeCallback(lua_State *state, int index, const EC
 
 static void ECSIServices_FreeCallback(ECSIFunction **callback);
 static void ECSIServices_ParkCallback(ECSIFunction *callback);
-static void ECSIServices_PushHandleOf(lua_State *state, ECSIHandleType *handleType, void *object);
+static void ECSIServices_PushHandleOf(lua_State *state, ECSIHandleType *handleType, void *object, bool lent);
 static void *ECSIServices_CheckHandleOf(lua_State *state, int index, ECSIHandleType *handleType);
 
 static void ECSIServices_PushArgument(lua_State *state, ECSIParameter parameter, const void *argument);
@@ -1860,13 +1862,10 @@ static ECSIHandle *ECSIServices_ToHandle(lua_State *state, int index)
     return hmgeti(SERVICES.liveHandles, handle) >= 0 ? handle : nullptr;
 }
 
-/// @brief Makes every handle of an object invalid and forgets the object; the handles' userdata stay until they are collected.
+/// @brief Makes every handle of an object invalid and forgets that Lua had them; the handles' userdata stay until they are collected.
 /// @return The object's type, or nullptr if Lua had no handle of it.
-static ECSIHandleType *ECSIServices_DropObject(void *object)
+static ECSIHandleType *ECSIServices_DropRecord(void *object)
 {
-    // an emitted event that names the object is delivered later
-    ECSIEvents_ForgetObject(object);
-
     ECSIHandleObject *record = SERVICES.objects == nullptr ? nullptr : hmget(SERVICES.objects, object);
 
     if (record == nullptr)
@@ -1880,6 +1879,7 @@ static ECSIHandleType *ECSIServices_DropObject(void *object)
     }
 
     ECSIHandleType *type = record->type;
+    type->lent -= record->lent ? 1 : 0;
     (void)hmdel(SERVICES.objects, object);
     arrfree(record->handles);
     SDL_free(record);
@@ -1887,6 +1887,32 @@ static ECSIHandleType *ECSIServices_DropObject(void *object)
     // the weak table may still map the object to the invalid handle until it is collected, which ECSIServices_PushHandleOf passes over; Lua is
     // not used here, as a C function that Lua calls through the FFI may free its object (DESIGN 10.4)
     return type;
+}
+
+/// @brief Makes every handle of an object that is about to go invalid, also in the events that name it, which are delivered later.
+/// @return The object's type, or nullptr if Lua had no handle of it.
+static ECSIHandleType *ECSIServices_DropObject(void *object)
+{
+    ECSIEvents_ForgetObject(object);
+    return ECSIServices_DropRecord(object);
+}
+
+/// @brief Makes an object that C lent before, and gives now, Lua's own, so it is destroyed with its last handle.
+static void ECSIServices_OwnObject(void *object)
+{
+    ECSIHandleObject *record = SERVICES.objects == nullptr ? nullptr : hmget(SERVICES.objects, object);
+
+    if (record != nullptr && record->lent)
+    {
+        record->lent = false;
+        record->type->lent--;
+    }
+}
+
+/// @brief Pushes the handle that a value holds.
+static void ECSIServices_PushValueHandle(const char *type, void *object, bool lent)
+{
+    ECSIServices_PushHandleOf(ECSILua_GetState(), ECSIServices_FindHandleType(type), object, lent);
 }
 
 /// @brief Calls the Destroy of an object's type, if it has a type and the type has one. A misuse in it is only reported.
@@ -1903,7 +1929,7 @@ static void ECSIServices_DestroyObject(ECSIHandleType *type, void *object)
     (void)ECSIPlugin_Leave(&callback);
 }
 
-/// @brief Lets go of a Lua handle that the garbage collector frees; the object is destroyed with its last handle.
+/// @brief Lets go of a Lua handle that the garbage collector frees; the object is destroyed with its last handle, unless C only lent it.
 static int ECSIServices_HandleCollect(lua_State *state)
 {
     ECSIHandle *handle = (ECSIHandle *)lua_topointer(state, 1);
@@ -1935,6 +1961,12 @@ static int ECSIServices_HandleCollect(lua_State *state)
     // another handle of the object, made while this one waited for its finalizer, still stands for it
     if (arrlenu(record->handles) > 0)
     {
+        return 0;
+    }
+
+    if (record->lent)
+    {
+        (void)ECSIServices_DropRecord(object);
         return 0;
     }
 
@@ -2026,7 +2058,8 @@ static SHUResult ECSIServices_RegisterHandleType(ECSPlugin plugin, const char *n
     return SHUResult_Ok;
 }
 
-/// @brief Makes every Lua handle of a type invalid, and destroys each object once with its type's Destroy, if it has one. nullptr is every type.
+/// @brief Makes every Lua handle of a type invalid, and destroys each object that C did not only lend once with its type's Destroy, if it has one.
+/// nullptr is every type.
 static void ECSIServices_DropHandles(const ECSIHandleType *type)
 {
     // a destructor may forget other objects, so the objects are listed first
@@ -2042,9 +2075,11 @@ static void ECSIServices_DropHandles(const ECSIHandleType *type)
 
     for (usz i = 0; i < arrlenu(objects); i++)
     {
+        const ECSIHandleObject *record = hmget(SERVICES.objects, objects[i]);
+        bool lent = record != nullptr && record->lent;
         ECSIHandleType *objectType = ECSIServices_DropObject(objects[i]);
 
-        ECSIServices_DestroyObject(objectType, objects[i]);
+        ECSIServices_DestroyObject(lent ? nullptr : objectType, objects[i]);
     }
 
     arrfree(objects);
@@ -2077,7 +2112,7 @@ static void ECSIServices_PushArgument(lua_State *state, ECSIParameter parameter,
     switch (parameter.type)
     {
     case ECSIParameterType_Handle:
-        ECSIServices_PushHandleOf(state, parameter.handle, *(void *const *)argument);
+        ECSIServices_PushHandleOf(state, parameter.handle, *(void *const *)argument, false);
         break;
     case ECSIParameterType_Bool:
         lua_pushboolean(state, *(const u8 *)argument != 0);
@@ -2890,7 +2925,7 @@ static int ECSIFfi_Struct(lua_State *state)
 /// @brief H.pushHandle(type, object): the handle of an object that C gave, or nil.
 static int ECSIFfi_PushHandle(lua_State *state)
 {
-    ECSIServices_PushHandleOf(state, lua_touserdata(state, 1), ECSIFfi_ToPointer(state, 2));
+    ECSIServices_PushHandleOf(state, lua_touserdata(state, 1), ECSIFfi_ToPointer(state, 2), false);
     return 1;
 }
 
@@ -4293,7 +4328,7 @@ SHUResult ECSIServices_Initialize(void)
     }
 
     SERVICES.handleHelpers = luaL_ref(state, LUA_REGISTRYINDEX);
-    ECSILua_SetValueFunctions(ECSIServices_ReadHandle, ECSIServices_PushHandle, ECSIServices_PushStructFields);
+    ECSILua_SetValueFunctions(ECSIServices_ReadHandle, ECSIServices_PushValueHandle, ECSIServices_PushStructFields);
 
     // the core's handle types: panels, popups, and the surface a panel or popup draws into, valid during Draw
     SHU_ReturnResult(ECSIServices_RegisterHandleType(nullptr, "ecs.panel", nullptr));
@@ -4392,11 +4427,12 @@ bool ECS_Check(ECSPlugin plugin, bool condition, const char *format, ...)
 void ECSIServices_PushHandle(const char *type, void *object)
 {
     SDL_assert(type != nullptr);
-    ECSIServices_PushHandleOf(ECSILua_GetState(), ECSIServices_FindHandleType(type), object);
+    ECSIServices_PushHandleOf(ECSILua_GetState(), ECSIServices_FindHandleType(type), object, false);
 }
 
 /// @brief Pushes a handle of an object of a type, or nil for no object or no type.
-static void ECSIServices_PushHandleOf(lua_State *state, ECSIHandleType *handleType, void *object)
+/// @param lent Whether C keeps the object, so the handle does not own it; one that Lua owns already stays Lua's.
+static void ECSIServices_PushHandleOf(lua_State *state, ECSIHandleType *handleType, void *object, bool lent)
 {
     if (object == nullptr)
     {
@@ -4409,6 +4445,11 @@ static void ECSIServices_PushHandleOf(lua_State *state, ECSIHandleType *handleTy
     {
         lua_pushnil(state);
         return;
+    }
+
+    if (!lent && handleType->lent > 0)
+    {
+        ECSIServices_OwnObject(object);
     }
 
     lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.handles);
@@ -4452,6 +4493,8 @@ static void ECSIServices_PushHandleOf(lua_State *state, ECSIHandleType *handleTy
         }
 
         record->type = handleType;
+        record->lent = lent;
+        handleType->lent += lent ? 1 : 0;
         hmput(SERVICES.objects, object, record);
     }
 

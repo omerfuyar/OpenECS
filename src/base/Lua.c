@@ -468,7 +468,7 @@ static void ECSILua_Push(lua_State *state, const ECSValue *value)
         }
         else if (LUA.PushHandle != nullptr)
         {
-            LUA.PushHandle(type, ECSValue_GetHandle(value, type));
+            LUA.PushHandle(type, ECSValue_GetHandle(value, type), ECSIValue_IsLent(value));
         }
         else
         {

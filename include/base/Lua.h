@@ -30,8 +30,8 @@ void ECSILua_Collect(void);
 /// @brief Reads the handle at an index of the stack, for values: the name of its type and its object. Gives false for a value that is not a handle, or whose object is gone.
 typedef bool (*ECSILuaReadHandleFunction)(int index, const char **retType, void **retObject);
 
-/// @brief Pushes the handle of an object of a type, for values.
-typedef void (*ECSILuaPushHandleFunction)(const char *type, void *object);
+/// @brief Pushes the handle of an object of a type, for values; lent says that C keeps the object, so the handle does not own it.
+typedef void (*ECSILuaPushHandleFunction)(const char *type, void *object, bool lent);
 
 /// @brief Gets the samples of LuaJIT's profiler of the core's state: the Lua function that ran, as its file's full path, then its name or the line where it
 /// starts, such as "/plugins/ui/init.lua:element"; not followed by a zero byte.

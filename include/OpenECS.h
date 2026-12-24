@@ -857,13 +857,20 @@ OPENECS_EXPORT SHUWUR SHUResult ECSValue_SetString(ECSValue *value, const char *
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation; the value is unchanged then.
 OPENECS_EXPORT SHUWUR SHUResult ECSValue_SetBuffer(ECSValue *value, SHUSliceView buffer);
 
-/// @brief Makes a value a handle: an object of a registered handle type, such as a panel. In Lua it is the object's handle. The value does not own the object, which must live as long as the value is used.
+/// @brief Makes a value a handle: an object of a registered handle type, such as a panel. In Lua it is the object's handle, which owns the object: the type's Destroy is called once Lua no longer uses it. The value does not own the object, which must live as long as the value is used.
 /// An emitted event's value is used later, when it is delivered: it gives no object once ECSHandle_Free or ECSHandle_Forget is called for the object.
 /// @param value The value.
 /// @param type Full name of the handle type, such as "ecs.panel". The core copies it.
 /// @param object The object.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation; the value is unchanged then.
 OPENECS_EXPORT SHUWUR SHUResult ECSValue_SetHandle(ECSValue *value, const char *type, void *object);
+
+/// @brief Makes a value a handle, as ECSValue_SetHandle does, of an object that the plugin keeps, such as an image that it shows again at each draw. Lua's handle does not own the object, which stays when Lua no longer uses the handle: the plugin frees it, as with draw.freeImage, and Lua's handle is invalid from then on.
+/// @param value The value.
+/// @param type Full name of the handle type, such as "draw.image". The core copies it.
+/// @param object The object. One that Lua owns already stays Lua's.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation; the value is unchanged then.
+OPENECS_EXPORT SHUWUR SHUResult ECSValue_LendHandle(ECSValue *value, const char *type, void *object);
 
 /// @brief Makes a value an empty table.
 /// @param value The value.
