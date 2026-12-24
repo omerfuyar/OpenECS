@@ -55,7 +55,7 @@ static const char *const OPENECS_CORE_EVENTS[][2] = {
     {"ecs.settingChanged", "A setting's value in effect changed: { name = full name }"},
     {"ecs.pluginsChanged", "Plugins were enabled or disabled: nil"},
     {"ecs.logged", "A line was logged, by the core, a plugin or SDL, on any thread: { time = \"12:30:05.123\", level = \"debug\"|\"info\"|\"warn\"|\"error\", plugin = name or \"ecs\", message = text }; a line logged while a handler of it runs is not emitted"},
-    {"ecs.prefix", "The core waits for the key after the prefix: { waiting = true, panel = id of the focused panel, keys = { { key = \"M\", function = name, text = what it does now, why = why it cannot now, or nil }, ... } }; then { waiting = false }, with panel, key and why when the key that came ran nothing, such as key = \"J\", why = \"No function has that key.\""},
+    {"ecs.prefix", "The core waits for the key after the prefix: { waiting = true, panel = id of the focused panel, keys = { { key = \"M\", function = name, text = what it does now, why = why it cannot now, or nil }, ... } }; then { waiting = false }, with panel, key and why when the key that came ran nothing, such as key = \"J\", why = \"No function has that key.\"; each key is as the user's keyboard labels it"},
 };
 
 static struct

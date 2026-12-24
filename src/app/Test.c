@@ -1,4 +1,5 @@
 #include "app/Test.h"
+#include "base/Keyboard.h"
 #include "base/Lua.h"
 #include "base/Paths.h"
 #include "interface/Dialogs.h"
@@ -388,23 +389,22 @@ static u8 ECSITest_CheckButton(lua_State *state, int index)
 static int ECSITest_Key(lua_State *state)
 {
     const char *text = luaL_checkstring(state, 1);
-    u32 key = 0;
-    u32 modifiers = 0;
+    ECSIKey key = {0};
 
-    if (ECSISettings_ParseKey(text, &key, &modifiers))
+    if (ECSIKeyboard_Read(text, &key))
     {
         return luaL_error(state, "'%s' is not a key combination", text);
     }
 
     SDL_Keymod sdlModifiers = SDL_KMOD_NONE;
-    sdlModifiers |= (modifiers & (u32)ECSModifier_Shift) ? SDL_KMOD_LSHIFT : 0;
-    sdlModifiers |= (modifiers & (u32)ECSModifier_Ctrl) ? SDL_KMOD_LCTRL : 0;
-    sdlModifiers |= (modifiers & (u32)ECSModifier_Alt) ? SDL_KMOD_LALT : 0;
-    sdlModifiers |= (modifiers & (u32)ECSModifier_Super) ? SDL_KMOD_LGUI : 0;
+    sdlModifiers |= (key.modifiers & (u32)ECSModifier_Shift) ? SDL_KMOD_LSHIFT : 0;
+    sdlModifiers |= (key.modifiers & (u32)ECSModifier_Ctrl) ? SDL_KMOD_LCTRL : 0;
+    sdlModifiers |= (key.modifiers & (u32)ECSModifier_Alt) ? SDL_KMOD_LALT : 0;
+    sdlModifiers |= (key.modifiers & (u32)ECSModifier_Super) ? SDL_KMOD_LGUI : 0;
 
-    if (key == OPENECS_KEY_MOUSE_BACK || key == OPENECS_KEY_MOUSE_FORWARD)
+    if (key.code == OPENECS_KEY_MOUSE_BACK || key.code == OPENECS_KEY_MOUSE_FORWARD)
     {
-        u8 button = key == OPENECS_KEY_MOUSE_BACK ? SDL_BUTTON_X1 : SDL_BUTTON_X2;
+        u8 button = key.code == OPENECS_KEY_MOUSE_BACK ? SDL_BUTTON_X1 : SDL_BUTTON_X2;
         SDL_Keymod previous = TEST.held;
         TEST.held = sdlModifiers;
         ECSITest_SendButton(TEST.pointerX, TEST.pointerY, button, true);
@@ -414,8 +414,8 @@ static int ECSITest_Key(lua_State *state)
     }
 
     SDL_Event event = ECSITest_Event(SDL_EVENT_KEY_DOWN);
-    event.key.key = key;
-    event.key.scancode = SDL_GetScancodeFromKey(key, nullptr);
+    event.key.key = key.code;
+    event.key.scancode = SDL_GetScancodeFromKey(key.code, nullptr);
     event.key.mod = sdlModifiers;
     event.key.down = true;
     ECSITest_Send(event);
@@ -434,21 +434,43 @@ static int ECSITest_KeyEvent(lua_State *state)
     bool down = lua_toboolean(state, 2);
     lua_Number milliseconds = luaL_checknumber(state, 3);
     bool repeat = lua_toboolean(state, 4);
-    u32 key = 0;
-    u32 modifiers = 0;
+    ECSIKey key = {0};
 
-    if (ECSISettings_ParseKey(text, &key, &modifiers) || modifiers != 0)
+    if (ECSIKeyboard_Read(text, &key) || key.modifiers != 0)
     {
         return luaL_error(state, "'%s' is not a key without modifiers", text);
     }
 
     SDL_Event event = ECSITest_Event(down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP);
     event.key.timestamp = (Uint64)(SDL_max(milliseconds, 0.0) * (lua_Number)SDL_NS_PER_MS);
-    event.key.key = key;
-    event.key.scancode = SDL_GetScancodeFromKey(key, nullptr);
+    event.key.key = key.code;
+    event.key.scancode = SDL_GetScancodeFromKey(key.code, nullptr);
     event.key.down = down;
     event.key.repeat = repeat;
     ECSITest_Send(event);
+    return lua_yield(state, 0);
+}
+
+/// @brief test.layout(keys): changes what keys type by themselves, as a change of the user's keyboard layout does: a table of characters by the key that types each, as a US
+/// keyboard labels it. Without one, every key types what the system's layout has again.
+static int ECSITest_Layout(lua_State *state)
+{
+    (void)ECSIKeyboard_ReplaceKey(nullptr, nullptr);
+
+    if (!lua_isnoneornil(state, 1))
+    {
+        luaL_checktype(state, 1, LUA_TTABLE);
+
+        for (lua_pushnil(state); lua_next(state, 1) != 0; lua_pop(state, 1))
+        {
+            if (lua_type(state, -2) != LUA_TSTRING || lua_type(state, -1) != LUA_TSTRING || !ECSIKeyboard_ReplaceKey(lua_tostring(state, -2), lua_tostring(state, -1)))
+            {
+                return luaL_error(state, "a layout gives keys, as a US keyboard labels them, one character each, such as { Y = \"z\", Z = \"y\" }");
+            }
+        }
+    }
+
+    ECSITest_Send(ECSITest_Event(SDL_EVENT_KEYMAP_CHANGED));
     return lua_yield(state, 0);
 }
 
@@ -1381,6 +1403,7 @@ static int ECSITest_Errors(lua_State *state)
 static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
     {"key", ECSITest_Key},
     {"keyEvent", ECSITest_KeyEvent},
+    {"layout", ECSITest_Layout},
     {"move", ECSITest_Move},
     {"press", ECSITest_Press},
     {"release", ECSITest_Release},

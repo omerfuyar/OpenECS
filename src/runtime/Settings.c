@@ -1,5 +1,6 @@
 #include "runtime/Settings.h"
 
+#include "base/Keyboard.h"
 #include "base/Log.h"
 #include "base/Lua.h"
 #include "runtime/Events.h"
@@ -133,9 +134,8 @@ static bool ECSISetting_Check(const ECSISetting *setting, const ECSValue *value)
         return type == ECSValueType_String;
     case ECSSettingType_Key:
     {
-        u32 key = 0;
-        u32 modifiers = 0;
-        return type == ECSValueType_String && ECSISettings_ParseKey(ECSValue_GetString(value, ""), &key, &modifiers) == SHUResult_Ok;
+        ECSIKey key = {0};
+        return type == ECSValueType_String && ECSIKeyboard_Read(ECSValue_GetString(value, ""), &key) == SHUResult_Ok;
     }
     case ECSSettingType_Color:
     {
@@ -668,71 +668,6 @@ SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const ECSValue 
     SHU_ReturnResult(SETTINGS.userFile == nullptr ? SHUResult_Ok : ECSISettings_ReadThemes(SETTINGS.userFile));
     SHU_ReturnResult(SETTINGS.toolFile == nullptr ? SHUResult_Ok : ECSISettings_ReadThemes(SETTINGS.toolFile));
     return SETTINGS.paths[ECSISettingsLayer_Preset] == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
-}
-
-SHUResult ECSISettings_ParseKey(const char *text, u32 *retKey, u32 *retModifiers)
-{
-    SDL_assert(text != nullptr);
-    SDL_assert(retKey != nullptr);
-    SDL_assert(retModifiers != nullptr);
-
-    *retKey = SDLK_UNKNOWN;
-    *retModifiers = ECSModifier_None;
-
-    // the modifiers come first, each followed by +, and the rest is the key's name, which may hold a + itself, as "Ctrl++" and "Ctrl+Keypad +" do
-    const struct
-    {
-        const char *name;
-        u32 modifier;
-    } modifiers[] = {{"Ctrl", ECSModifier_Ctrl}, {"Shift", ECSModifier_Shift}, {"Alt", ECSModifier_Alt}, {"Super", ECSModifier_Super}};
-    const char *key = text;
-
-    for (bool found = true; found;)
-    {
-        found = false;
-
-        for (usz i = 0; i < SDL_arraysize(modifiers); i++)
-        {
-            usz length = SDL_strlen(modifiers[i].name);
-
-            if (SDL_strncasecmp(key, modifiers[i].name, length) == 0 && key[length] == '+' && key[length + 1] != '\0')
-            {
-                *retModifiers |= modifiers[i].modifier;
-                key += length + 1;
-                found = true;
-            }
-        }
-    }
-
-    // a word before a + that is not a modifier, as in "Ctlr+A", names no key, so the text is not valid
-    if (SDL_strcasecmp(key, "MouseBack") == 0)
-    {
-        *retKey = OPENECS_KEY_MOUSE_BACK;
-        return SHUResult_Ok;
-    }
-
-    if (SDL_strcasecmp(key, "MouseForward") == 0)
-    {
-        *retKey = OPENECS_KEY_MOUSE_FORWARD;
-        return SHUResult_Ok;
-    }
-
-    *retKey = SDL_GetKeyFromName(key);
-
-    return *retKey == SDLK_UNKNOWN ? SHUResult_ErrBadData : SHUResult_Ok;
-}
-
-void ECSISettings_FormatKey(u32 key, u32 modifiers, SHUSlice retText)
-{
-    SDL_assert(retText.data != nullptr);
-
-    const char *name = key == OPENECS_KEY_MOUSE_BACK      ? "MouseBack"
-                       : key == OPENECS_KEY_MOUSE_FORWARD ? "MouseForward"
-                                                          : SDL_GetKeyName(key);
-
-    // the modifiers in the order that the keys' texts use, as in "Ctrl+Shift+P"
-    SDL_snprintf(retText.data, retText.size, "%s%s%s%s%s", (modifiers & ECSModifier_Ctrl) != 0 ? "Ctrl+" : "", (modifiers & ECSModifier_Shift) != 0 ? "Shift+" : "",
-                 (modifiers & ECSModifier_Alt) != 0 ? "Alt+" : "", (modifiers & ECSModifier_Super) != 0 ? "Super+" : "", name);
 }
 
 bool ECSIColor_ParseHex(const char *text, u32 *retColor)

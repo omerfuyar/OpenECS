@@ -1,5 +1,6 @@
 #include "interface/Tooltips.h"
 
+#include "base/Keyboard.h"
 #include "base/Log.h"
 #include "interface/Popups.h"
 #include "interface/Window.h"
@@ -45,7 +46,7 @@ static SHUResult ECSITooltips_Show(ECSPanel panel, ECSPopup from, f32 x, f32 y, 
     SDL_free(TOOLTIPS.text);
     SDL_free(TOOLTIPS.keys);
     TOOLTIPS.text = text != nullptr ? SDL_strdup(text) : nullptr;
-    TOOLTIPS.keys = keys != nullptr ? SDL_strdup(keys) : nullptr;
+    TOOLTIPS.keys = keys != nullptr ? SDL_strdup(ECSIKeyboard_GetLabel(keys)) : nullptr;
     TOOLTIPS.core = core;
 
     if ((text != nullptr && TOOLTIPS.text == nullptr) || (keys != nullptr && TOOLTIPS.keys == nullptr))

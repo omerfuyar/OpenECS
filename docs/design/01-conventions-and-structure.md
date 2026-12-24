@@ -124,6 +124,7 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 | --------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | base      | Log        | Where SDL's log goes, and how its lines look (14.4).                                                                                                           |
 |           | Paths      | What a path looks like on each system, and paths relative to the program's folder or to a file.                                                                |
+|           | Keyboard   | Key combinations as text, and the keys that they name on the user's keyboard layout (7.3).                                                                     |
 |           | Sanitizers | The sanitizers' settings in Debug builds (17.3).                                                                                                               |
 |           | Values     | Generic values (10.3).                                                                                                                                         |
 |           | Lua        | The Lua state. Reads data files (11.2) and runs all Lua code in protected calls.                                                                               |
@@ -141,7 +142,7 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 |           | Tooltips   | The tool's one tooltip, which the core draws for its own parts and for the plugins (4.7).                                                                      |
 |           | Clipboard  | Texts and typed data on the system's clipboard.                                                                                                                |
 |           | Dialogs    | The system's file dialogs, and the message dialogs that the core draws (7.7).                                                                                  |
-|           | Keys       | Key combinations, the core prefix and the keys after it, and every key binding (7.3 to 7.5, 7.8).                                                              |
+|           | Keys       | The core prefix and the keys after it, and every key binding (7.4, 7.5, 7.8).                                                                                  |
 |           | Menus      | The core's bindable functions, and the menus that offer them (6.8).                                                                                            |
 |           | Input      | SDL's input events, focus, pointer routing, key dispatch, the event of the prefix, text input.                                                                 |
 | app       | Session    | Reading presets and sessions, applying them, writing them.                                                                                                     |

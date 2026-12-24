@@ -76,6 +76,8 @@ OpenECS global commands use a **prefix** key (default `Alt+W`) followed by one k
 | H                | Open undo/redo history            |
 | Q                | Quit                              |
 
+Keys follow your keyboard's layout: `Ctrl+Z` is the key labelled Z on every keyboard. A character that yours types only with Shift, or not at all, is the key where a US keyboard has it: on a German keyboard, the launcher's `/` is the key `-`. Menus, tooltips and the keybindings panel show every key as your keyboard labels it.
+
 `Ctrl+Z` undoes and `Ctrl+Y` / `Ctrl+Shift+Z` redoes in the focused panel. Panel-specific keys work when that panel is focused (click to focus, or set `ecs.focus` to `"hover"`). Use the keybindings panel (`Alt+W`, `K`) to inspect, add, remove, or resolve conflicting keys (**Use this one**).
 
 ## 5. Settings
