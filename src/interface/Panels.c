@@ -605,7 +605,7 @@ SHUResult ECSIPanel_TestState(ECSPanel panel, ECSValue *retTestState)
 {
     SDL_assert(panel != nullptr && retTestState != nullptr);
 
-    if (panel->fault != nullptr || panel->type == nullptr || panel->type->desc.TestState == nullptr)
+    if (ECSIPanel_IsPlaceholder(panel) || panel->type->desc.TestState == nullptr)
     {
         return SHUResult_Ok;
     }
@@ -752,7 +752,7 @@ void ECSIPanel_Draw(ECSPanel panel, SDL_Renderer *renderer, u64 nowTicks)
     SDL_assert(renderer != nullptr);
 
     // placeholders and faulted panels have no pixels; the layout draws their text. They want no more frames, or the loop would draw without rest
-    if (panel->type == nullptr || panel->fault != nullptr || panel->type->desc.Draw == nullptr || panel->width < 1.0f || panel->height < 1.0f)
+    if (ECSIPanel_IsPlaceholder(panel) || panel->type->desc.Draw == nullptr || panel->width < 1.0f || panel->height < 1.0f)
     {
         panel->needsDraw = false;
         panel->drawnScale = PANELS.scale;
@@ -1165,7 +1165,7 @@ bool ECSIPanels_ConfirmClose(const ECSPanel *panels, usz count, bool quitting)
             continue;
         }
 
-        if (panel->type == nullptr || panel->fault != nullptr || panel->type->desc.Save == nullptr || ECSIPanel_CallSave(panel))
+        if (ECSIPanel_IsPlaceholder(panel) || panel->type->desc.Save == nullptr || ECSIPanel_CallSave(panel))
         {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Panel '%s' could not save its work; closing is cancelled.", panel->title);
             return false;
@@ -1224,6 +1224,13 @@ bool ECSIPanel_CanRestart(ECSPanel panel)
     SDL_assert(panel != nullptr);
 
     return panel->fault != nullptr;
+}
+
+bool ECSIPanel_IsPlaceholder(ECSPanel panel)
+{
+    SDL_assert(panel != nullptr);
+
+    return panel->fault != nullptr || panel->type == nullptr;
 }
 
 bool ECSIPanel_Restart(ECSPanel panel)

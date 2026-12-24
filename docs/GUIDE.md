@@ -42,10 +42,11 @@ Use **Window > Add to launcher** (or **Remove from launcher**) in the title bar 
 - The title bar holds menus (**File**, **Edit**, **Panel**, **Window**, etc.), optional tool actions, and a workspace switcher on the right when multiple workspaces exist. Disable `ecs.titleBar` in Settings to use the native OS title bar instead (`Alt+W`, then `A` opens menus; `Alt+W`, then `W` opens workspaces).
 - A **workspace** is a saved arrangement of panels for a task. Switching workspaces is instant. Switching to a number that has no workspace yet opens an empty one, and moving a panel to such a number makes a workspace for it. Empty workspaces disappear once you leave them; the others keep their numbers.
 - Closing a panel with unsaved changes prompts to save, discard, or cancel.
+- A panel that fails shows the error in its place, with the buttons **Restart** and **Close**; the rest of the tool goes on. Right-click it for the panel menu.
 
 ## 4. Keys
 
-OpenECS global commands use a **prefix** key (default `Alt+W`) followed by one key. Pressing the prefix shows available follow-up keys; **Escape** cancels.
+OpenECS global commands use a **prefix** key (default `Alt+W`) followed by one key. Pressing the prefix shows the follow-up keys, dimmed when they can do nothing now; pressing such a key says why. **Escape** cancels.
 
 | After the prefix | Action                            |
 | ---------------- | --------------------------------- |

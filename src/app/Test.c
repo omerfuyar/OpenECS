@@ -808,7 +808,29 @@ static int ECSITest_Rect(lua_State *state)
     return 1;
 }
 
-/// @brief test.panel(id): a panel's title and type, whether it has unsaved work, its badge and the badge's colour, its saved state as the session would save it, what its type's testState gives, and its fault: the error that stopped it, or why its type is missing.
+/// @brief Puts a list of the buttons of the card in a panel's place on the stack, as they were drawn last.
+static void ECSITest_PushCard(lua_State *state, ECSPanel panel)
+{
+    ECSICardButton button = {0};
+    SDL_FRect rect = {0};
+    lua_newtable(state);
+
+    for (usz i = 0; ECSIWindow_GetCardButton(panel, i, &button, &rect); i++)
+    {
+        lua_createtable(state, 0, 4);
+        lua_pushstring(state, button.label);
+        lua_setfield(state, -2, "label");
+        lua_pushstring(state, button.keys);
+        lua_setfield(state, -2, "keys");
+        lua_pushboolean(state, button.enabled);
+        lua_setfield(state, -2, "enabled");
+        ECSITest_PushRect(state, rect);
+        lua_setfield(state, -2, "rect");
+        lua_rawseti(state, -2, (int)i + 1);
+    }
+}
+
+/// @brief test.panel(id): a panel's title and type, whether it has unsaved work, its badge and the badge's colour, its saved state as the session would save it, what its type's testState gives, and its fault: the error that stopped it, or why its type is missing, with the buttons of the card in its place.
 static int ECSITest_Panel(lua_State *state)
 {
     ECSPanel panel = ECSITest_FindPanel(state, 1);
@@ -827,7 +849,7 @@ static int ECSITest_Panel(lua_State *state)
         return luaL_error(state, "the panel's state cannot be saved or given for the test; see the log");
     }
 
-    lua_createtable(state, 0, 6);
+    lua_createtable(state, 0, 8);
     lua_pushstring(state, panel->title);
     lua_setfield(state, -2, "title");
     lua_pushstring(state, panel->typeName);
@@ -846,12 +868,14 @@ static int ECSITest_Panel(lua_State *state)
         lua_setfield(state, -2, "badgeColor");
     }
 
-    // what the panel's place shows (DESIGN 9.10)
-    if (panel->fault != nullptr || panel->type == nullptr)
+    // the card in the panel's place (DESIGN 14.2)
+    if (ECSIPanel_IsPlaceholder(panel))
     {
         const char *why = panel->fault != nullptr ? panel->fault : ECSIPlugins_GetMisuse(panel->typeName);
         lua_pushstring(state, why != nullptr ? why : "the panel's type is missing");
         lua_setfield(state, -2, "fault");
+        ECSITest_PushCard(state, panel);
+        lua_setfield(state, -2, "buttons");
     }
 
     // values are pushed onto the main state, and the test runs in its own thread

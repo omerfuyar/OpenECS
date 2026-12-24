@@ -128,7 +128,7 @@ static struct
 
     // the search typed into the menus (DESIGN 6.8): the first menu shows the entries of every level that match it, in one list
     char *search;         // the text, or nullptr while none is typed
-    char *ran;            // the search of the entry that runs, kept while it runs after the menus closed, or nullptr
+    const char *ran;      // the search of the entry that runs, kept while it runs after the menus closed, empty when nothing was typed; nullptr when none runs
     ECSIMenuEntry *found; // stb_ds array: the search line, then the entries found, which share the menu's texts and own only their places
 
     // the entry under the pointer, whose tooltip shows once the pointer rested on it
@@ -520,11 +520,12 @@ static void ECSIMenus_Run(usz level, usz index)
     ECSPlugin owner = entry->plugin;
     ECSPanel panel = ECSIMenus_GetPanel();
     bool plugins = MENUS.panel != nullptr;
-    // the search outlives the menus while the entry runs, so ECSMenu_GetSearch gives the name of what an entry with named makes
-    char *ran = MENUS.search != nullptr ? SDL_strdup(MENUS.search) : nullptr;
+    // the search outlives the menus while the entry runs, so ECSMenu_GetSearch gives the name of what an entry with named makes; one entry runs at a time, as
+    // the menus get no input while a message dialog of the entry's waits
+    SDL_assert(MENUS.ran == nullptr);
+    char *search = MENUS.search != nullptr ? SDL_strdup(MENUS.search) : nullptr;
     ECSIMenus_CloseFrom(0);
-    SDL_free(MENUS.ran);
-    MENUS.ran = ran;
+    MENUS.ran = search != nullptr ? search : "";
 
     if (tab != nullptr)
     {
@@ -555,10 +556,10 @@ static void ECSIMenus_Run(usz level, usz index)
         ECSIMenus_ShowPanelType(panelType);
     }
 
+    MENUS.ran = nullptr;
+    SDL_free(search);
     SDL_free(function);
     SDL_free(panelType);
-    SDL_free(MENUS.ran);
-    MENUS.ran = nullptr;
 }
 
 const char *ECSMenu_GetSearch(void)
@@ -1401,6 +1402,24 @@ static const struct
     {"Window", "ecs.app.toggleLauncher", nullptr, "panel", 70, nullptr},
 };
 
+/// @brief What the buttons of the card in a panel's place run (DESIGN 14.2), in their order.
+static const char *const OPENECS_CARD_FUNCTIONS[OPENECS_CARD_BUTTONS] = {"ecs.panel.restart", "ecs.layout.close"};
+
+/// @brief Gives the buttons of the card in a panel's place, for the window: Restart when the panel failed, as nothing else restarts, and Close.
+static usz ECSIMenus_ListCard(ECSPanel panel, ECSICardButton *retButtons)
+{
+    usz first = ECSIPanel_CanRestart(panel) ? 0 : 1;
+
+    for (usz i = first; i < OPENECS_CARD_BUTTONS; i++)
+    {
+        const char *function = OPENECS_CARD_FUNCTIONS[i];
+        retButtons[i - first] = (ECSICardButton){
+            .function = function, .label = ECSIMenus_LabelOf(function, panel), .keys = ECSIMenus_KeysOf(function, panel), .enabled = ECSIMenus_WhyNot(function, panel) == nullptr};
+    }
+
+    return OPENECS_CARD_BUTTONS - first;
+}
+
 #pragma endregion Core Functions
 
 #pragma endregion Source Only
@@ -1460,11 +1479,13 @@ SHUResult ECSIMenus_Initialize(void)
     }
 
     ECSIMenus_SetDefaultMenus();
+    ECSIWindow_SetCardFunction(ECSIMenus_ListCard);
     return SHUResult_Ok;
 }
 
 void ECSIMenus_Terminate(void)
 {
+    ECSIWindow_SetCardFunction(nullptr);
     ECSIMenus_CloseFrom(0);
     arrfree(MENUS.titleItems);
     arrfree(MENUS.titleSources);
@@ -1623,7 +1644,7 @@ static bool ECSIMenus_ButtonOffers(const ECSIMenuItem *item, ECSPanel focus)
         ECSIMenus_LeaveItem(&callback, item);
     }
 
-    return enabled && ECSIMenus_Offers(item->function, focus);
+    return enabled && ECSIMenus_WhyNot(item->function, focus) == nullptr;
 }
 
 /// @brief Adds the buttons of the title bar, the items of "ecs.titleBar" in their order.
@@ -1767,6 +1788,28 @@ bool ECSIMenus_PressTitle(f32 x, f32 y)
     return true;
 }
 
+bool ECSIMenus_PressCard(ECSPanel panel, f32 x, f32 y)
+{
+    SDL_assert(panel != nullptr);
+
+    const char *function = ECSIWindow_CardButtonAt(panel, x, y);
+
+    if (function == nullptr)
+    {
+        return false;
+    }
+
+    // the functions act on the focused panel
+    ECSILayout_SetFocus(panel);
+
+    if (ECSIMenus_WhyNot(function, panel) == nullptr)
+    {
+        ECSIServices_CallBound(function, panel);
+    }
+
+    return true;
+}
+
 void ECSIMenus_RemovePlugin(ECSPlugin plugin)
 {
     // the plugin's menu runs its code, and so may any open menu's entries that its items gave, so the menus close with it
@@ -1850,11 +1893,6 @@ const char *ECSIMenus_WhyNot(const char *function, ECSPanel panel)
 
     // a plugin's function that is gone, as when its plugin stopped
     return ECSIServices_GetDescription(function) != nullptr ? nullptr : "Its plugin is not running.";
-}
-
-bool ECSIMenus_Offers(const char *function, ECSPanel panel)
-{
-    return ECSIMenus_WhyNot(function, panel) == nullptr;
 }
 
 const char *ECSIMenus_LabelOf(const char *function, ECSPanel panel)
