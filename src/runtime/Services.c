@@ -2322,6 +2322,20 @@ static void ECSIServices_RenewResult(ECSIFunction *function, void *result)
     }
 }
 
+/// @brief Makes the handles that a call gives a Lua function which does not run, and lets them go, so Lua's collector frees an object that nothing else
+/// holds, as when a function does not use its handle.
+static void ECSIServices_DropHandlesGiven(lua_State *state, const ECSISignature *signature, void **arguments)
+{
+    for (usz i = 0; i < arrlenu(signature->parameters); i++)
+    {
+        if (signature->parameters[i].type == ECSIParameterType_Handle && !signature->parameters[i].out)
+        {
+            ECSIServices_PushArgument(state, signature->parameters[i], arguments[i]);
+            lua_pop(state, 1);
+        }
+    }
+}
+
 /// @brief Calls a Lua function for C, with the arguments and the result as libffi gives them. Output parameters are read from the extra results.
 /// @param caller The plugin whose C code calls, which gives the callbacks it passes, or nullptr if it is not known.
 static void ECSIServices_RunLua(ECSIFunction *function, ECSPlugin caller, void *result, void **arguments)
@@ -2352,6 +2366,7 @@ static void ECSIServices_RunLua(ECSIFunction *function, ECSPlugin caller, void *
     // the plugin that gave the Lua function was removed, so its code never runs again
     if (function->inert)
     {
+        ECSIServices_DropHandlesGiven(state, signature, arguments);
         ECSIServices_RenewResult(function, result);
         return;
     }
