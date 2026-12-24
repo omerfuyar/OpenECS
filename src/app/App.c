@@ -75,6 +75,7 @@ static struct
     char *logFile;           // the log file, in OpenECS's folder, or nullptr
     char *firstPartyPlugins; // the first-party plugins shipped with OpenECS
     char *examplesFolder;    // the examples beside the program, once they are asked for, whether they are there or not
+    bool pluginsEnded;       // a plugin failed or was disabled, and what its Lua code held is not freed yet
     const char *pluginFolders[3];
     const char *pluginOrigins[3]; // for each folder, where its plugins come from: "tool", "user" or "openecs"
     usz pluginFolderCount;
@@ -160,6 +161,7 @@ static void ECSIApp_RemoveRegistrations(ECSPlugin plugin)
 {
     // a plugin whose start fails may have started workers and background work before it failed
     ECSIApp_StopPluginCode(plugin);
+    APP.pluginsEnded = true;
     ECSIPanels_RemovePlugin(plugin);
     ECSIServices_RemovePlugin(plugin);
     ECSISettings_RemovePlugin(plugin);
@@ -167,6 +169,17 @@ static void ECSIApp_RemoveRegistrations(ECSPlugin plugin)
     ECSIEvents_RemovePlugin(plugin);
     ECSIKeys_RemovePlugin(plugin);
     ECSIMenus_RemovePlugin(plugin);
+}
+
+/// @brief Frees what the Lua code of the plugins that failed or were disabled held, such as a server, whose port the plugin's next start listens on again.
+/// Lua's collector would come to it only as Lua makes new objects.
+static void ECSIApp_FreeEndedPlugins(void)
+{
+    if (APP.pluginsEnded)
+    {
+        APP.pluginsEnded = false;
+        ECSILua_Collect();
+    }
 }
 
 /// @brief Quits SDL. On Linux, SDL closes the D-Bus connection with its last tray, and its notifications then remove a filter from a new connection,
@@ -1189,6 +1202,7 @@ static void ECSIApp_UnloadPlugins(ECSPlugin *plugins, ECSPanel *affected, const 
         ECSIPlugins_Disable(plugins[i], misuse);
     }
 
+    ECSIApp_FreeEndedPlugins();
     ECSIEvents_EmitCore("ecs.pluginsChanged", nullptr);
     ECSILayout_RequestFrame();
 }
@@ -1415,6 +1429,9 @@ static void ECSIApp_ChangePlugins(void)
     }
 
     ECSIApp_FreePluginRequests(requests);
+
+    // a plugin whose code failed, as the program started or now
+    ECSIApp_FreeEndedPlugins();
 }
 
 /// @brief Asks for a plugin to be enabled, disabled or reloaded when the current pass of the main loop ends.

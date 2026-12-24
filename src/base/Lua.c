@@ -598,6 +598,16 @@ lua_State *ECSILua_GetState(void)
     return LUA.state;
 }
 
+void ECSILua_Collect(void)
+{
+    // compiled code keeps the functions that it calls, with what they hold, as long as the code that it was made for lives
+    (void)luaJIT_setmode(LUA.state, 0, LUAJIT_MODE_ENGINE | LUAJIT_MODE_FLUSH);
+
+    // the second collection frees what only the objects of the first held
+    lua_gc(LUA.state, LUA_GCCOLLECT, 0);
+    lua_gc(LUA.state, LUA_GCCOLLECT, 0);
+}
+
 void ECSILua_SetValueFunctions(ECSILuaReadHandleFunction Read, ECSILuaPushHandleFunction Push, ECSILuaPushStructFieldsFunction PushStructFields)
 {
     LUA.ReadHandle = Read;

@@ -1,3 +1,7 @@
+#if defined(DEBUG) && defined(__linux__)
+#define _GNU_SOURCE // dlfcn.h's RTLD_NEXT; it comes before every header
+#endif
+
 #include "base/Sanitizers.h"
 
 #include "OpenECS.h"
@@ -7,8 +11,12 @@
 
 #include <dlfcn.h>
 #include <sanitizer/lsan_interface.h>
+#include <string.h>
 
 #pragma region Source Only
+
+/// @brief Whether a library that is closed is unloaded, as without the sanitizers.
+static bool OPENECS_SANITIZERS_UNLOADS = false;
 
 // the sanitizers look these functions up by name, and the libraries call dlclose, so the executable exports them
 OPENECS_EXPORT const char *__asan_default_options(void);
@@ -54,15 +62,27 @@ const char *__lsan_default_suppressions(void)
            "leak:SDL_dbustray.c\n";
 }
 
-/// @brief Replaces the system's dlclose, as the executable's symbols come before the libraries': no library is unloaded until the program exits,
+/// @brief Replaces the system's dlclose, as the executable's symbols come before the libraries': no library is unloaded until the program exits, but a disabled plugin's,
 /// so a leak inside one is matched by its name. Graphics drivers are otherwise unloaded when SDL or Vulkan's loader is done with them, and their leaks would show an unknown module.
 int dlclose(void *handle)
 {
-    (void)handle;
-    return 0;
+    if (!OPENECS_SANITIZERS_UNLOADS)
+    {
+        return 0;
+    }
+
+    void *symbol = dlsym(RTLD_NEXT, "dlclose");
+    int (*Close)(void *handle) = nullptr;
+    memcpy(&Close, &symbol, sizeof(Close));
+    return Close == nullptr ? 0 : Close(handle);
 }
 
 #pragma endregion Source Only
+
+void ECSISanitizers_SetUnloads(bool unloads)
+{
+    OPENECS_SANITIZERS_UNLOADS = unloads;
+}
 
 void ECSISanitizers_CheckLeaks(void)
 {
@@ -73,6 +93,11 @@ void ECSISanitizers_CheckLeaks(void)
 
 void ECSISanitizers_CheckLeaks(void)
 {
+}
+
+void ECSISanitizers_SetUnloads(bool unloads)
+{
+    (void)unloads;
 }
 
 #endif

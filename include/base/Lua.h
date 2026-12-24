@@ -23,6 +23,10 @@ void ECSILua_Terminate(void);
 /// @return The state.
 lua_State *ECSILua_GetState(void);
 
+/// @brief Frees now what no Lua code can reach any more, such as what a plugin that ended held: a handle's object, such as a server, goes with it. It reads
+/// everything that Lua holds, and throws LuaJIT's compiled code away, which is compiled again as it runs.
+void ECSILua_Collect(void);
+
 /// @brief Reads the handle at an index of the stack, for values: the name of its type and its object. Gives false for a value that is not a handle, or whose object is gone.
 typedef bool (*ECSILuaReadHandleFunction)(int index, const char **retType, void **retObject);
 
