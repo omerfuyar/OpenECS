@@ -1080,7 +1080,7 @@ OPENECS_EXPORT const char *ECSKey_GetLabel(const char *keys);
 /// @param state Saved state to create the panel from, in the type's current version, or nullptr for a new panel. The core copies it.
 /// @param target A panel of the current workspace to open next to, or nullptr. With nullptr, the panel joins the group of the most recently focused panel of its type, or else the focused group.
 /// @param zone Where next to the target: its group or a side of it; or ECSZone_Window for a new pop-out window.
-/// @return SHUResult_Ok, SHUResult_ErrNotFound if the target is not in the current workspace, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok, SHUResult_ErrNotFound if the target is not in the current workspace, SHUResult_ErrPrivileges in a headless run, which has no panels, or SHUResult_ErrAllocation.
 /// @lua ecs.layout.open
 OPENECS_EXPORT SHUWUR SHUResult ECSLayout_Open(ECSPlugin plugin, ECSPanel *retPanel, const char *type, const ECSValue *state, ECSPanel target, ECSZone zone);
 
@@ -1160,7 +1160,7 @@ OPENECS_EXPORT void ECSWorkspace_Switch(usz number);
 
 /// @brief Writes the session to a file: the plugins' state, the workspaces and the panels with their saved state. Quitting still saves the tool's last session. Main thread only.
 /// @param path Path of the file. Missing folders are created.
-/// @return SHUResult_Ok, SHUResult_ErrFile if the file cannot be written, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok, SHUResult_ErrFile if the file cannot be written, SHUResult_ErrPrivileges in a headless run, which has no layout to save, or SHUResult_ErrAllocation.
 /// @note A tool that keeps a session for each of its documents, such as a project, saves it there and opens it with ECSSession_Open; the tool's
 /// own last session is in its folder of OpenECS's folder (DESIGN 13.4).
 /// @lua ecs.session.save
@@ -1168,13 +1168,13 @@ OPENECS_EXPORT SHUWUR SHUResult ECSSession_Save(const char *path);
 
 /// @brief Opens a session in place of the current one: it asks about unsaved work, and once the current pass of the main loop ends, OpenECS saves the tool's last session, stops and starts again from the session. Main thread only.
 /// @param path Path of the session file. A preset is refused; ECSSession_OpenPreset opens it.
-/// @return SHUResult_Ok if OpenECS restarts into the session, SHUResult_ErrFile or SHUResult_ErrBadData if the file is not a session, SHUResult_Err if the user keeps the unsaved work, SHUResult_ErrPrivileges during a test, which cannot restart, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok if OpenECS restarts into the session, SHUResult_ErrFile or SHUResult_ErrBadData if the file is not a session, SHUResult_Err if the user keeps the unsaved work, SHUResult_ErrPrivileges during a test and in a headless run, which cannot restart, or SHUResult_ErrAllocation.
 /// @lua ecs.session.open
 OPENECS_EXPORT SHUWUR SHUResult ECSSession_Open(const char *path);
 
 /// @brief Opens a preset's tool in place of the current one, as ECSSession_Open opens a session. The tool starts from its last session if it has one. Main thread only.
 /// @param nameOrPath A preset's name, looked up in the user's presets, then in the first-party presets; or a path, which has a '/' or ends with .lua.
-/// @return SHUResult_Ok if OpenECS restarts into the tool, SHUResult_ErrFile or SHUResult_ErrBadData if the file is not a preset, SHUResult_Err if the user keeps the unsaved work, SHUResult_ErrPrivileges during a test, which cannot restart, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok if OpenECS restarts into the tool, SHUResult_ErrFile or SHUResult_ErrBadData if the file is not a preset, SHUResult_Err if the user keeps the unsaved work, SHUResult_ErrPrivileges during a test and in a headless run, which cannot restart, or SHUResult_ErrAllocation.
 /// @lua ecs.session.openPreset
 OPENECS_EXPORT SHUWUR SHUResult ECSSession_OpenPreset(const char *nameOrPath);
 
@@ -1196,6 +1196,12 @@ OPENECS_EXPORT SHUWUR SHUResult ECSApp_OpenURL(const char *url);
 /// @return true in a fresh run.
 /// @lua ecs.app.isFresh
 OPENECS_EXPORT bool ECSApp_IsFresh(void);
+
+/// @brief Tells whether OpenECS runs headless, started with --headless (DESIGN 13.6): there are no windows, panels and dialogs, while services, timers, events, workers and
+/// background work run. A plugin leaves out what only a user at the tool needs. Main thread only.
+/// @return true in a headless run.
+/// @lua ecs.app.isHeadless
+OPENECS_EXPORT bool ECSApp_IsHeadless(void);
 
 /// @brief Quits OpenECS, as the main window's close button does: the user is asked about unsaved work first and may cancel. It happens after the current callback returns. Main thread only.
 /// @lua ecs.app.quit
@@ -1229,7 +1235,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSClipboard_GetData(const char *mimeType, SHUSl
 /// @brief Shows a file dialog. It does not wait: the description's Done function gets the answer later. Main thread only.
 /// @param plugin The plugin that asks.
 /// @param desc Description of the dialog. The core copies it.
-/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok, SHUResult_ErrPrivileges in a headless run, which shows no dialogs, or SHUResult_ErrAllocation.
 /// @lua ecs.dialog.show
 OPENECS_EXPORT SHUWUR SHUResult ECSDialog_Show(ECSPlugin plugin, const ECSDialogDesc *desc);
 
@@ -1239,7 +1245,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSDialog_Show(ECSPlugin plugin, const ECSDialog
 /// @param buttons Texts of the buttons, from left to right. Return presses the first unless the user chooses another, and Escape or closing the window presses the last.
 /// @param buttonCount Number of buttons, at least 1.
 /// @param retButton Position of the button the user pressed, starting at 0.
-/// @return SHUResult_Ok, or SHUResult_ErrInternal if it cannot be shown, such as while another dialog waits.
+/// @return SHUResult_Ok, SHUResult_ErrPrivileges in a headless run, which shows no dialogs, or SHUResult_ErrInternal if it cannot be shown, such as while another dialog waits.
 /// @lua ecs.dialog.showMessage
 OPENECS_EXPORT SHUWUR SHUResult ECSDialog_ShowMessage(const char *title, const char *message, const char *const *buttons, usz buttonCount, usz *retButton);
 
@@ -1371,6 +1377,7 @@ OPENECS_EXPORT void ECSSurface_Fill(ECSSurface *surface, i32 x, i32 y, i32 width
 
 /// @brief Gets the GPU device that OpenECS draws with: every GPU surface's texture is on it, and every OS window's renderer whose window the GPU can present to. A plugin draws into a GPU surface with it, through SDL's GPU API or its own renderer on the device. Main thread only.
 /// @return The SDL_GPUDevice, or nullptr without one. OpenECS owns it, and destroys it after every plugin's Destroy, so a plugin releases what it made on it there or earlier.
+/// @note The device is made when something first needs it, which a headless run (DESIGN 13.6) may never do, so a plugin asks for it when it first draws or makes a GPU object, not in its Init.
 /// @lua none: the gpu standard plugin draws into GPU surfaces from Lua
 OPENECS_EXPORT void *ECSGpu_GetDevice(void);
 

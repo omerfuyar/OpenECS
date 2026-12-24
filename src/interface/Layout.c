@@ -48,6 +48,7 @@ static struct
     bool frameNeeded;
     bool emptied; // the user closed the last panel of every workspace
     u32 lastRootID;
+    bool headless;                   // there are no workspaces, and none are made (DESIGN 13.6)
     ECSILayoutForgetFunction Forget; // the window's, or nullptr
     bool frozen;                     // panels and popups draw, while the frame walks the trees, so the layout must not change
 
@@ -1327,8 +1328,9 @@ static void ECSILayout_ReadSettings(void *data)
 
 #pragma endregion Source Only
 
-SHUResult ECSILayout_Initialize(void)
+SHUResult ECSILayout_Initialize(bool headless)
 {
+    LAYOUT.headless = headless;
     const ECSSettingDesc settings[] = {
         {.name = "ecs.tabRowHeight", .type = ECSSettingType_Number, .description = "Height of panel tab rows (in layout units)", .min = 12.0, .max = 100.0, .Changed = ECSILayout_ReadSettings},
         {.name = "ecs.dividerSize", .type = ECSSettingType_Number, .description = "Gap between split panels and at window edges (in layout units)", .min = 0.0, .max = 50.0, .Changed = ECSILayout_ReadSettings},
@@ -1342,6 +1344,11 @@ SHUResult ECSILayout_Initialize(void)
 
     ECSILayout_ReadSettings(nullptr);
     return SHUResult_Ok;
+}
+
+bool ECSILayout_IsHeadless(void)
+{
+    return LAYOUT.headless;
 }
 
 bool ECSILayout_Contains(SDL_FRect rect, f32 x, f32 y)
@@ -2499,6 +2506,12 @@ SHUResult ECSLayout_Open(ECSPlugin plugin, ECSPanel *retPanel, const char *type,
     if (!ECSILayout_CheckUnfrozen())
     {
         return SHUResult_ErrAssertion;
+    }
+
+    if (LAYOUT.headless)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Plugin '%s' opens a panel '%s', but a headless run has no panels.", ECSIPlugin_GetName(plugin), type);
+        return SHUResult_ErrPrivileges;
     }
 
     ECSIWorkspace *workspace = ECSILayout_GetCurrent();

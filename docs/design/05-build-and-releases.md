@@ -313,6 +313,8 @@ The standard plugins are in OpenECS-std (17.7). Their design is in [OpenECS-std 
 
 **Handle.** A token that stands for an object owned by someone else, so it can be passed around without exposing its inside.
 
+**Headless run.** A run of a tool without windows and panels, started with `--headless`, such as for a script (13.6).
+
 **Hit testing.** Finding which element is under a point, such as the pointer.
 
 **Input method.** Software that composes characters a keyboard cannot type directly, for languages such as Chinese or Japanese.

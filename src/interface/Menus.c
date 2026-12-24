@@ -583,6 +583,14 @@ static void ECSIMenus_Show(ECSIMenuEntry *entries, ECSPanel panel, f32 x, f32 y)
     ECSITooltips_Hide();
     MENUS.generation++;
     MENUS.entries = entries;
+
+    // the core's own menus open without a panel too, but a headless run has no window for them
+    if (ECSILayout_IsHeadless())
+    {
+        ECSIMenus_CloseFrom(0);
+        return;
+    }
+
     MENUS.anchor = (SDL_FRect){x, y, 0.0f, 0.0f};
     ECSIMenus_OpenLevel(entries, panel, MENUS.anchor);
 }

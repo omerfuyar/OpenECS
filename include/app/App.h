@@ -12,6 +12,7 @@ typedef struct ECSIArguments
     const char *preset;      // name or path of the preset
     const char *session;     // path of a session, or nullptr if the command line names none
     bool fresh;              // true to run with an empty temporary folder for OpenECS, removed at quit (DESIGN 13.6)
+    bool headless;           // true to run without windows and panels (DESIGN 13.6)
     const char *test;        // path of a test to run, or nullptr
     const char *definitions; // folder to write the definition files of the plugins' functions into, or nullptr
     bool install;            // add the preset's tool to the system's launcher, and exit

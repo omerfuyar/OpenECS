@@ -26,6 +26,7 @@
     "  " O "-p" R ", " O "--preset" R " " V "NAME" R "|" V "FILE" R "  Start from a preset name or file path. (default 'launcher')\n"    \
     "  " O "-s" R ", " O "--session" R " " V "FILE" R "      Open a saved tool session.\n"                                               \
     "  " O "-f" R ", " O "--fresh" R "             Start fresh with an empty temporary data folder, deleted on exit.\n"                  \
+    "  " O "-n" R ", " O "--headless" R "          Run without windows: the tool's services work, its panels are not made.\n"            \
     "  " O "-t" R ", " O "--test" R " " V "FILE" R "         Run a test script and exit.\n"                                              \
     "  " O "-d" R ", " O "--definitions" R " " V "DIR" R "   Write plugin interface and definition files into " V "DIR" R " and exit.\n" \
     "  " O "-i" R ", " O "--install" R "           Add the preset's tool to the system's launcher and exit.\n"                           \
@@ -48,6 +49,7 @@ static const ECSIOption OPENECS_OPTIONS[] = {
     {"-p", "--preset", true},
     {"-s", "--session", true},
     {"-f", "--fresh", false},
+    {"-n", "--headless", false},
     {"-t", "--test", true},
     {"-d", "--definitions", true},
     {"-i", "--install", false},
@@ -63,6 +65,7 @@ typedef enum ECSIOptionIndex
     ECSIOptionIndex_Preset,
     ECSIOptionIndex_Session,
     ECSIOptionIndex_Fresh,
+    ECSIOptionIndex_Headless,
     ECSIOptionIndex_Test,
     ECSIOptionIndex_Definitions,
     ECSIOptionIndex_Install,
@@ -142,6 +145,9 @@ static bool ECSIMain_ReadArguments(int argc, char **argv, ECSIArguments *retArgu
             break;
         case ECSIOptionIndex_Fresh:
             retArguments->fresh = true;
+            break;
+        case ECSIOptionIndex_Headless:
+            retArguments->headless = true;
             break;
         case ECSIOptionIndex_Test:
             retArguments->test = value;

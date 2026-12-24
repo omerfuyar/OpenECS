@@ -566,6 +566,12 @@ static usz ECSISession_GetCurrentWorkspace(const ECSValue *file)
 /// @brief Builds every workspace again from the file the tool started from, once the user has been asked about unsaved work. The plugins keep running, with their state.
 static void ECSISession_ResetBound(void)
 {
+    if (ECSILayout_IsHeadless())
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A headless run has no layout to reset.");
+        return;
+    }
+
     bool confirmed = ECSILayout_ConfirmCloseAll(false);
 
     // the file is read again, so a preset changed since the start is used; a session's workspaces take their keys from its preset again
@@ -594,12 +600,12 @@ static void ECSISession_ResetBound(void)
     SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "The layout is built again from '%s'.", SESSION.origin);
 }
 
-/// @brief Refuses to open a session or a preset during a test, which cannot restart.
+/// @brief Refuses to open a session or a preset during a test and in a headless run, which cannot restart.
 static bool ECSISession_CanOpen(void)
 {
     if (!SESSION.canOpen)
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A test starts from its preset alone, so it cannot open a session or a preset.");
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s, so it cannot open a session or a preset.", ECSILayout_IsHeadless() ? "A headless run ends with the tool it started" : "A test starts from its preset alone");
     }
 
     return SESSION.canOpen;
@@ -1440,6 +1446,12 @@ SHUResult ECSISession_Apply(const char *path, const ECSIPresetInfo *info)
 
     // plugins get their state before panels are created, so panels find their data
     ECSIPlugins_RestoreStates(ECSValue_GetTableField(info->file, "pluginState"));
+
+    if (ECSILayout_IsHeadless())
+    {
+        return SHUResult_Ok;
+    }
+
     SHU_ReturnResult(ECSISession_ReadWorkspaces(path, info->file));
     ECSILayout_ShowFirst(ECSISession_GetCurrentWorkspace(info->file));
     return SHUResult_Ok;
@@ -1588,6 +1600,13 @@ SHUResult ECSSession_Save(const char *path)
 {
     ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(path != nullptr, SHUResult_ErrAssertion);
+
+    // a session without a layout would take the place of one that has the user's
+    if (ECSILayout_IsHeadless())
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The session is not saved to '%s', as a headless run has no layout.", path);
+        return SHUResult_ErrPrivileges;
+    }
 
     ECSValue *session = nullptr;
     SHU_ReturnResult(ECSValue_Create(&session));

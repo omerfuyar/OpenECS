@@ -47,6 +47,7 @@ static struct
 
     // functions that other threads send to the main thread wait here until the loop runs them, at one step (DESIGN 3.3)
     SDL_Mutex *mainLock;
+    SDL_Condition *mainReady;  // a task came to an empty mainQueue
     ECSIMainTask *mainQueue;   // stb_ds array, guarded by mainLock
     ECSIMainTask *mainRunning; // stb_ds array of the tasks that run now, swapped with mainQueue so both keep their room; main thread only
     SDL_AtomicInt mainCount;   // the tasks in mainQueue, read without the lock
@@ -142,6 +143,7 @@ static SHUResult ECSITasks_Post(ECSPlugin plugin, u32 generation, ECSTaskFunctio
     SDL_LockMutex(TASKS.mainLock);
     arrput(TASKS.mainQueue, task);
     bool first = SDL_AddAtomicInt(&TASKS.mainCount, 1) == 0;
+    SDL_SignalCondition(TASKS.mainReady);
     SDL_UnlockMutex(TASKS.mainLock);
 
     // one wake is enough until the loop runs the queue
@@ -238,7 +240,9 @@ SHUResult ECSITasks_Initialize(ECSITasksEndThreadFunction EndThread)
     TASKS.ready = SDL_CreateCondition();
     TASKS.idle = SDL_CreateCondition();
     TASKS.mainLock = SDL_CreateMutex();
-    return TASKS.lock == nullptr || TASKS.ready == nullptr || TASKS.idle == nullptr || TASKS.mainLock == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
+    TASKS.mainReady = SDL_CreateCondition();
+    bool made = TASKS.lock != nullptr && TASKS.ready != nullptr && TASKS.idle != nullptr && TASKS.mainLock != nullptr && TASKS.mainReady != nullptr;
+    return made ? SHUResult_Ok : SHUResult_ErrAllocation;
 }
 
 void ECSITasks_RunMain(void)
@@ -269,6 +273,20 @@ void ECSITasks_RunMain(void)
 i32 ECSITasks_GetWait(void)
 {
     return SDL_GetAtomicInt(&TASKS.mainCount) != 0 ? 0 : -1;
+}
+
+void ECSITasks_Wait(i32 milliseconds)
+{
+    SDL_assert(SDL_IsMainThread());
+
+    SDL_LockMutex(TASKS.mainLock);
+
+    if (arrlenu(TASKS.mainQueue) == 0)
+    {
+        (void)SDL_WaitConditionTimeout(TASKS.mainReady, TASKS.mainLock, milliseconds);
+    }
+
+    SDL_UnlockMutex(TASKS.mainLock);
 }
 
 /// @brief Takes the waiting work of a plugin, or of every plugin for nullptr, out of the queue; the caller holds the lock.
@@ -398,7 +416,9 @@ void ECSITasks_Terminate(void)
     arrfree(TASKS.busy);
     arrfree(TASKS.mainQueue);
     arrfree(TASKS.mainRunning);
+    SDL_DestroyCondition(TASKS.mainReady);
     SDL_DestroyMutex(TASKS.mainLock);
+    TASKS.mainReady = nullptr;
     TASKS.mainLock = nullptr;
     SDL_DestroyCondition(TASKS.idle);
     SDL_DestroyCondition(TASKS.ready);
