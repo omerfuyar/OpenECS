@@ -316,6 +316,7 @@ void ECSIPopup_PostText(ECSPopup popup, const char *text, u32 modifiers)
 
 void ECSPopup_SetTextInput(ECSPopup popup, bool accept, f32 x, f32 y, f32 width, f32 height)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(popup != nullptr);
 
     popup->textInput = accept && popup->desc.type == ECSPopupType_Menu;
@@ -372,6 +373,7 @@ SHUResult ECSIPopup_OpenCore(ECSPanel panel, ECSPopup *retPopup, const ECSPopupD
 
 SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *desc)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(retPopup != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
@@ -381,6 +383,7 @@ SHUResult ECSPopup_Open(ECSPanel panel, ECSPopup *retPopup, const ECSPopupDesc *
 
 SHUResult ECSPopup_OpenFrom(ECSPopup parent, ECSPopup *retPopup, const ECSPopupDesc *desc)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(parent != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(retPopup != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
@@ -390,6 +393,7 @@ SHUResult ECSPopup_OpenFrom(ECSPopup parent, ECSPopup *retPopup, const ECSPopupD
 
 void ECSPopup_Close(ECSPopup *popup)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(popup != nullptr);
 
     ECSPopup closing = *popup;
@@ -434,6 +438,7 @@ void ECSPopup_Close(ECSPopup *popup)
 
 void ECSPopup_Redraw(ECSPopup popup)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(popup != nullptr);
 
     popup->needsDraw = true;
@@ -441,6 +446,7 @@ void ECSPopup_Redraw(ECSPopup popup)
 
 void ECSPopup_SetSize(ECSPopup popup, f32 width, f32 height)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(popup != nullptr);
 
     popup->desc.width = width > 0.0f ? width : popup->desc.width;
@@ -450,6 +456,7 @@ void ECSPopup_SetSize(ECSPopup popup, f32 width, f32 height)
 
 SHUResult ECSPopup_SetItems(ECSPopup popup, const ECSPopupItem *items, usz count)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(popup != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(items != nullptr || count == 0, SHUResult_ErrAssertion);
 

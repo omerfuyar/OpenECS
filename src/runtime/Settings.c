@@ -247,10 +247,15 @@ static void ECSISetting_Free(ECSISetting *setting)
     SDL_free(setting);
 }
 
-/// @brief Sets a new setting's default from its description.
+/// @brief Sets a new setting's default from its description, whose choices the setting has already.
 static SHUResult ECSISetting_SetDefault(ECSISetting *setting, const ECSSettingDesc *desc)
 {
     SHU_ReturnResult(ECSValue_Create(&setting->defaultValue));
+
+    if (desc->defaultValue != nullptr)
+    {
+        return ECSValue_Copy(setting->defaultValue, desc->defaultValue);
+    }
 
     switch (desc->type)
     {
@@ -266,42 +271,12 @@ static SHUResult ECSISetting_SetDefault(ECSISetting *setting, const ECSSettingDe
     case ECSSettingType_String:
     case ECSSettingType_Path:
     case ECSSettingType_Folder:
-        return ECSValue_SetString(setting->defaultValue, desc->defaultString == nullptr ? "" : desc->defaultString);
     case ECSSettingType_Key:
     case ECSSettingType_Color:
-        SHU_ReturnResult(ECSValue_SetString(setting->defaultValue, desc->defaultString == nullptr ? "" : desc->defaultString));
-
-        // a core setting's default comes from the core's settings file, and is checked there
-        if (desc->defaultString != nullptr && !ECSISetting_Check(setting, setting->defaultValue))
-        {
-            (void)ECS_Check(nullptr, false, "The default of setting '%s' must be %s.", desc->name, OPENECS_SETTING_TYPE_TEXTS[desc->type]);
-            return SHUResult_ErrAssertion;
-        }
-
-        return SHUResult_Ok;
+        return ECSValue_SetString(setting->defaultValue, desc->defaultString == nullptr ? "" : desc->defaultString);
     case ECSSettingType_Choice:
-        for (const char *const *choice = desc->choices; *choice != nullptr; choice++)
-        {
-            char *copy = SDL_strdup(*choice);
-
-            if (copy == nullptr)
-            {
-                return SHUResult_ErrAllocation;
-            }
-
-            arrput(setting->choices, copy);
-        }
-
         // the first choice is the default if the description names none
-        SHU_ReturnResult(ECSValue_SetString(setting->defaultValue, desc->defaultString == nullptr ? setting->choices[0] : desc->defaultString));
-
-        if (!ECSISetting_Check(setting, setting->defaultValue))
-        {
-            (void)ECS_Check(nullptr, false, "The default of setting '%s' is not one of its choices.", desc->name);
-            return SHUResult_ErrAssertion;
-        }
-
-        return SHUResult_Ok;
+        return ECSValue_SetString(setting->defaultValue, desc->defaultString == nullptr ? setting->choices[0] : desc->defaultString);
     case ECSSettingType_List:
     case ECSSettingType_Table:
         ECSValue_SetTable(setting->defaultValue);
@@ -317,10 +292,22 @@ static bool ECSISettings_IsLimited(const ECSSettingDesc *desc)
     return (desc->min != 0.0 || desc->max != 0.0) && !(SDL_isinf(desc->min) && SDL_isinf(desc->max));
 }
 
-/// @brief Finds what is wrong with the limits and the step of a setting's description (DESIGN 12.1).
+/// @brief Finds what is wrong with the type, the choices, the limits and the step of a setting's description (DESIGN 12.1).
 /// @return The problem, for a message, or nullptr if there is none.
-static const char *ECSISettings_FindLimitProblem(const ECSSettingDesc *desc)
+static const char *ECSISettings_FindProblem(const ECSSettingDesc *desc)
 {
+    if ((u32)desc->type > ECSSettingType_Folder)
+    {
+        return "its type is none of ECSSettingType's";
+    }
+
+    bool hasChoices = desc->choices != nullptr && desc->choices[0] != nullptr;
+
+    if ((desc->type == ECSSettingType_Choice) != hasChoices)
+    {
+        return hasChoices ? "only a choice has choices" : "a choice needs choices";
+    }
+
     bool limited = ECSISettings_IsLimited(desc);
 
     if (desc->type != ECSSettingType_Integer && desc->type != ECSSettingType_Number)
@@ -344,27 +331,19 @@ static const char *ECSISettings_FindLimitProblem(const ECSSettingDesc *desc)
 }
 
 /// @brief Declares a setting for the core or a plugin; the caller has checked the name.
-/// @param defaultValue The default as a value, or nullptr to take it from the description.
-static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *desc, const ECSValue *defaultValue)
+static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *desc)
 {
-    if (desc->type > ECSSettingType_Folder || (desc->type == ECSSettingType_Choice && (desc->choices == nullptr || desc->choices[0] == nullptr)))
+    if (!ECS_Check(nullptr, shget(SETTINGS.settings, desc->name) == nullptr, "Setting '%s' is already declared.", desc->name))
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s' has an invalid type or no choices.", desc->name);
-        return SHUResult_ErrBadData;
+        return SHUResult_ErrAssertion;
     }
 
-    const char *problem = ECSISettings_FindLimitProblem(desc);
+    const char *problem = ECSISettings_FindProblem(desc);
 
     if (problem != nullptr)
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s' is not declared: %s.", desc->name, problem);
-        return SHUResult_ErrBadData;
-    }
-
-    if (shget(SETTINGS.settings, desc->name) != nullptr)
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s' is already declared.", desc->name);
-        return SHUResult_ErrBadData;
+        (void)ECS_Check(nullptr, false, "Setting '%s' is not declared: %s.", desc->name, problem);
+        return SHUResult_ErrAssertion;
     }
 
     ECSISetting *setting = SDL_calloc(1, sizeof(ECSISetting));
@@ -392,21 +371,31 @@ static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *des
         return SHUResult_ErrAllocation;
     }
 
+    for (usz i = 0; desc->choices != nullptr && desc->choices[i] != nullptr; i++)
+    {
+        char *choice = SDL_strdup(desc->choices[i]);
+
+        if (choice == nullptr)
+        {
+            ECSISetting_Free(setting);
+            return SHUResult_ErrAllocation;
+        }
+
+        arrput(setting->choices, choice);
+    }
+
     SHU_ReturnResult(ECSISetting_SetDefault(setting, desc), ECSISetting_Free(setting););
 
-    // a number's default from the description is checked too, as one that gives none is 0, which the limits may leave out
-    if ((defaultValue != nullptr || setting->limited) && !ECSISetting_Check(setting, defaultValue != nullptr ? defaultValue : setting->defaultValue))
+    // a key or a colour without a default is empty, which is neither; a number without one is 0, which its limits may leave out
+    bool empty = desc->defaultValue == nullptr && desc->defaultString == nullptr && (desc->type == ECSSettingType_Key || desc->type == ECSSettingType_Color);
+
+    if (!empty && !ECSISetting_Check(setting, setting->defaultValue))
     {
         char rule[OPENECS_SETTING_RULE_SIZE];
         ECSISetting_WriteRule(setting, cs(rule, sizeof(rule)));
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The default of setting '%s' must be %s.", desc->name, rule);
+        (void)ECS_Check(nullptr, false, "The default of setting '%s' must be %s.", desc->name, rule);
         ECSISetting_Free(setting);
-        return SHUResult_ErrBadData;
-    }
-
-    if (defaultValue != nullptr)
-    {
-        SHU_ReturnResult(ECSValue_Copy(setting->defaultValue, defaultValue), ECSISetting_Free(setting););
+        return SHUResult_ErrAssertion;
     }
 
     shput(SETTINGS.settings, setting->name, setting);
@@ -880,6 +869,7 @@ static void ECSISettings_ParseColors(void)
 
 bool ECSColor_Parse(const char *text, ECSColor *retColor)
 {
+    ECSILog_CheckMainThread(false);
     ECSILog_Check(text != nullptr, false);
     ECSILog_Check(retColor != nullptr, false);
 
@@ -991,7 +981,9 @@ SHUResult ECSISettings_DeclareCore(const ECSSettingDesc *desc)
         return SHUResult_ErrBadData;
     }
 
-    return ECSISettings_Declare(nullptr, desc, value);
+    ECSSettingDesc valued = *desc;
+    valued.defaultValue = value;
+    return ECSISettings_Declare(nullptr, &valued);
 }
 
 void ECSISettings_RemovePlugin(ECSPlugin plugin)
@@ -1082,16 +1074,9 @@ const ECSValue *ECSISettings_GetPlugins(void)
 
 SHUResult ECSSetting_Declare(ECSPlugin plugin, const ECSSettingDesc *desc)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
-
-    return ECSISettings_DeclarePlugin(plugin, desc, nullptr);
-}
-
-SHUResult ECSISettings_DeclarePlugin(ECSPlugin plugin, const ECSSettingDesc *desc, const ECSValue *defaultValue)
-{
-    SDL_assert(plugin != nullptr);
-    SDL_assert(desc != nullptr);
 
     // the description gives the local name, and the setting is known by its full name
     char *name = nullptr;
@@ -1099,13 +1084,14 @@ SHUResult ECSISettings_DeclarePlugin(ECSPlugin plugin, const ECSSettingDesc *des
 
     ECSSettingDesc named = *desc;
     named.name = name;
-    SHUResult result = ECSISettings_Declare(plugin, &named, defaultValue);
+    SHUResult result = ECSISettings_Declare(plugin, &named);
     SDL_free(name);
     return result;
 }
 
 const ECSValue *ECSSetting_Get(const char *name)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(name != nullptr, nullptr);
 
     ECSISetting *setting = ECSISettings_Find(name);
@@ -1225,6 +1211,7 @@ static SHUResult ECSISettings_MakeUserFiles(void)
 
 SHUResult ECSSetting_Set(const char *name, const ECSValue *value)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
 
     ECSISetting *setting = ECSISettings_Find(name);
@@ -1288,6 +1275,7 @@ SHUResult ECSSetting_Set(const char *name, const ECSValue *value)
 
 SHUResult ECSSetting_SetForRun(const char *name, const ECSValue *value)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
 
     ECSISetting *setting = ECSISettings_Find(name);
@@ -1393,6 +1381,7 @@ SHUResult ECSISettings_SetKey(const char *scope, const char *key, const ECSValue
 
 SHUResult ECSSetting_List(ECSValue *retList)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
 
     ECSValue_SetTable(retList);
@@ -1409,6 +1398,7 @@ SHUResult ECSSetting_List(ECSValue *retList)
 
 SHUResult ECSSetting_Explain(const char *name, ECSValue *retExplanation)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(retExplanation != nullptr, SHUResult_ErrAssertion);
 

@@ -380,7 +380,7 @@ void ECSIEvents_WatchValue(ECSValue *const *value)
 
 SHUResult ECSEvent_Declare(ECSPlugin plugin, const char *name, const char *description)
 {
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr && description != nullptr, SHUResult_ErrAssertion);
 
@@ -393,7 +393,7 @@ SHUResult ECSEvent_Declare(ECSPlugin plugin, const char *name, const char *descr
 
 SHUResult ECSEvent_Emit(ECSPlugin plugin, const char *name, const ECSValue *value)
 {
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
 
@@ -410,13 +410,18 @@ SHUResult ECSEvent_Emit(ECSPlugin plugin, const char *name, const ECSValue *valu
 
 SHUResult ECSEvent_Subscribe(ECSPlugin plugin, ECSSubscription *retSubscription, const char *name, ECSEventFunction function, void *data)
 {
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(retSubscription != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(function != nullptr, SHUResult_ErrAssertion);
+
     return ECSIEvents_Subscribe(plugin, retSubscription, name, function, nullptr, data);
 }
 
 void ECSEvent_Unsubscribe(ECSSubscription *subscription)
 {
-    ECSILog_Check(SDL_IsMainThread());
+    ECSILog_CheckMainThread();
     ECSILog_Check(subscription != nullptr);
 
     if (*subscription != nullptr)
@@ -583,11 +588,18 @@ void ECSIEvents_StopTimersOfPlugin(ECSPlugin plugin)
 
 SHUResult ECSTimer_Start(ECSPlugin plugin, ECSTimer *retTimer, f64 seconds, bool repeat, ECSTimerFunction function, void *data)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(retTimer != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(seconds > 0.0 || (seconds == 0.0 && !repeat), SHUResult_ErrAssertion);
+    ECSILog_Check(function != nullptr, SHUResult_ErrAssertion);
+
     return ECSIEvents_StartTimer(plugin, retTimer, seconds, repeat, function, nullptr, data);
 }
 
 void ECSTimer_Stop(ECSTimer *timer)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(timer != nullptr);
 
     // the handle is cleared first, as stopping may free the memory that holds it, such as a Lua timer's; a timer that ended stops nothing

@@ -1510,6 +1510,7 @@ void ECSISession_Terminate(void)
 
 SHUResult ECSSession_Open(const char *path)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(path != nullptr, SHUResult_ErrAssertion);
 
     if (!ECSISession_CanOpen())
@@ -1522,6 +1523,7 @@ SHUResult ECSSession_Open(const char *path)
 
 SHUResult ECSSession_OpenPreset(const char *nameOrPath)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(nameOrPath != nullptr, SHUResult_ErrAssertion);
 
     if (!ECSISession_CanOpen())
@@ -1538,6 +1540,7 @@ SHUResult ECSSession_OpenPreset(const char *nameOrPath)
 
 SHUResult ECSSession_ListPresets(ECSValue *retList)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
 
     // the user's presets first, so they win over first-party presets of the same name
@@ -1555,6 +1558,7 @@ SHUResult ECSSession_ListPresets(ECSValue *retList)
 
 SHUResult ECSSession_Save(const char *path)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(path != nullptr, SHUResult_ErrAssertion);
 
     ECSValue *session = nullptr;

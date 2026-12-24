@@ -128,6 +128,7 @@ void ECSITooltips_Terminate(void)
 
 SHUResult ECSPanel_ShowTooltip(ECSPanel panel, f32 x, f32 y, f32 height, const char *text, const char *keys)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
 
     if (text == nullptr && keys == nullptr)
@@ -141,6 +142,7 @@ SHUResult ECSPanel_ShowTooltip(ECSPanel panel, f32 x, f32 y, f32 height, const c
 
 SHUResult ECSPopup_ShowTooltip(ECSPopup popup, f32 x, f32 y, f32 height, const char *text, const char *keys)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(popup != nullptr, SHUResult_ErrAssertion);
 
     if ((text == nullptr && keys == nullptr) || popup->desc.type == ECSPopupType_Tooltip)
@@ -164,6 +166,7 @@ SHUResult ECSPopup_ShowTooltip(ECSPopup popup, f32 x, f32 y, f32 height, const c
 
 void ECSPanel_HideTooltip(ECSPanel panel)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(panel != nullptr);
 
     if (TOOLTIPS.popup != nullptr && !TOOLTIPS.core && TOOLTIPS.popup->panel == panel)
@@ -174,6 +177,7 @@ void ECSPanel_HideTooltip(ECSPanel panel)
 
 void ECSPopup_HideTooltip(ECSPopup popup)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(popup != nullptr);
 
     ECSITooltips_PopupClosed(popup);

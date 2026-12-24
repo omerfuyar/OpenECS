@@ -24,6 +24,8 @@
 #define OPENECS_TEST_PRESET "launcher"
 /// @brief Pointer moves that test.drag makes between its press and its release.
 #define OPENECS_TEST_DRAG_STEPS 4
+/// @brief How long test.waitUntil waits at most, in nanoseconds, before it asks a function again that let the program run itself.
+#define OPENECS_TEST_ASK_AGAIN SDL_MS_TO_NS(10)
 
 static struct
 {
@@ -31,6 +33,7 @@ static struct
     int threadReference;        // registry reference that keeps the coroutine alive
     bool started;               // false until the run function is first resumed
     int yielded;                // the values the test's step yielded, which its function gives back when the test goes on
+    u64 steps;                  // how often the test went on
     bool failed;                // true when the test failed
     bool resuming;              // the test's own code runs, so a dialog it opens cannot wait for it
     bool ended;                 // the test has ended, so the program stops, even when it ended while a dialog waited
@@ -68,7 +71,7 @@ static struct
 /// @brief The functions of the test table that are written in Lua, which the chunk adds to the table it is given:
 /// test.match compares by contents and names the path of the first difference; test.choose runs a menu's entry with the keys, as the user does.
 static const char OPENECS_TEST_LUA[] =
-    "local test, clock, pass = ...\n"
+    "local test, clock, steps, pass = ...\n"
     "local format = string.format\n"
     "local function show(value)\n"
     "  if type(value) == 'string' then return format('%q', value) end\n"
@@ -127,13 +130,14 @@ static const char OPENECS_TEST_LUA[] =
     "  if type(done) ~= 'function' then error('test.waitUntil takes a function', 2) end\n"
     "  seconds = seconds or 10\n"
     "  if type(seconds) ~= 'number' or seconds < 0 then error('test.waitUntil takes seconds that are not negative', 2) end\n"
-    "  local deadline = clock() + seconds\n"
+    "  local deadline, asked = clock() + seconds, steps()\n"
     "  local value = done()\n"
     "  while not value do\n"
     "    if clock() >= deadline then\n"
     "      error(format('%swaited %g seconds in vain', message and message .. ': ' or '', seconds), 2)\n"
     "    end\n"
-    "    pass(deadline)\n"
+    "    pass(deadline, steps() ~= asked)\n"
+    "    asked = steps()\n"
     "    value = done()\n"
     "  end\n"
     "  return value\n"
@@ -722,13 +726,23 @@ static int ECSITest_Clock(lua_State *state)
     return 1;
 }
 
-/// @brief pass(deadline), for test.waitUntil: lets the program run one pass of the loop, which runs when something happens, such as input, a
-/// timer or finished background work, or at the deadline, a time of clock().
+/// @brief steps(), for test.waitUntil: how often the test went on, so a change tells that the function it asked let the program run itself.
+static int ECSITest_Steps(lua_State *state)
+{
+    lua_pushnumber(state, (lua_Number)TEST.steps);
+    return 1;
+}
+
+/// @brief pass(deadline, soon), for test.waitUntil: lets the program run one pass of the loop, which runs when something happens, such as input, a
+/// timer or finished background work, or at the deadline, a time of clock(). With soon, it runs in OPENECS_TEST_ASK_AGAIN at the latest.
 static int ECSITest_Pass(lua_State *state)
 {
     lua_Number deadline = luaL_checknumber(state, 1);
     // never 0, which means that the test does not wait until something
-    TEST.untilTicks = SDL_max((u64)(deadline * (lua_Number)SDL_NS_PER_SECOND), (u64)1);
+    u64 until = SDL_max((u64)(deadline * (lua_Number)SDL_NS_PER_SECOND), (u64)1);
+
+    // what test.call gives is from before the pass that it lets run, and what happened in that pass does not wake the loop again
+    TEST.untilTicks = lua_toboolean(state, 2) ? SDL_min(until, SDL_GetTicksNS() + OPENECS_TEST_ASK_AGAIN) : until;
     return lua_yield(state, 0);
 }
 
@@ -832,9 +846,11 @@ static int ECSITest_Panel(lua_State *state)
         lua_setfield(state, -2, "badgeColor");
     }
 
+    // what the panel's place shows (DESIGN 9.10)
     if (panel->fault != nullptr || panel->type == nullptr)
     {
-        lua_pushstring(state, panel->fault != nullptr ? panel->fault : "the panel's type is missing");
+        const char *why = panel->fault != nullptr ? panel->fault : ECSIPlugins_GetMisuse(panel->typeName);
+        lua_pushstring(state, why != nullptr ? why : "the panel's type is missing");
         lua_setfield(state, -2, "fault");
     }
 
@@ -1413,9 +1429,10 @@ static SHUResult ECSITest_PushTable(lua_State *state)
 
     lua_pushvalue(state, -2);
     lua_pushcfunction(state, ECSITest_Clock);
+    lua_pushcfunction(state, ECSITest_Steps);
     lua_pushcfunction(state, ECSITest_Pass);
 
-    if (ECSILua_Call(state, 3, 0))
+    if (ECSILua_Call(state, 4, 0))
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The test's Lua functions do not load: %s", lua_tostring(state, -1));
         lua_pop(state, 2);
@@ -1679,6 +1696,7 @@ bool ECSITest_Step(void)
     // frames were drawn while the test waited, so its next pixel is read from a new one
     ECSIWindow_ForgetPixels();
     TEST.untilTicks = 0;
+    TEST.steps++;
     TEST.resuming = true;
     int status = lua_resume(TEST.thread, state, TEST.started ? TEST.yielded : 1);
     TEST.resuming = false;

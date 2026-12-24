@@ -563,6 +563,8 @@ static void ECSIMenus_Run(usz level, usz index)
 
 const char *ECSMenu_GetSearch(void)
 {
+    ECSILog_CheckMainThread(nullptr);
+
     return MENUS.ran;
 }
 
@@ -1560,7 +1562,7 @@ static SHUResult ECSIMenus_PutItem(ECSPlugin plugin, const ECSMenuItemDesc *desc
 SHUResult ECSIMenus_AddItem(ECSPlugin plugin, const ECSMenuItemDesc *desc, void (*Destroy)(void *data))
 {
     ECSILog_Check(plugin != nullptr && desc != nullptr, SHUResult_ErrAssertion);
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
 
     if (!ECS_Check(nullptr, desc->menu != nullptr && desc->menu[0] != '\0', "A menu's item names its menu.") ||
         !ECS_Check(nullptr, (desc->function != nullptr) != (desc->Entries != nullptr), "An item of the menu '%s' runs a function or gives entries, one of the two.", desc->menu))
@@ -1587,6 +1589,8 @@ SHUResult ECSIMenus_AddItem(ECSPlugin plugin, const ECSMenuItemDesc *desc, void 
 
 SHUResult ECSMenu_Add(ECSPlugin plugin, const ECSMenuItemDesc *desc)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+
     return ECSIMenus_AddItem(plugin, desc, nullptr);
 }
 
@@ -1789,6 +1793,7 @@ void ECSIMenus_RemovePlugin(ECSPlugin plugin)
 
 bool ECSPanel_FindTitleButton(ECSPanel panel, const char *function, f32 *retX, f32 *retY, f32 *retWidth, f32 *retHeight)
 {
+    ECSILog_CheckMainThread(false);
     ECSILog_Check(panel != nullptr && function != nullptr && retX != nullptr && retY != nullptr && retWidth != nullptr && retHeight != nullptr, false);
 
     ECSPanelPlace place = {0};
@@ -2599,11 +2604,15 @@ static SHUResult ECSIMenus_OpenForPanel(ECSPanel panel, const ECSMenuEntry *entr
 
 SHUResult ECSPanel_OpenMenu(ECSPanel panel, const ECSMenuEntry *entries, usz count)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+
     return ECSIMenus_OpenForPanel(panel, entries, count, false, 0.0f, 0.0f);
 }
 
 SHUResult ECSPanel_OpenMenuAt(ECSPanel panel, const ECSMenuEntry *entries, usz count, f32 x, f32 y)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+
     return ECSIMenus_OpenForPanel(panel, entries, count, true, x, y);
 }
 

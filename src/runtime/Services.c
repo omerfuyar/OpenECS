@@ -4509,6 +4509,7 @@ void ECSIServices_EndSurface(ECSSurface *surface)
 
 SHUResult ECSSurface_OnDrawn(ECSSurface *surface, ECSSurfaceDrawnFunction Drawn, void *data)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(surface != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(Drawn != nullptr, SHUResult_ErrAssertion);
 
@@ -4766,7 +4767,7 @@ SHUResult ECSIServices_PushFunction(ECSPlugin plugin, const char *name, const ch
 
 SHUResult ECSService_RegisterFunction(ECSPlugin plugin, const char *name, ECSFunction function, const char *signature, const char *description)
 {
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(function != nullptr, SHUResult_ErrAssertion);
@@ -4987,7 +4988,7 @@ const char *ECSIServices_GetDescription(const char *name)
 
 SHUResult ECSHandle_AddMethod(ECSPlugin plugin, const char *type, const char *method, const char *function)
 {
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(method != nullptr, SHUResult_ErrAssertion);
@@ -5057,6 +5058,7 @@ SHUResult ECSHandle_AddMethod(ECSPlugin plugin, const char *type, const char *me
 
 SHUResult ECSStruct_Register(ECSPlugin plugin, const char *name, const char *fields)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(fields != nullptr, SHUResult_ErrAssertion);
@@ -5079,6 +5081,7 @@ static void ECSIStructs_SetMethod(lua_State *state, const ECSIStructType *type, 
 
 SHUResult ECSStruct_AddMethod(ECSPlugin plugin, const char *type, const char *method, const char *function)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(method != nullptr, SHUResult_ErrAssertion);
@@ -5200,7 +5203,7 @@ void ECSIServices_PushLuaHandleValue(ECSPlugin plugin, const char *name, int ind
 
 SHUResult ECSHandle_RegisterType(ECSPlugin plugin, const char *name, ECSHandleDestroyFunction Destroy)
 {
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
 
@@ -5213,7 +5216,7 @@ SHUResult ECSHandle_RegisterType(ECSPlugin plugin, const char *name, ECSHandleDe
 
 void ECSHandle_Forget(void *object)
 {
-    ECSILog_Check(SDL_IsMainThread());
+    ECSILog_CheckMainThread();
     ECSILog_Check(object != nullptr);
 
     ECSIServices_DropObject(object);
@@ -5221,7 +5224,7 @@ void ECSHandle_Forget(void *object)
 
 void ECSHandle_Free(ECSPlugin plugin, const char *type, void *object)
 {
-    ECSILog_Check(SDL_IsMainThread());
+    ECSILog_CheckMainThread();
     ECSILog_Check(plugin != nullptr);
     ECSILog_Check(type != nullptr);
     ECSILog_Check(object != nullptr);
@@ -5240,7 +5243,7 @@ void ECSHandle_Free(ECSPlugin plugin, const char *type, void *object)
 
 SHUResult ECSService_GetFunction(ECSPlugin plugin, ECSFunction *retFunction, const char *name, const char *signature)
 {
-    ECSILog_Check(SDL_IsMainThread(), SHUResult_ErrAssertion);
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(retFunction != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
@@ -5253,7 +5256,8 @@ SHUResult ECSService_GetFunction(ECSPlugin plugin, ECSFunction *retFunction, con
 
 void ECSService_ReleaseCallback(ECSFunction callback)
 {
-    ECSILog_Check(SDL_IsMainThread());
+    ECSILog_CheckMainThread();
+
     void *code = nullptr;
     SDL_memcpy(&code, &callback, sizeof(code));
 

@@ -685,6 +685,7 @@ static SHUResult ECSIApp_WritePluginDefinitions(ECSPlugin plugin, void *data)
 
 const char *ECSPath_GetKnown(ECSKnownPath path)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(path >= 0 && path < ECSKnownPath_Count, nullptr);
 
     switch (path)
@@ -708,6 +709,7 @@ const char *ECSPath_GetKnown(ECSKnownPath path)
 
 SHUResult ECSApp_OpenURL(const char *url)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(url != nullptr, SHUResult_ErrAssertion);
 
     // a test opens no program of the system's, which would outlive it
@@ -728,6 +730,8 @@ SHUResult ECSApp_OpenURL(const char *url)
 
 void ECSApp_Quit(void)
 {
+    ECSILog_CheckMainThread();
+
     // the main loop asks about unsaved work, as when the system or the main window's close button asks to quit
     SDL_Event event = {.type = SDL_EVENT_QUIT};
     SDL_PushEvent(&event);
@@ -1037,6 +1041,8 @@ int ECSIApp_Clean(const ECSIArguments *arguments)
 
 bool ECSApp_IsFresh(void)
 {
+    ECSILog_CheckMainThread(false);
+
     return APP.fresh;
 }
 
@@ -1352,6 +1358,18 @@ static void ECSIApp_ReloadPlugin(const char *name)
     arrput(APP.waiting, ((typeof(*APP.waiting)){.name = copy, .group = names}));
 }
 
+/// @brief Frees requests to change plugins, once they are carried out, or when the program ends before that.
+static void ECSIApp_FreePluginRequests(typeof(APP.pluginRequests) requests)
+{
+    for (usz i = 0; i < arrlenu(requests); i++)
+    {
+        SDL_free(requests[i].name);
+        SDL_free(requests[i].misuse);
+    }
+
+    arrfree(requests);
+}
+
 /// @brief Makes the changes to plugins that were asked for during the pass, now that no plugin's code runs.
 static void ECSIApp_ChangePlugins(void)
 {
@@ -1373,12 +1391,9 @@ static void ECSIApp_ChangePlugins(void)
         {
             ECSIApp_DisablePlugin(requests[i].name, requests[i].misuse);
         }
-
-        SDL_free(requests[i].name);
-        SDL_free(requests[i].misuse);
     }
 
-    arrfree(requests);
+    ECSIApp_FreePluginRequests(requests);
 }
 
 /// @brief Asks for a plugin to be enabled, disabled or reloaded when the current pass of the main loop ends.
@@ -1399,17 +1414,25 @@ static SHUResult ECSIApp_RequestPlugin(const char *name, bool enable, bool reloa
 
 SHUResult ECSPlugins_Enable(const char *name)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+
     return ECSIApp_RequestPlugin(name, true, false);
 }
 
 SHUResult ECSPlugins_Disable(const char *name)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+
     return ECSIApp_RequestPlugin(name, false, false);
 }
 
 SHUResult ECSPlugins_Reload(const char *name)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+
     return ECSIApp_RequestPlugin(name, false, true);
 }
 
@@ -1460,6 +1483,7 @@ static void ECSIApp_ReadReloadSettings(void *data)
 
 SHUResult ECSPlugins_List(ECSValue *retList)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
     return ECSIPlugins_List(APP.pluginFolders, APP.pluginOrigins, APP.pluginFolderCount, retList);
 }
@@ -1618,12 +1642,8 @@ ECSIRestart ECSIApp_Stop(void)
     SDL_free(APP.logFile);
     SDL_free(APP.firstPartyPlugins);
 
-    for (usz i = 0; i < arrlenu(APP.pluginRequests); i++)
-    {
-        SDL_free(APP.pluginRequests[i].name);
-    }
-
-    arrfree(APP.pluginRequests);
+    ECSIApp_FreePluginRequests(APP.pluginRequests);
+    APP.pluginRequests = nullptr;
 
     for (usz i = 0; i < arrlenu(APP.waiting); i++)
     {

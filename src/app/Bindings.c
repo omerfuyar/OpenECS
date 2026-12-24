@@ -155,13 +155,17 @@ static int ECSIBindings_PushFilled(lua_State *state, SHUResult (*Fill)(ECSValue 
     return 1;
 }
 
-/// @brief Reads a number field of the table at an index, or a default if it is missing.
-static f64 ECSIBindings_GetOptionalNumberField(lua_State *state, int index, const char *name, f64 fallback)
+/// @brief Tells whether the value at an index is a table with a field of a type.
+static bool ECSIBindings_HasField(lua_State *state, int index, const char *name, int type)
 {
-    lua_getfield(state, index, name);
-    f64 number = lua_isnil(state, -1) ? fallback : ECSILua_CheckNumber(state, -1);
+    if (!lua_istable(state, index))
+    {
+        return false;
+    }
+
+    bool found = lua_getfield(state, index, name) == type;
     lua_pop(state, 1);
-    return number;
+    return found;
 }
 
 #pragma region Settings
@@ -184,80 +188,53 @@ static void ECSIBindings_SettingChanged(void *data)
 static int ECSIBindings_SettingDeclare(lua_State *state)
 {
     ECSILua_CheckType(state, 1, LUA_TTABLE);
-    ECSILuaListener *listener = nullptr;
+    ECSPlugin plugin = ECSIBindings_GetPlugin(state);
 
-    // the listener is made first, because the checks below may raise errors and leave nothing to free but it
-    if (lua_getfield(state, 1, "changed") == LUA_TFUNCTION)
-    {
-        lua_getfield(state, 1, "name");
-        listener = SDL_calloc(1, sizeof(ECSILuaListener));
-        char *name = nullptr;
-        SHUResult made = listener == nullptr ? SHUResult_ErrAllocation : ECSIPlugin_MakeFullName(ECSIBindings_GetPlugin(state), ECSILua_OptString(state, -1, ""), &name);
-
-        if (made)
-        {
-            SDL_free(listener);
-            ECSIServices_Raise(state, made, "the setting needs a local name, without the plugin's name");
-        }
-
-        lua_pop(state, 1);
-        listener->plugin = ECSIBindings_GetPlugin(state);
-        listener->name = name;
-        listener->function = luaL_ref(state, LUA_REGISTRYINDEX);
-        arrput(BINDINGS.listeners, listener);
-    }
-    else
-    {
-        lua_pop(state, 1);
-    }
-
-    lua_getfield(state, 1, "hidden");
-    bool hidden = lua_toboolean(state, -1) != 0;
-    lua_pop(state, 1);
-
-    lua_getfield(state, 1, "name");
-    lua_getfield(state, 1, "type");
-    lua_getfield(state, 1, "description");
-    lua_getfield(state, 1, "choices");
-    lua_getfield(state, 1, "default");
-
+    // every field is checked before anything is allocated, as a misuse raises an error
     ECSSettingDesc desc = {
-        .name = ECSILua_CheckString(state, -5),
-        .type = (ECSSettingType)ECSILua_CheckOption(state, -4, nullptr, OPENECS_BINDINGS_SETTING_TYPES),
-        .description = ECSILua_OptString(state, -3, ""),
-        .hidden = hidden,
+        .name = ECSILua_CheckStringField(state, 1, "name"),
+        .type = (ECSSettingType)ECSILua_CheckOptionField(state, 1, "type", nullptr, OPENECS_BINDINGS_SETTING_TYPES),
+        .description = ECSILua_OptStringField(state, 1, "description", ""),
+        .hidden = ECSILua_OptBoolField(state, 1, "hidden", false),
         // a side that is not given is open
-        .min = ECSIBindings_GetOptionalNumberField(state, 1, "min", -INFINITY),
-        .max = ECSIBindings_GetOptionalNumberField(state, 1, "max", INFINITY),
-        .step = ECSIBindings_GetOptionalNumberField(state, 1, "step", 0.0),
-        .Changed = listener == nullptr ? nullptr : ECSIBindings_SettingChanged,
-        .data = listener,
+        .min = ECSILua_OptNumberField(state, 1, "min", -INFINITY),
+        .max = ECSILua_OptNumberField(state, 1, "max", INFINITY),
+        .step = ECSILua_OptNumberField(state, 1, "step", 0.0),
     };
-
-    // the choices stay alive in the table on the stack
+    bool listens = ECSILua_OptFunctionField(state, 1, "changed");
     const char **choices = nullptr;
-
-    if (lua_istable(state, -2))
-    {
-        for (int i = 1; lua_rawgeti(state, -2, i) == LUA_TSTRING; i++)
-        {
-            arrput(choices, lua_tostring(state, -1));
-            lua_pop(state, 1);
-        }
-
-        lua_pop(state, 1); // the value after the last choice, so the default is on top again
-    }
-    arrput(choices, nullptr);
+    (void)ECSILua_OptStringsField(state, 1, "choices", &choices);
     desc.choices = choices;
 
     ECSValue *defaultValue = nullptr;
+    lua_getfield(state, 1, "default");
     SHUResult result = ECSValue_Create(&defaultValue);
     result = result ? result : ECSILua_GetValue(state, -1, defaultValue);
-    bool hasDefault = ECSValue_GetType(defaultValue) != ECSValueType_Nil;
-    result = result ? result : ECSISettings_DeclarePlugin(ECSIBindings_GetPlugin(state), &desc, hasDefault ? defaultValue : nullptr);
+    desc.defaultValue = ECSValue_GetType(defaultValue) != ECSValueType_Nil ? defaultValue : nullptr;
 
+    // the listener stays until the plugin stops, also when the setting is not declared
+    if (!result && listens)
+    {
+        ECSILuaListener *listener = SDL_calloc(1, sizeof(ECSILuaListener));
+        result = listener == nullptr ? SHUResult_ErrAllocation : ECSIPlugin_MakeFullName(plugin, desc.name, &listener->name);
+
+        if (result)
+        {
+            SDL_free(listener);
+        }
+        else
+        {
+            listener->plugin = plugin;
+            listener->function = ECSILua_ReferenceFunctionField(state, 1, "changed");
+            arrput(BINDINGS.listeners, listener);
+            desc.Changed = ECSIBindings_SettingChanged;
+            desc.data = listener;
+        }
+    }
+
+    result = result ? result : ECSSetting_Declare(plugin, &desc);
     ECSValue_Destroy(&defaultValue);
-    arrfree(choices);
+    SDL_free((void *)choices);
 
     if (result)
     {
@@ -629,16 +606,26 @@ static void ECSIBindings_PluginRelease(void *data)
     SDL_free(luaPlugin);
 }
 
+/// @brief Reads the field stateVersion of a plugin's or a panel type's description, the first argument.
+static u32 ECSIBindings_OptStateVersion(lua_State *state)
+{
+    i64 version = ECSILua_OptIntegerField(state, 1, "stateVersion", 0);
+
+    if (version < 0 || version > SDL_MAX_UINT32)
+    {
+        ECSILua_FieldError(state, "stateVersion", "a whole number of 32 bits, from 0, expected");
+    }
+
+    return (u32)version;
+}
+
 static int ECSIBindings_PluginRegister(lua_State *state)
 {
     ECSILua_CheckType(state, 1, LUA_TTABLE);
-    lua_getfield(state, 1, "stateVersion");
-    lua_Integer version = ECSILua_OptInteger(state, -1, 0);
-    lua_pop(state, 1);
-    ECSILua_ArgCheck(state, version >= 0 && version <= SDL_MAX_UINT32, 1, "stateVersion must fit in 32 bits");
-    ECSILua_CheckFunctionField(state, 1, "saveState");
-    ECSILua_CheckFunctionField(state, 1, "restoreState");
-    ECSILua_CheckFunctionField(state, 1, "destroy");
+    u32 version = ECSIBindings_OptStateVersion(state);
+    (void)ECSILua_OptFunctionField(state, 1, "saveState");
+    (void)ECSILua_OptFunctionField(state, 1, "restoreState");
+    (void)ECSILua_OptFunctionField(state, 1, "destroy");
 
     ECSILuaPlugin *luaPlugin = SDL_malloc(sizeof(ECSILuaPlugin));
 
@@ -655,7 +642,7 @@ static int ECSIBindings_PluginRegister(lua_State *state)
     };
 
     ECSPluginDesc desc = {
-        .stateVersion = (u32)version,
+        .stateVersion = version,
         .SaveState = luaPlugin->saveState == LUA_NOREF ? nullptr : ECSIBindings_PluginSaveState,
         .RestoreState = luaPlugin->restoreState == LUA_NOREF ? nullptr : ECSIBindings_PluginRestoreState,
         .Destroy = luaPlugin->destroy == LUA_NOREF ? nullptr : ECSIBindings_PluginDestroy,
@@ -903,7 +890,7 @@ static int ECSIBindings_LayoutFindPanel(lua_State *state)
 
 static int ECSIBindings_LayoutFindByType(lua_State *state)
 {
-    ECSIServices_PushHandle(OPENECS_LUA_PANEL, ECSLayout_FindByType(luaL_checkstring(state, 1)));
+    ECSIServices_PushHandle(OPENECS_LUA_PANEL, ECSLayout_FindByType(ECSILua_CheckString(state, 1)));
     return 1;
 }
 
@@ -931,10 +918,17 @@ static int ECSIBindings_WorkspaceGetCurrent(lua_State *state)
     return 1;
 }
 
+/// @brief Reads a workspace's number, the first argument. C checks it too, but here the misuse names the argument.
+static usz ECSIBindings_CheckWorkspace(lua_State *state)
+{
+    i64 number = ECSILua_CheckInteger(state, 1);
+    ECSILua_ArgCheck(state, number >= 1 && number <= OPENECS_WORKSPACE_LIMIT, 1, lua_pushfstring(state, "a workspace's number, from 1 to %d, expected", OPENECS_WORKSPACE_LIMIT));
+    return (usz)number;
+}
+
 static int ECSIBindings_WorkspaceGetName(lua_State *state)
 {
-    lua_Integer number = ECSILua_CheckInteger(state, 1);
-    lua_pushstring(state, number >= 1 ? ECSWorkspace_GetName((usz)number) : nullptr);
+    lua_pushstring(state, ECSWorkspace_GetName(ECSIBindings_CheckWorkspace(state)));
     return 1;
 }
 
@@ -945,13 +939,7 @@ static int ECSIBindings_WorkspaceList(lua_State *state)
 
 static int ECSIBindings_WorkspaceSwitch(lua_State *state)
 {
-    lua_Integer number = ECSILua_CheckInteger(state, 1);
-
-    if (number >= 1)
-    {
-        ECSWorkspace_Switch((usz)number);
-    }
-
+    ECSWorkspace_Switch(ECSIBindings_CheckWorkspace(state));
     return 0;
 }
 
@@ -1104,10 +1092,23 @@ static const luaL_Reg OPENECS_BINDINGS_SESSION[] = {
 
 #pragma region Clipboard
 
+/// @brief Gives true for data that is on the clipboard, or nil and why.
+static int ECSIBindings_ReturnClipboardSet(lua_State *state, SHUResult result)
+{
+    if (result)
+    {
+        lua_pushnil(state);
+        lua_pushfstring(state, "the clipboard is not set (%s)", SHUResult_String(result));
+        return 2;
+    }
+
+    lua_pushboolean(state, true);
+    return 1;
+}
+
 static int ECSIBindings_ClipboardSetText(lua_State *state)
 {
-    lua_pushboolean(state, ECSClipboard_SetText(ECSILua_CheckString(state, 1)) == SHUResult_Ok);
-    return 1;
+    return ECSIBindings_ReturnClipboardSet(state, ECSClipboard_SetText(ECSILua_CheckString(state, 1)));
 }
 
 static int ECSIBindings_ClipboardGetText(lua_State *state)
@@ -1121,18 +1122,19 @@ static int ECSIBindings_ClipboardSetData(lua_State *state)
     usz size = 0;
     const char *mimeType = ECSILua_CheckString(state, 1);
     const char *bytes = ECSILua_CheckBytes(state, 2, &size, nullptr);
-    lua_pushboolean(state, ECSClipboard_SetData(mimeType, (SHUSliceView){.data = bytes, .size = size}) == SHUResult_Ok);
-    return 1;
+    return ECSIBindings_ReturnClipboardSet(state, ECSClipboard_SetData(mimeType, (SHUSliceView){.data = bytes, .size = size}));
 }
 
 static int ECSIBindings_ClipboardGetData(lua_State *state)
 {
     SHUSlice data = cs0;
+    const char *mimeType = ECSILua_CheckString(state, 1);
 
-    if (ECSClipboard_GetData(ECSILua_CheckString(state, 1), &data))
+    if (ECSClipboard_GetData(mimeType, &data))
     {
         lua_pushnil(state);
-        return 1;
+        lua_pushfstring(state, "the clipboard holds no '%s'", mimeType);
+        return 2;
     }
 
     lua_pushlstring(state, data.data, data.size);
@@ -1262,45 +1264,49 @@ static int ECSIBindings_DialogShow(lua_State *state)
     ECSILua_CheckType(state, 2, LUA_TFUNCTION);
 
     // the texts stay alive in the table while the dialog is described, and the core copies them
-    lua_getfield(state, 1, "type");
-    lua_getfield(state, 1, "location");
-    lua_getfield(state, 1, "many");
-    lua_getfield(state, 1, "filters");
-
-    ECSDialogFilter *filters = nullptr;
-
-    for (int i = 1; lua_istable(state, -1) && lua_rawgeti(state, -1, i) == LUA_TTABLE; i++)
-    {
-        lua_getfield(state, -1, "name");
-        lua_getfield(state, -2, "pattern");
-        ECSDialogFilter filter = {lua_tostring(state, -2), lua_tostring(state, -1)};
-        lua_pop(state, 3);
-
-        if (filter.name != nullptr && filter.pattern != nullptr)
-        {
-            arrput(filters, filter);
-        }
-    }
-
-    // the loop leaves the first value that is not a filter on the stack
-    lua_pop(state, lua_istable(state, -2) ? 1 : 0);
-
     ECSDialogDesc desc = {
-        .type = (ECSDialogType)ECSILua_CheckOption(state, -4, "openFile", OPENECS_BINDINGS_DIALOG_TYPES),
-        .filters = filters,
-        .filterCount = arrlenu(filters),
-        .location = lua_tostring(state, -3),
-        .many = lua_toboolean(state, -2),
+        .type = (ECSDialogType)ECSILua_CheckOptionField(state, 1, "type", "openFile", OPENECS_BINDINGS_DIALOG_TYPES),
+        .location = ECSILua_OptStringField(state, 1, "location", nullptr),
+        .many = ECSILua_OptBoolField(state, 1, "many", false),
         .Done = ECSIBindings_DialogDone,
     };
+    usz count = 0;
+
+    // every filter is checked before the array is made, as a misuse raises an error
+    if (ECSILua_PushTableField(state, 1, "filters"))
+    {
+        for (; lua_rawgeti(state, -1, (int)count + 1) != LUA_TNIL; count++)
+        {
+            if (!ECSIBindings_HasField(state, -1, "name", LUA_TSTRING) || !ECSIBindings_HasField(state, -1, "pattern", LUA_TSTRING))
+            {
+                ECSILua_FieldError(state, "filters", "a list of filters expected, such as { name = \"Images\", pattern = \"png;jpg\" }");
+            }
+
+            lua_pop(state, 1);
+        }
+
+        lua_pop(state, 1);
+    }
 
     ECSILuaDialog *dialog = SDL_malloc(sizeof(ECSILuaDialog));
+    ECSDialogFilter *filters = SDL_calloc(count + 1, sizeof(ECSDialogFilter));
 
-    if (dialog == nullptr)
+    if (dialog == nullptr || filters == nullptr)
     {
-        arrfree(filters);
+        SDL_free(dialog);
+        SDL_free(filters);
         return luaL_error(state, "out of memory");
     }
+
+    for (usz i = 0; i < count; i++)
+    {
+        lua_rawgeti(state, -1, (int)i + 1);
+        filters[i] = (ECSDialogFilter){ECSILua_CheckStringField(state, -1, "name"), ECSILua_CheckStringField(state, -1, "pattern")};
+        lua_pop(state, 1);
+    }
+
+    desc.filters = filters;
+    desc.filterCount = count;
 
     lua_pushvalue(state, 2);
     dialog->function = luaL_ref(state, LUA_REGISTRYINDEX);
@@ -1308,7 +1314,7 @@ static int ECSIBindings_DialogShow(lua_State *state)
     desc.data = dialog;
 
     SHUResult result = ECSDialog_Show(dialog->plugin, &desc);
-    arrfree(filters);
+    SDL_free(filters);
 
     if (result)
     {
@@ -1323,33 +1329,26 @@ static int ECSIBindings_DialogShow(lua_State *state)
     return 1;
 }
 
-/// @brief ecs.dialog.showMessage(title, text, { buttons }) gives the position of the pressed button, from 1, or nil.
+/// @brief ecs.dialog.showMessage(title, text, { buttons }) gives the position of the pressed button, from 1, or nil and why.
 static int ECSIBindings_DialogShowMessage(lua_State *state)
 {
     const char *title = ECSILua_CheckString(state, 1);
     const char *text = ECSILua_CheckString(state, 2);
-    const char **buttons = nullptr;
+    const char *const alone[] = {"OK"};
 
     // the button texts stay alive in the table on the stack
-    for (int i = 1; lua_istable(state, 3) && lua_rawgeti(state, 3, i) == LUA_TSTRING; i++)
-    {
-        arrput(buttons, lua_tostring(state, -1));
-        lua_pop(state, 1);
-    }
-
-    if (arrlenu(buttons) == 0)
-    {
-        arrput(buttons, "OK");
-    }
+    const char **buttons = nullptr;
+    usz count = lua_isnoneornil(state, 3) ? 0 : ECSILua_CheckStrings(state, 3, &buttons);
 
     usz button = 0;
-    SHUResult result = ECSDialog_ShowMessage(title, text, buttons, arrlenu(buttons), &button);
-    arrfree(buttons);
+    SHUResult result = ECSDialog_ShowMessage(title, text, count > 0 ? buttons : alone, count > 0 ? count : 1, &button);
+    SDL_free((void *)buttons);
 
     if (result)
     {
         lua_pushnil(state);
-        return 1;
+        lua_pushfstring(state, "the dialog is not shown (%s)", SHUResult_String(result));
+        return 2;
     }
 
     lua_pushinteger(state, (lua_Integer)button + 1);
@@ -1461,22 +1460,26 @@ static int ECSIBindings_ServiceRegister(lua_State *state)
     while (lua_next(state, 1) != 0)
     {
         // lua_tostring would change a number key in place and break lua_next, so check the types first
-        ECSILua_ArgCheck(state, lua_type(state, -2) == LUA_TSTRING && lua_istable(state, -1), 1, "must map local names to { sig, doc, fn } tables");
-        lua_getfield(state, -1, "sig");
-        lua_getfield(state, -2, "doc");
-        lua_getfield(state, -3, "fn");
-        ECSILua_CheckType(state, -1, LUA_TFUNCTION);
+        ECSILua_ArgCheck(state, lua_type(state, -2) == LUA_TSTRING, 1, "must map local names to { sig, doc, fn } tables");
+        const char *local = lua_tostring(state, -2);
+
+        if (!ECSIBindings_HasField(state, -1, "sig", LUA_TSTRING) || !ECSIBindings_HasField(state, -1, "fn", LUA_TFUNCTION))
+        {
+            ECSILua_FieldError(state, local, "a table with a sig, the signature, and a fn, the function, expected");
+        }
+
+        const char *signature = ECSILua_CheckStringField(state, -1, "sig");
+        const char *description = ECSILua_OptStringField(state, -1, "doc", "");
 
         // the core adds the plugin's name, so a name that has it already is a mistake, as in C
-        const char *local = lua_tostring(state, -5);
         usz prefixLength = SDL_strlen(prefix);
         ECSILua_ArgCheck(state, SDL_strncmp(local, prefix, prefixLength) != 0 || local[prefixLength] != '.', 1, "must map local names, without the plugin's name");
-        const char *name = lua_pushfstring(state, "%s.%s", prefix, lua_tostring(state, -5));
-        lua_insert(state, -2);
-        SHUResult registered = ECSIServices_RegisterLua(plugin, name, ECSILua_CheckString(state, -4), ECSILua_OptString(state, -3, ""));
+        const char *name = lua_pushfstring(state, "%s.%s", prefix, local);
+        lua_getfield(state, -2, "fn");
+        SHUResult registered = ECSIServices_RegisterLua(plugin, name, signature, description);
 
         // a failed function stays on the stack; a registered one was taken
-        lua_settop(state, registered ? lua_gettop(state) - 5 : lua_gettop(state) - 4);
+        lua_settop(state, registered ? lua_gettop(state) - 3 : lua_gettop(state) - 2);
         result = registered ? registered : result;
         failed = registered ? lua_tostring(state, -1) : failed;
     }
@@ -1762,79 +1765,44 @@ static SHUResult ECSIBindings_PanelSave(void *data)
     return saved ? SHUResult_Ok : SHUResult_ErrFile;
 }
 
-/// @brief Checks whether the table at an index has a function field.
-static bool ECSIBindings_HasFunction(lua_State *state, int index, const char *name)
-{
-    bool found = lua_getfield(state, index, name) == LUA_TFUNCTION;
-    lua_pop(state, 1);
-    return found;
-}
+/// @brief Names of the surface types in Lua, in the order of ECSSurfaceType.
+static const char *const OPENECS_BINDINGS_SURFACE_TYPES[] = {"pixels", "gpu", nullptr};
 
 static int ECSIBindings_PanelRegisterType(lua_State *state)
 {
     ECSILua_CheckType(state, 1, LUA_TTABLE);
     ECSPlugin plugin = ECSIBindings_GetPlugin(state);
 
+    // create and destroy are called when they are there; the core needs no other word on them
+    (void)ECSILua_OptFunctionField(state, 1, "create");
+    (void)ECSILua_OptFunctionField(state, 1, "destroy");
+
     // the texts stay alive in the table while the type is registered, which copies them
-    lua_getfield(state, 1, "name");
-    lua_getfield(state, 1, "title");
-    lua_getfield(state, 1, "surface");
-    lua_getfield(state, 1, "stateVersion");
-    lua_getfield(state, 1, "continuous");
-    lua_getfield(state, 1, "open");
-    lua_getfield(state, 1, "category");
-
-    // the event names stay alive in their table while the type is registered, which copies them
-    const char **redrawOn = nullptr;
-
-    if (lua_getfield(state, 1, "redrawOn") != LUA_TNIL)
-    {
-        if (lua_type(state, -1) != LUA_TTABLE)
-        {
-            ECSILua_Misuse(state, "a panel type's redrawOn must be a list of event names");
-        }
-
-        for (int i = 1; lua_rawgeti(state, -1, i) != LUA_TNIL; i++)
-        {
-            if (lua_type(state, -1) != LUA_TSTRING)
-            {
-                arrfree(redrawOn);
-                ECSILua_Misuse(state, "a panel type's redrawOn must be a list of event names");
-            }
-
-            arrput(redrawOn, lua_tostring(state, -1));
-            lua_pop(state, 1);
-        }
-
-        lua_pop(state, 1);
-    }
-
-    lua_pop(state, 1);
-
     ECSPanelTypeDesc desc = {
-        .name = ECSILua_CheckString(state, -7),
-        .title = ECSILua_OptString(state, -6, nullptr),
-        .category = ECSILua_OptString(state, -1, nullptr),
-        .open = ECSILua_OptString(state, -2, nullptr),
-        .surface = SDL_strcmp(ECSILua_OptString(state, -5, "pixels"), "gpu") == 0 ? ECSSurfaceType_Gpu : ECSSurfaceType_Pixels,
-        .stateVersion = (u32)ECSILua_OptInteger(state, -4, 0),
-        .continuous = lua_toboolean(state, -3),
-        .redrawOn = redrawOn,
-        .redrawOnCount = arrlenu(redrawOn),
+        .name = ECSILua_CheckStringField(state, 1, "name"),
+        .title = ECSILua_OptStringField(state, 1, "title", nullptr),
+        .category = ECSILua_OptStringField(state, 1, "category", nullptr),
+        .open = ECSILua_OptStringField(state, 1, "open", nullptr),
+        .surface = (ECSSurfaceType)ECSILua_CheckOptionField(state, 1, "surface", "pixels", OPENECS_BINDINGS_SURFACE_TYPES),
+        .stateVersion = ECSIBindings_OptStateVersion(state),
+        .continuous = ECSILua_OptBoolField(state, 1, "continuous", false),
         .Create = ECSIBindings_PanelCreate,
         .Destroy = ECSIBindings_PanelDestroy,
-        .Draw = ECSIBindings_HasFunction(state, 1, "draw") ? ECSIBindings_PanelDraw : nullptr,
-        .Event = ECSIBindings_HasFunction(state, 1, "event") ? ECSIBindings_PanelEvent : nullptr,
-        .SaveState = ECSIBindings_HasFunction(state, 1, "saveState") ? ECSIBindings_PanelSaveState : nullptr,
-        .Save = ECSIBindings_HasFunction(state, 1, "save") ? ECSIBindings_PanelSave : nullptr,
-        .TestState = ECSIBindings_HasFunction(state, 1, "testState") ? ECSIBindings_PanelTestState : nullptr,
+        .Draw = ECSILua_OptFunctionField(state, 1, "draw") ? ECSIBindings_PanelDraw : nullptr,
+        .Event = ECSILua_OptFunctionField(state, 1, "event") ? ECSIBindings_PanelEvent : nullptr,
+        .SaveState = ECSILua_OptFunctionField(state, 1, "saveState") ? ECSIBindings_PanelSaveState : nullptr,
+        .Save = ECSILua_OptFunctionField(state, 1, "save") ? ECSIBindings_PanelSave : nullptr,
+        .TestState = ECSILua_OptFunctionField(state, 1, "testState") ? ECSIBindings_PanelTestState : nullptr,
     };
+    const char **redrawOn = nullptr;
+    desc.redrawOnCount = ECSILua_OptStringsField(state, 1, "redrawOn", &redrawOn);
+    desc.redrawOn = redrawOn;
 
     ECSILuaPanelType *type = SDL_malloc(sizeof(ECSILuaPanelType));
 
     if (type == nullptr)
     {
-        arrfree(redrawOn);
+        SDL_free((void *)redrawOn);
         return luaL_error(state, "out of memory");
     }
 
@@ -1842,7 +1810,7 @@ static int ECSIBindings_PanelRegisterType(lua_State *state)
     type->table = luaL_ref(state, LUA_REGISTRYINDEX);
     type->plugin = plugin;
     SHUResult result = ECSIPanelType_Register(plugin, &desc, type);
-    arrfree(redrawOn);
+    SDL_free((void *)redrawOn);
 
     if (result)
     {
@@ -2050,26 +2018,38 @@ static void ECSIBindings_ForgetMenuClicks(lua_State *state)
     arrfree(OPENECS_LUA_MENU_CLICKS);
 }
 
-/// @brief Reads a string field of the table at an index, or nullptr; the text stays valid while the table holds it.
-static const char *ECSIBindings_GetOptionalStringField(lua_State *state, int index, const char *name)
+/// @brief Checks a Lua menu's entries, the list at an index, and their submenus', before anything is made of them, as a misuse raises an error.
+static void ECSIBindings_CheckMenuEntries(lua_State *state, int index)
 {
-    lua_getfield(state, index, name);
-    const char *text = lua_isnil(state, -1) ? nullptr : ECSILua_CheckString(state, -1);
+    index = lua_absindex(state, index);
+    luaL_checkstack(state, 8, "a menu's entries hold too many submenus");
+
+    for (int i = 1; lua_rawgeti(state, index, i) != LUA_TNIL; i++)
+    {
+        if (!lua_istable(state, -1))
+        {
+            ECSILua_Misuse(state, "a menu's entry is a table, but entry %d is a %s", i, luaL_typename(state, -1));
+        }
+
+        (void)ECSILua_OptStringField(state, -1, "label", nullptr);
+        (void)ECSILua_OptStringField(state, -1, "keys", nullptr);
+        (void)ECSILua_OptStringField(state, -1, "run", nullptr);
+        (void)ECSILua_OptStringField(state, -1, "tooltip", nullptr);
+        (void)ECSILua_OptFunctionField(state, -1, "onClick");
+
+        if (ECSILua_PushTableField(state, -1, "entries"))
+        {
+            ECSIBindings_CheckMenuEntries(state, -1);
+        }
+
+        lua_pop(state, 2);
+    }
+
     lua_pop(state, 1);
-    return text;
 }
 
-/// @brief Reads a boolean field of the table at an index, or a default if it is missing.
-static bool ECSIBindings_GetOptionalBoolField(lua_State *state, int index, const char *name, bool fallback)
-{
-    lua_getfield(state, index, name);
-    bool value = lua_isnil(state, -1) ? fallback : lua_toboolean(state, -1);
-    lua_pop(state, 1);
-    return value;
-}
-
-/// @brief Reads a Lua menu's entries, from the list at an index, into an stb_ds array of entries; each submenu's array, and the array itself, go into
-/// arrays so they can be freed. Their texts stay valid while the list holds them.
+/// @brief Reads a Lua menu's entries, from the list at an index, which ECSIBindings_CheckMenuEntries checked, into an stb_ds array of entries; each
+/// submenu's array, and the array itself, go into arrays so they can be freed. Their texts stay valid while the list holds them.
 static ECSMenuEntry *ECSIBindings_ReadMenuEntries(lua_State *state, int index, ECSPlugin plugin, ECSMenuEntry ***arrays)
 {
     ECSMenuEntry *entries = nullptr;
@@ -2078,17 +2058,16 @@ static ECSMenuEntry *ECSIBindings_ReadMenuEntries(lua_State *state, int index, E
     for (int i = 1; lua_rawgeti(state, index, i) != LUA_TNIL; i++)
     {
         int item = lua_gettop(state);
-        ECSILua_ArgCheck(state, lua_istable(state, item), 2, "each entry is a table");
         ECSMenuEntry entry = {
-            .label = ECSIBindings_GetOptionalStringField(state, item, "label"),
-            .keys = ECSIBindings_GetOptionalStringField(state, item, "keys"),
-            .function = ECSIBindings_GetOptionalStringField(state, item, "run"),
-            .tooltip = ECSIBindings_GetOptionalStringField(state, item, "tooltip"),
-            .disabled = !ECSIBindings_GetOptionalBoolField(state, item, "enabled", true),
-            .checked = ECSIBindings_GetOptionalBoolField(state, item, "checked", false),
-            .line = ECSIBindings_GetOptionalBoolField(state, item, "line", false),
-            .heading = ECSIBindings_GetOptionalBoolField(state, item, "heading", false),
-            .named = ECSIBindings_GetOptionalBoolField(state, item, "named", false),
+            .label = ECSILua_OptStringField(state, item, "label", nullptr),
+            .keys = ECSILua_OptStringField(state, item, "keys", nullptr),
+            .function = ECSILua_OptStringField(state, item, "run", nullptr),
+            .tooltip = ECSILua_OptStringField(state, item, "tooltip", nullptr),
+            .disabled = !ECSILua_OptBoolField(state, item, "enabled", true),
+            .checked = ECSILua_OptBoolField(state, item, "checked", false),
+            .line = ECSILua_OptBoolField(state, item, "line", false),
+            .heading = ECSILua_OptBoolField(state, item, "heading", false),
+            .named = ECSILua_OptBoolField(state, item, "named", false),
         };
 
         if (lua_getfield(state, item, "onClick") == LUA_TFUNCTION)
@@ -2133,8 +2112,9 @@ static int ECSIBindings_OpenPanelMenu(lua_State *state, bool atPlace)
     ECSPanel panel = ECSIBindings_CheckPanel(1);
     ECSILua_CheckType(state, 2, LUA_TTABLE);
     ECSILua_ArgCheck(state, panel->type != nullptr, 1, "the panel has no type");
-    f32 x = atPlace ? (f32)luaL_checknumber(state, 3) : 0.0f;
-    f32 y = atPlace ? (f32)luaL_checknumber(state, 4) : 0.0f;
+    f32 x = atPlace ? (f32)ECSILua_CheckNumber(state, 3) : 0.0f;
+    f32 y = atPlace ? (f32)ECSILua_CheckNumber(state, 4) : 0.0f;
+    ECSIBindings_CheckMenuEntries(state, 2);
 
     // the last menu's functions go: opening this one closes it
     ECSIBindings_ForgetMenuClicks(state);
@@ -2312,7 +2292,13 @@ static void ECSIBindings_ForgetItemEntries(lua_State *state, ECSILuaMenuItem *it
 static int ECSIBindings_ReadItemEntries(lua_State *state)
 {
     ECSILuaMenuItem *item = lua_touserdata(state, 2);
-    ECSILua_CheckType(state, 1, LUA_TTABLE);
+
+    if (!lua_istable(state, 1))
+    {
+        ECSILua_Misuse(state, "a menu item's entries gives a list of entries, not a %s", luaL_typename(state, 1));
+    }
+
+    ECSIBindings_CheckMenuEntries(state, 1);
     ECSMenuEntry *entries = ECSIBindings_ReadMenuEntries(state, 1, item->plugin, &item->arrays);
     lua_pushlightuserdata(state, entries);
     return 1;
@@ -2369,22 +2355,6 @@ static void ECSIBindings_FreeMenuItem(void *data)
     SDL_free(item);
 }
 
-/// @brief Takes a function field of an item's table into the registry.
-/// @return Its reference, or LUA_NOREF when the field is missing.
-static int ECSIBindings_RefFunctionField(lua_State *state, int index, const char *name)
-{
-    int type = lua_getfield(state, index, name);
-
-    if (type == LUA_TNIL)
-    {
-        lua_pop(state, 1);
-        return LUA_NOREF;
-    }
-
-    ECSILua_ArgCheck(state, type == LUA_TFUNCTION, 2, "an item's state is a function");
-    return luaL_ref(state, LUA_REGISTRYINDEX);
-}
-
 /// @brief ecs.menu.search().
 static int ECSIBindings_MenuSearch(lua_State *state)
 {
@@ -2401,6 +2371,10 @@ static int ECSIBindings_MenuSearch(lua_State *state)
     return 1;
 }
 
+/// @brief What a menu item's side and look can be, each of them nil for the usual one.
+static const char *const OPENECS_BINDINGS_MENU_SIDES[] = {"right", nullptr};
+static const char *const OPENECS_BINDINGS_MENU_LOOKS[] = {"field", nullptr};
+
 /// @brief ecs.menu.add(menu, item).
 static int ECSIBindings_MenuAdd(lua_State *state)
 {
@@ -2408,19 +2382,33 @@ static int ECSIBindings_MenuAdd(lua_State *state)
     ECSMenuItemDesc desc = {.menu = ECSILua_CheckString(state, 1)};
     ECSILua_CheckType(state, 2, LUA_TTABLE);
 
-    lua_rawgeti(state, 2, 1);
-    desc.function = lua_isnil(state, -1) ? nullptr : ECSILua_CheckString(state, -1);
+    // every field is checked before the item is made, as a misuse raises an error; its texts stay valid while the table holds them, until the core copies them
+    if (lua_rawgeti(state, 2, 1) != LUA_TNIL)
+    {
+        ECSILua_ArgCheck(state, lua_type(state, -1) == LUA_TSTRING, 2, "an item's first value is the name of the function it runs, or nil");
+        desc.function = lua_tostring(state, -1);
+    }
+
     lua_pop(state, 1);
-    desc.group = ECSIBindings_GetOptionalStringField(state, 2, "group");
-    lua_getfield(state, 2, "order");
-    desc.order = lua_isnil(state, -1) ? 0 : (i32)SDL_clamp(luaL_checknumber(state, -1), (lua_Number)SDL_MIN_SINT32, (lua_Number)SDL_MAX_SINT32);
-    lua_getfield(state, 2, "width");
-    desc.width = lua_isnil(state, -1) ? 0.0f : (f32)luaL_checknumber(state, -1);
-    lua_pop(state, 2);
-    const char *side = ECSIBindings_GetOptionalStringField(state, 2, "side");
-    const char *look = ECSIBindings_GetOptionalStringField(state, 2, "look");
-    desc.right = side != nullptr && SDL_strcmp(side, "right") == 0;
-    desc.field = look != nullptr && SDL_strcmp(look, "field") == 0;
+    desc.group = ECSILua_OptStringField(state, 2, "group", nullptr);
+    desc.order = (i32)SDL_clamp(ECSILua_OptNumberField(state, 2, "order", 0.0), (f64)SDL_MIN_SINT32, (f64)SDL_MAX_SINT32);
+    desc.width = (f32)ECSILua_OptNumberField(state, 2, "width", 0.0);
+    desc.right = ECSILua_OptStringField(state, 2, "side", nullptr) != nullptr && ECSILua_CheckOptionField(state, 2, "side", nullptr, OPENECS_BINDINGS_MENU_SIDES) == 0;
+    desc.field = ECSILua_OptStringField(state, 2, "look", nullptr) != nullptr && ECSILua_CheckOptionField(state, 2, "look", nullptr, OPENECS_BINDINGS_MENU_LOOKS) == 0;
+    (void)ECSILua_OptFunctionField(state, 2, "enabled");
+    (void)ECSILua_OptFunctionField(state, 2, "checked");
+    (void)ECSILua_OptFunctionField(state, 2, "entries");
+
+    // a label is a text, or a function that gives it now
+    int label = lua_getfield(state, 2, "label");
+
+    if (label != LUA_TNIL && label != LUA_TSTRING && label != LUA_TFUNCTION)
+    {
+        ECSILua_FieldError(state, "label", "a text, or a function that gives one, expected");
+    }
+
+    desc.label = label == LUA_TSTRING ? lua_tostring(state, -1) : nullptr;
+    lua_pop(state, 1);
 
     ECSILuaMenuItem *item = SDL_calloc(1, sizeof(ECSILuaMenuItem));
 
@@ -2431,27 +2419,16 @@ static int ECSIBindings_MenuAdd(lua_State *state)
 
     *item = (ECSILuaMenuItem){.plugin = plugin, .enabled = LUA_NOREF, .label = LUA_NOREF, .checked = LUA_NOREF, .entries = LUA_NOREF, .table = LUA_NOREF};
 
-    // a label is a text, or a function that gives it now
-    if (lua_getfield(state, 2, "label") == LUA_TFUNCTION)
-    {
-        item->label = luaL_ref(state, LUA_REGISTRYINDEX);
-    }
-    else
-    {
-        desc.label = lua_isnil(state, -1) ? nullptr : lua_tostring(state, -1);
-        lua_pop(state, 1);
-    }
-
-    item->enabled = ECSIBindings_RefFunctionField(state, 2, "enabled");
-    item->checked = ECSIBindings_RefFunctionField(state, 2, "checked");
-    item->entries = ECSIBindings_RefFunctionField(state, 2, "entries");
+    item->label = label == LUA_TFUNCTION ? ECSILua_ReferenceFunctionField(state, 2, "label") : LUA_NOREF;
+    item->enabled = ECSILua_ReferenceFunctionField(state, 2, "enabled");
+    item->checked = ECSILua_ReferenceFunctionField(state, 2, "checked");
+    item->entries = ECSILua_ReferenceFunctionField(state, 2, "entries");
     desc.Enabled = item->enabled != LUA_NOREF ? ECSIBindings_ItemEnabled : nullptr;
     desc.Label = item->label != LUA_NOREF ? ECSIBindings_ItemLabel : nullptr;
     desc.Checked = item->checked != LUA_NOREF ? ECSIBindings_ItemChecked : nullptr;
     desc.Entries = item->entries != LUA_NOREF ? ECSIBindings_ItemEntries : nullptr;
     desc.data = item;
 
-    // the label's text stays valid while the table holds it, until the core copies it
     SHUResult result = ECSIMenus_AddItem(plugin, &desc, ECSIBindings_FreeMenuItem);
 
     if (result)
@@ -2552,31 +2529,32 @@ static int ECSIBindings_OpenPopup(lua_State *state, ECSPanel panel, ECSPopup par
     ECSILua_ArgCheck(state, panel->type != nullptr, 1, "the panel has no type");
     ECSILua_CheckType(state, 2, LUA_TTABLE);
 
-    lua_getfield(state, 2, "type");
-    ECSPopupType type = (ECSPopupType)ECSILua_CheckOption(state, -1, "menu", OPENECS_BINDINGS_POPUP_TYPES);
-    lua_pop(state, 1);
-
     ECSPopupDesc desc = {
-        .type = type,
-        .width = (f32)ECSIBindings_GetOptionalNumberField(state, 2, "width", 0.0),
-        .height = (f32)ECSIBindings_GetOptionalNumberField(state, 2, "height", 0.0),
+        .type = (ECSPopupType)ECSILua_CheckOptionField(state, 2, "type", "menu", OPENECS_BINDINGS_POPUP_TYPES),
+        .width = (f32)ECSILua_OptNumberField(state, 2, "width", 0.0),
+        .height = (f32)ECSILua_OptNumberField(state, 2, "height", 0.0),
         .Draw = ECSIBindings_PopupDraw,
         .Event = ECSIBindings_PopupEvent,
         .Closed = ECSIBindings_PopupClosed,
     };
 
-    if (lua_getfield(state, 2, "anchor") == LUA_TTABLE)
+    if (ECSILua_PushTableField(state, 2, "anchor"))
     {
-        int anchor = lua_gettop(state);
-        desc.anchorX = (f32)ECSIBindings_GetOptionalNumberField(state, anchor, "x", 0.0);
-        desc.anchorY = (f32)ECSIBindings_GetOptionalNumberField(state, anchor, "y", 0.0);
-        desc.anchorHeight = (f32)ECSIBindings_GetOptionalNumberField(state, anchor, "height", 0.0);
+        desc.anchorX = (f32)ECSILua_OptNumberField(state, -1, "x", 0.0);
+        desc.anchorY = (f32)ECSILua_OptNumberField(state, -1, "y", 0.0);
+        desc.anchorHeight = (f32)ECSILua_OptNumberField(state, -1, "height", 0.0);
     }
 
     lua_pop(state, 1);
-    lua_getfield(state, 2, "draw");
-    ECSILua_ArgCheck(state, lua_isfunction(state, -1), 2, "the popup needs a draw function");
-    lua_pop(state, 1);
+
+    if (!ECSILua_OptFunctionField(state, 2, "draw"))
+    {
+        ECSILua_FieldError(state, "draw", "function expected, got nil");
+    }
+
+    // event and closed are called when they are there
+    (void)ECSILua_OptFunctionField(state, 2, "event");
+    (void)ECSILua_OptFunctionField(state, 2, "closed");
 
     ECSILuaPopup *luaPopup = SDL_calloc(1, sizeof(ECSILuaPopup));
 
@@ -2688,29 +2666,34 @@ static int ECSIBindings_PopupSetItems(lua_State *state)
 {
     ECSPopup popup = ECSIBindings_CheckPopup(1);
     ECSILua_CheckType(state, 2, LUA_TTABLE);
-    ECSPopupItem *items = nullptr;
+    int count = 0;
 
-    // the texts stay alive in the items' table until the core copies them
-    for (int i = 1; lua_rawgeti(state, 2, i) == LUA_TTABLE; i++)
+    // every item is checked before the array is made, as a misuse raises an error
+    for (; lua_rawgeti(state, 2, count + 1) != LUA_TNIL; count++)
     {
-        lua_getfield(state, -1, "label");
-        lua_getfield(state, -2, "keys");
-        lua_getfield(state, -3, "enabled");
-        lua_getfield(state, -4, "chosen");
-        bool valid = lua_type(state, -4) == LUA_TSTRING && (lua_isnil(state, -3) || lua_type(state, -3) == LUA_TSTRING);
-        ECSPopupItem item = {lua_tostring(state, -4), lua_tostring(state, -3), lua_isnil(state, -2) || lua_toboolean(state, -2), lua_toboolean(state, -1)};
-        lua_pop(state, 5);
-
-        if (!valid)
-        {
-            arrfree(items);
-            ECSILua_ArgError(state, 2, "each item needs a label, and its keys must be text");
-        }
-
-        arrput(items, item);
+        ECSILua_ArgCheck(state, lua_istable(state, -1), 2, "each item is a table with a label");
+        (void)ECSILua_CheckStringField(state, -1, "label");
+        (void)ECSILua_OptStringField(state, -1, "keys", nullptr);
+        lua_pop(state, 1);
     }
 
     lua_pop(state, 1);
+    ECSPopupItem *items = nullptr;
+
+    // the texts stay alive in the items' table until the core copies them
+    for (int i = 1; i <= count; i++)
+    {
+        lua_rawgeti(state, 2, i);
+        ECSPopupItem item = {
+            ECSILua_CheckStringField(state, -1, "label"),
+            ECSILua_OptStringField(state, -1, "keys", nullptr),
+            ECSILua_OptBoolField(state, -1, "enabled", true),
+            ECSILua_OptBoolField(state, -1, "chosen", false),
+        };
+        lua_pop(state, 1);
+        arrput(items, item);
+    }
+
     SHUResult result = ECSPopup_SetItems(popup, items, arrlenu(items));
     arrfree(items);
 

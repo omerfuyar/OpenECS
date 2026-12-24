@@ -651,10 +651,9 @@ static int ECSIWorkers_Start(lua_State *state)
 {
     ECSPlugin plugin = lua_touserdata(state, lua_upvalueindex(1));
     ECSILua_CheckType(state, 1, LUA_TTABLE);
-    ECSILua_CheckFunctionField(state, 1, "message");
-    ECSILua_CheckFunctionField(state, 1, "done");
-    lua_getfield(state, 1, "file");
-    const char *file = ECSILua_CheckString(state, -1);
+    (void)ECSILua_OptFunctionField(state, 1, "message");
+    (void)ECSILua_OptFunctionField(state, 1, "done");
+    const char *file = ECSILua_CheckStringField(state, 1, "file");
     const char *path = lua_pushfstring(state, "%s%s", ECSPlugin_GetFolder(plugin), file);
 
     if (!SDL_GetPathInfo(path, nullptr))

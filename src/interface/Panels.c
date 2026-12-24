@@ -1017,6 +1017,7 @@ void ECSIPanel_PostText(ECSPanel panel, const char *text, u32 modifiers)
 
 void ECSPanel_SetTextInput(ECSPanel panel, bool accept, f32 x, f32 y, f32 width, f32 height)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(panel != nullptr);
 
     panel->textInput = accept;
@@ -1025,6 +1026,7 @@ void ECSPanel_SetTextInput(ECSPanel panel, bool accept, f32 x, f32 y, f32 width,
 
 void ECSPanel_SetControls(ECSPanel panel, const ECSRect *rects, usz count)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(panel != nullptr);
     ECSILog_Check(rects != nullptr || count == 0);
 
@@ -1038,6 +1040,7 @@ void ECSPanel_SetControls(ECSPanel panel, const ECSRect *rects, usz count)
 
 SHUResult ECSPanel_AcceptDrops(ECSPanel panel, const char *const *types, usz count)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(types != nullptr || count == 0, SHUResult_ErrAssertion);
 
@@ -1062,13 +1065,17 @@ SHUResult ECSPanel_AcceptDrops(ECSPanel panel, const char *const *types, usz cou
 
 const char *ECSDropData_GetType(ECSDropData data)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(data != nullptr, nullptr);
+
     return data->type;
 }
 
 const ECSValue *ECSDropData_GetValue(ECSDropData data)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(data != nullptr, nullptr);
+
     return data->value;
 }
 
@@ -1311,6 +1318,7 @@ ECSIPanelType **ECSIPanels_ListTypes(usz *retCount)
 
 SHUResult ECSPanelType_List(ECSValue *retList)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
 
     usz count = shlenu(PANELS.types);
@@ -1365,6 +1373,10 @@ void ECSIPanel_Fault(ECSPanel panel, const char *message)
 
 SHUResult ECSPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
+
     return ECSIPanelType_Register(plugin, desc, nullptr);
 }
 
@@ -1490,6 +1502,7 @@ SHUResult ECSIPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc,
 
 void ECSPanel_SetCursor(ECSPanel panel, ECSCursor cursor)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(panel != nullptr);
     ECSILog_Check(cursor >= ECSCursor_Default && cursor < ECSCursor_Count);
 
@@ -1504,6 +1517,7 @@ void ECSPanel_SetCursor(ECSPanel panel, ECSCursor cursor)
 
 ECSCursor ECSPanel_GetCursor(ECSPanel panel)
 {
+    ECSILog_CheckMainThread(ECSCursor_Default);
     ECSILog_Check(panel != nullptr, ECSCursor_Default);
 
     return panel->cursor;
@@ -1511,6 +1525,7 @@ ECSCursor ECSPanel_GetCursor(ECSPanel panel)
 
 bool ECSPanel_GetUnsaved(ECSPanel panel)
 {
+    ECSILog_CheckMainThread(false);
     ECSILog_Check(panel != nullptr, false);
 
     return panel->unsaved;
@@ -1518,6 +1533,7 @@ bool ECSPanel_GetUnsaved(ECSPanel panel)
 
 void ECSPanel_SetUnsaved(ECSPanel panel, bool unsaved)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(panel != nullptr);
 
     // the tab shows the mark, which a frame of the interface draws without the panel's own draw
@@ -1527,6 +1543,7 @@ void ECSPanel_SetUnsaved(ECSPanel panel, bool unsaved)
 
 void ECSPanel_Redraw(ECSPanel panel)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(panel != nullptr);
 
     panel->needsDraw = true;
@@ -1534,6 +1551,7 @@ void ECSPanel_Redraw(ECSPanel panel)
 
 void ECSSurface_Changed(ECSSurface *surface, i32 x, i32 y, i32 width, i32 height)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(surface != nullptr);
 
     // a surface that is not a panel's pixels, such as a popup's, is uploaded whole
@@ -1573,6 +1591,7 @@ void ECSSurface_Changed(ECSSurface *surface, i32 x, i32 y, i32 width, i32 height
 
 void ECSSurface_Fill(ECSSurface *surface, i32 x, i32 y, i32 width, i32 height, ECSColor color)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(surface != nullptr);
 
     // surfaces hold premultiplied colours
@@ -1601,6 +1620,7 @@ void ECSSurface_Fill(ECSSurface *surface, i32 x, i32 y, i32 width, i32 height, E
 
 const char *ECSPanel_GetTitle(ECSPanel panel)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(panel != nullptr, nullptr);
 
     return panel->title;
@@ -1608,6 +1628,7 @@ const char *ECSPanel_GetTitle(ECSPanel panel)
 
 u32 ECSPanel_GetID(ECSPanel panel)
 {
+    ECSILog_CheckMainThread(0);
     ECSILog_Check(panel != nullptr, 0);
 
     return panel->id;
@@ -1615,6 +1636,7 @@ u32 ECSPanel_GetID(ECSPanel panel)
 
 const char *ECSPanel_GetType(ECSPanel panel)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(panel != nullptr, nullptr);
 
     return panel->typeName;
@@ -1622,6 +1644,7 @@ const char *ECSPanel_GetType(ECSPanel panel)
 
 void ECSPanel_SetTitle(ECSPanel panel, const char *title)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(panel != nullptr);
     ECSILog_Check(title != nullptr);
 
@@ -1637,6 +1660,7 @@ void ECSPanel_SetTitle(ECSPanel panel, const char *title)
 
 void ECSPanel_SetBadge(ECSPanel panel, const char *text, ECSColor color)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(panel != nullptr);
 
     char *copy = text == nullptr || text[0] == '\0' ? nullptr : SDL_strdup(text);
@@ -1654,6 +1678,7 @@ void ECSPanel_SetBadge(ECSPanel panel, const char *text, ECSColor color)
 
 const char *ECSPanel_GetBadge(ECSPanel panel, ECSColor *retColor)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(panel != nullptr, nullptr);
 
     if (retColor != nullptr)
