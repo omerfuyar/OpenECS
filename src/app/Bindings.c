@@ -251,13 +251,14 @@ static int ECSIBindings_SettingGet(lua_State *state)
     return 1;
 }
 
-static int ECSIBindings_SettingSet(lua_State *state)
+/// @brief Sets the setting that the first argument names to the second, with the function for the layer it goes to.
+static int ECSIBindings_SetSetting(lua_State *state, SHUResult (*Set)(const char *name, const ECSValue *value))
 {
     const char *name = ECSILua_CheckString(state, 1);
     ECSValue *value = nullptr;
     SHUResult result = ECSValue_Create(&value);
     result = result ? result : ECSILua_GetValue(state, 2, value);
-    result = result ? result : ECSSetting_Set(name, value);
+    result = result ? result : Set(name, value);
     ECSValue_Destroy(&value);
 
     if (result)
@@ -271,24 +272,19 @@ static int ECSIBindings_SettingSet(lua_State *state)
     return 1;
 }
 
+static int ECSIBindings_SettingSet(lua_State *state)
+{
+    return ECSIBindings_SetSetting(state, ECSSetting_Set);
+}
+
+static int ECSIBindings_SettingSetForTool(lua_State *state)
+{
+    return ECSIBindings_SetSetting(state, ECSSetting_SetForTool);
+}
+
 static int ECSIBindings_SettingSetForRun(lua_State *state)
 {
-    const char *name = ECSILua_CheckString(state, 1);
-    ECSValue *value = nullptr;
-    SHUResult result = ECSValue_Create(&value);
-    result = result ? result : ECSILua_GetValue(state, 2, value);
-    result = result ? result : ECSSetting_SetForRun(name, value);
-    ECSValue_Destroy(&value);
-
-    if (result)
-    {
-        lua_pushnil(state);
-        lua_pushfstring(state, "setting '%s' is not set (%s)", name, SHUResult_String(result));
-        return 2;
-    }
-
-    lua_pushboolean(state, true);
-    return 1;
+    return ECSIBindings_SetSetting(state, ECSSetting_SetForRun);
 }
 
 static int ECSIBindings_SettingList(lua_State *state)
@@ -320,6 +316,7 @@ static const luaL_Reg OPENECS_BINDINGS_SETTING[] = {
     {"declare", ECSIBindings_SettingDeclare},
     {"get", ECSIBindings_SettingGet},
     {"set", ECSIBindings_SettingSet},
+    {"setForTool", ECSIBindings_SettingSetForTool},
     {"setForRun", ECSIBindings_SettingSetForRun},
     {"list", ECSIBindings_SettingList},
     {"explain", ECSIBindings_SettingExplain},
@@ -1385,14 +1382,15 @@ static int ECSIBindings_KeyList(lua_State *state)
     return ECSIBindings_PushFilled(state, ECSKey_List);
 }
 
-static int ECSIBindings_KeySet(lua_State *state)
+/// @brief Sets the key that the second argument names in the scope of the first to the function of the third, with the function for the file it goes to.
+static int ECSIBindings_SetKey(lua_State *state, SHUResult (*Set)(const char *scope, const char *key, const ECSValue *function))
 {
     const char *scope = lua_isnoneornil(state, 1) ? nullptr : ECSILua_CheckString(state, 1);
     const char *key = ECSILua_CheckString(state, 2);
     ECSValue *function = nullptr;
     SHUResult result = ECSValue_Create(&function);
     result = result ? result : ECSILua_GetValue(state, 3, function);
-    result = result ? result : ECSKey_Set(scope, key, function);
+    result = result ? result : Set(scope, key, function);
     ECSValue_Destroy(&function);
 
     // a misuse stops the Lua code at its line; a file that cannot be written is a failure, which the caller handles
@@ -1412,6 +1410,16 @@ static int ECSIBindings_KeySet(lua_State *state)
     return 1;
 }
 
+static int ECSIBindings_KeySet(lua_State *state)
+{
+    return ECSIBindings_SetKey(state, ECSKey_Set);
+}
+
+static int ECSIBindings_KeySetForTool(lua_State *state)
+{
+    return ECSIBindings_SetKey(state, ECSKey_SetForTool);
+}
+
 static int ECSIBindings_KeyFunctions(lua_State *state)
 {
     return ECSIBindings_PushFilled(state, ECSKey_ListFunctions);
@@ -1427,6 +1435,7 @@ static const luaL_Reg OPENECS_BINDINGS_KEY[] = {
     {"bind", ECSIBindings_KeyBind},
     {"list", ECSIBindings_KeyList},
     {"set", ECSIBindings_KeySet},
+    {"setForTool", ECSIBindings_KeySetForTool},
     {"functions", ECSIBindings_KeyFunctions},
     {"label", ECSIBindings_KeyLabel},
     {nullptr, nullptr},

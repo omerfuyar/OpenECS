@@ -14,7 +14,8 @@ typedef enum ECSISettingsLayer
     ECSISettingsLayer_Plugin,   // defaults of plugins' settings
     ECSISettingsLayer_Theme,    // the values of the theme that ecs.theme chooses
     ECSISettingsLayer_Preset,
-    ECSISettingsLayer_User, // the user's settings file, which ECSSetting_Set writes
+    ECSISettingsLayer_User, // the user's settings file for every tool, which ECSSetting_Set writes
+    ECSISettingsLayer_Tool, // the user's settings file for this tool, which ECSSetting_SetForTool writes
     ECSISettingsLayer_Run,  // values for this run only, which ECSSetting_SetForRun sets and no file keeps
     ECSISettingsLayer_Count,
 } ECSISettingsLayer;
@@ -83,21 +84,26 @@ SHUWUR SHUResult ECSISettings_DeclareCore(const ECSSettingDesc *desc);
 /// @brief Removes from a table of settings the values of the wrong type for a declared setting, which the settings ignore, so a session that keeps them
 /// does not keep them: it is written without them.
 /// @param settings A table of setting names and values.
-/// @return SHUResult_Ok or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSISettings_DropInvalid(ECSValue *settings);
+void ECSISettings_DropInvalid(ECSValue *settings);
 
-/// @brief Gets the keys table of a settings file (DESIGN 7.8): the core's, or the user's for every tool with the tool's own keys merged in, which win.
-/// @param layer ECSISettingsLayer_Core or ECSISettingsLayer_User.
-/// @return The keys table, or nullptr. Valid until ECSISettings_Terminate.
+/// @brief Gets the keys table of a settings file (DESIGN 7.8).
+/// @param layer ECSISettingsLayer_Core, ECSISettingsLayer_User or ECSISettingsLayer_Tool.
+/// @return The keys table, or nullptr. Valid until ECSISettings_SetKey changes it, or ECSISettings_Terminate.
 const ECSValue *ECSISettings_GetKeys(ECSISettingsLayer layer);
 
-/// @brief Changes a key in the user's settings file, and writes the file (DESIGN 7.8). The tool's own part is changed if it binds the key in the scope
-/// already, and the part for every tool otherwise.
+/// @brief Tells whether a settings file binds or removes a key in a scope.
+/// @param layer ECSISettingsLayer_User or ECSISettingsLayer_Tool.
 /// @param scope nullptr for the whole tool, "prefix" for the keys after the core prefix, or a panel type.
 /// @param key The key combination's text.
-/// @param value A function's name binds the key, false removes it from the layers below, and nil takes the user's binding away from both parts.
+bool ECSISettings_HasKey(ECSISettingsLayer layer, const char *scope, const char *key);
+
+/// @brief Changes a key in one of the user's settings files, and writes the file (DESIGN 7.8).
+/// @param layer ECSISettingsLayer_User for every tool, or ECSISettingsLayer_Tool for this one.
+/// @param scope nullptr for the whole tool, "prefix" for the keys after the core prefix, or a panel type.
+/// @param key The key combination's text.
+/// @param value A function's name binds the key, false removes it from the layers below, and nil takes it out of the file.
 /// @return SHUResult_Ok, or an error from writing the file or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSISettings_SetKey(const char *scope, const char *key, const ECSValue *value);
+SHUWUR SHUResult ECSISettings_SetKey(ECSISettingsLayer layer, const char *scope, const char *key, const ECSValue *value);
 
 /// @brief Tells owners about the settings whose value in effect changed since the last call. The main loop calls it after delivering events.
 /// @return Whether a setting changed.

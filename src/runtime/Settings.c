@@ -53,7 +53,7 @@ typedef struct ECSISetting
 } ECSISetting;
 
 /// @brief Names of the layers, for explanations; the core and plugin layers hold defaults.
-static const char *const OPENECS_SETTINGS_LAYER_NAMES[ECSISettingsLayer_Count] = {"default", "default", "theme", "preset", "user", "run"};
+static const char *const OPENECS_SETTINGS_LAYER_NAMES[ECSISettingsLayer_Count] = {"default", "default", "theme", "preset", "user", "tool", "run"};
 
 /// @brief The theme whose values core settings take as defaults when the core's settings file gives none, and that "system" means when the system prefers no theme.
 #define OPENECS_SETTINGS_DEFAULT_THEME "dark"
@@ -66,7 +66,6 @@ typedef struct ECSISettingsCopier
 {
     ECSValue *target;
     SHUResult result;
-    const char *leftOut; // a field's name that is not copied, or nullptr
 } ECSISettingsCopier;
 
 static struct
@@ -76,17 +75,12 @@ static struct
         char *key; // the setting's own copy of its name
         ECSISetting *value;
     } *settings;                               // stb_ds hash map, in declaration order
-    ECSValue *layers[ECSISettingsLayer_Count]; // the core, theme, preset and user layers: tables of setting names and values
+    ECSValue *layers[ECSISettingsLayer_Count]; // tables of setting names and values; the core's, the user's and the tool's are their files' whole tables
+    char *paths[ECSISettingsLayer_Count];      // the file of each of those layers, or nullptr
+    bool unread[ECSISettingsLayer_Count];      // the user's or the tool's file is there but cannot be read, so it is never written over
     ECSValue *themes;                          // the themes of the settings files, by name: tables of setting names and values
     char *theme;                               // the name of the theme in the theme layer, or nullptr before one is chosen
-    char *paths[ECSISettingsLayer_Count];      // the file of each of those layers
     ECSValue *plugins;                         // list of extra plugin names
-    ECSValue *keys[ECSISettingsLayer_Count];   // the core's and the user's keys tables
-    ECSValue *userFile;                        // the user's settings file for every tool, which ECSSetting_Set changes and writes
-    ECSValue *toolFile;                        // the user's settings file for this tool, which wins over userFile in the user layer (DESIGN 12.3)
-    char *toolPath;                            // toolFile's path, or nullptr; the user layer's path is userFile's
-    bool userFileUnread;                       // the user's settings file is there but cannot be read, so it is never written over
-    bool toolFileUnread;                       // so is the tool's
     ECSISetting **changed;                     // stb_ds array of settings whose owners are not told yet
     struct
     {
@@ -95,18 +89,6 @@ static struct
     } *colors;        // stb_ds hash map with copied keys: the colour settings, parsed, made again when one changes
     bool colorsStale; // a colour setting changed since colors was made
 } SETTINGS = {0};
-
-/// @brief Gets the file that gives a setting its value in a layer: in the user layer, the tool's file when it has the setting (DESIGN 12.3).
-/// @return The path, or nullptr if the layer has no file.
-static const char *ECSISettings_GetFile(ECSISettingsLayer layer, const char *name)
-{
-    if (layer == ECSISettingsLayer_User && SETTINGS.toolPath != nullptr && ECSValue_GetTableField(SETTINGS.toolFile, name) != nullptr)
-    {
-        return SETTINGS.toolPath;
-    }
-
-    return SETTINGS.paths[layer];
-}
 
 /// @brief Checks that a number is within a setting's limits; every number is when it has none, and none is that is no number, NaN.
 static bool ECSISetting_IsWithin(const ECSISetting *setting, const ECSValue *value)
@@ -225,7 +207,7 @@ static void ECSISetting_Resolve(ECSISetting *setting)
         if ((setting->reported & (1U << layer)) == 0)
         {
             setting->reported |= 1U << layer;
-            ECSISetting_ReportValue(setting, ECSISettings_GetFile((ECSISettingsLayer)layer, setting->name));
+            ECSISetting_ReportValue(setting, SETTINGS.paths[layer]);
         }
     }
 
@@ -403,6 +385,20 @@ static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *des
     return SHUResult_Ok;
 }
 
+/// @brief Adds a setting to those whose owners are told of a change. It is there once, however often it changes until then.
+static void ECSISettings_AddChanged(ECSISetting *setting)
+{
+    for (usz i = 0; i < arrlenu(SETTINGS.changed); i++)
+    {
+        if (SETTINGS.changed[i] == setting)
+        {
+            return;
+        }
+    }
+
+    arrput(SETTINGS.changed, setting);
+}
+
 static void ECSISettings_CopyField(const char *name, const ECSValue *field, void *userData)
 {
     ECSISettingsCopier *copier = userData;
@@ -413,23 +409,6 @@ static void ECSISettings_CopyField(const char *name, const ECSValue *field, void
         copier->result = ECSValue_SetTableField(copier->target, name, &copy);
         copier->result = copier->result ? copier->result : ECSValue_Copy(copy, field);
     }
-}
-
-/// @brief Copies a field of a settings file if its name is a setting's: plugin or core name, a dot, local name.
-static void ECSISettings_CopySetting(const char *name, const ECSValue *field, void *userData)
-{
-    if (SDL_strchr(name, '.') != nullptr)
-    {
-        ECSISettings_CopyField(name, field, userData);
-    }
-}
-
-/// @brief Copies the settings of a part of a settings file into a layer: the whole file, or its part for this tool.
-static SHUResult ECSISettings_CopySettings(ECSISettingsLayer layer, const ECSValue *part)
-{
-    ECSISettingsCopier copier = {.target = SETTINGS.layers[layer], .result = SHUResult_Ok};
-    ECSIValue_TableForEachField(part, ECSISettings_CopySetting, &copier);
-    return copier.result;
 }
 
 /// @brief Makes a layer an empty table.
@@ -461,16 +440,8 @@ static SHUResult ECSISettings_ReadPlugins(const ECSValue *part)
     return SHUResult_Ok;
 }
 
-/// @brief Builds the user layer: the settings of the file for every tool, then those of the tool's file, which win.
-static SHUResult ECSISettings_BuildUserLayer(void)
-{
-    SHU_ReturnResult(ECSISettings_ClearLayer(ECSISettingsLayer_User));
-    SHU_ReturnResult(ECSISettings_CopySettings(ECSISettingsLayer_User, SETTINGS.userFile));
-    return ECSISettings_CopySettings(ECSISettingsLayer_User, SETTINGS.toolFile);
-}
-
-/// @brief Merges a field of a keys table into another keys table, while its fields are walked: a table of keys, such as prefix, merges field by field, and anything else replaces the field.
-static void ECSISettings_MergeKey(const char *name, const ECSValue *field, void *userData)
+/// @brief Merges a theme into the themes, while the themes of a settings file are walked: a theme of the same name gets the fields of the new one, which win.
+static void ECSISettings_MergeTheme(const char *name, const ECSValue *field, void *userData)
 {
     ECSISettingsCopier *copier = userData;
     ECSValue *target = (ECSValue *)ECSValue_GetTableField(copier->target, name);
@@ -501,7 +472,7 @@ static SHUResult ECSISettings_MergeThemes(const ECSValue *themes)
     }
 
     ECSISettingsCopier copier = {.target = SETTINGS.themes, .result = SHUResult_Ok};
-    ECSIValue_TableForEachField(themes, ECSISettings_MergeKey, &copier);
+    ECSIValue_TableForEachField(themes, ECSISettings_MergeTheme, &copier);
     return copier.result;
 }
 
@@ -511,52 +482,36 @@ static SHUResult ECSISettings_ReadThemes(const ECSValue *part)
     return ECSISettings_MergeThemes(ECSValue_GetTableField(part, "themes"));
 }
 
-/// @brief Merges the keys table of a part of a settings file into a layer's keys.
-static SHUResult ECSISettings_ReadKeys(ECSISettingsLayer layer, const ECSValue *part)
+/// @brief Reads what a layer's file holds beside its settings and its keys, which stay in its table: its plugins and themes add to the others.
+static SHUResult ECSISettings_ReadPart(ECSISettingsLayer layer)
 {
-    if (SETTINGS.keys[layer] == nullptr)
+    SHU_ReturnResult(ECSISettings_ReadPlugins(SETTINGS.layers[layer]));
+    return ECSISettings_ReadThemes(SETTINGS.layers[layer]);
+}
+
+/// @brief Reads one of the user's settings files into its layer. A missing file, or one that cannot be read, gives an empty layer; one that cannot be read is
+/// reported, and marked so it is never written over.
+/// @param layer ECSISettingsLayer_User or ECSISettingsLayer_Tool, whose path is known by now, or nullptr when there is no folder for it.
+static SHUResult ECSISettings_ReadUserFile(ECSISettingsLayer layer)
+{
+    const char *path = SETTINGS.paths[layer];
+    SHU_ReturnResult(ECSISettings_ClearLayer(layer));
+
+    if (path == nullptr || !SDL_GetPathInfo(path, nullptr))
     {
-        SHU_ReturnResult(ECSValue_Create(&SETTINGS.keys[layer]));
-        ECSValue_SetTable(SETTINGS.keys[layer]);
+        return SHUResult_Ok;
     }
 
-    ECSISettingsCopier copier = {.target = SETTINGS.keys[layer], .result = SHUResult_Ok};
-    ECSIValue_TableForEachField(ECSValue_GetTableField(part, "keys"), ECSISettings_MergeKey, &copier);
-    return copier.result;
-}
-
-/// @brief Reads a settings file: its settings go into a layer, its keys into the layer's keys, and its plugins and themes add to the others.
-static SHUResult ECSISettings_ReadPart(ECSISettingsLayer layer, const ECSValue *part)
-{
-    SHU_ReturnResult(ECSISettings_CopySettings(layer, part));
-    SHU_ReturnResult(ECSISettings_ReadKeys(layer, part));
-    SHU_ReturnResult(ECSISettings_ReadPlugins(part));
-    return ECSISettings_ReadThemes(part);
-}
-
-/// @brief Reads a user's settings file. A missing file, or one that cannot be read, gives an empty table; one that cannot be read is reported, and
-/// marked so it is never written over.
-/// @param path The file.
-/// @param retUnread Set when the file is there but cannot be read.
-/// @param retFile The whole file, which the caller keeps.
-static SHUResult ECSISettings_ReadFile(const char *path, bool *retUnread, ECSValue **retFile)
-{
-    SHU_ReturnResult(ECSValue_Create(retFile));
-    SHUResult result = SDL_GetPathInfo(path, nullptr) ? ECSILua_ReadData(path, *retFile) : SHUResult_Ok;
+    SHUResult result = ECSILua_ReadData(path, SETTINGS.layers[layer]);
 
     // a file that cannot be read is already reported, and skipped; it is kept as it is, for the user to fix
     if (result == SHUResult_ErrFile || result == SHUResult_ErrBadData)
     {
-        *retUnread = true;
-        result = SHUResult_Ok;
+        SETTINGS.unread[layer] = true;
+        return ECSISettings_ClearLayer(layer);
     }
 
-    if (ECSValue_GetType(*retFile) != ECSValueType_Table)
-    {
-        ECSValue_SetTable(*retFile);
-    }
-
-    return result;
+    return result ? result : ECSISettings_ReadPart(layer);
 }
 
 /// @brief Adds a field of an explanation, copied from a value.
@@ -624,42 +579,21 @@ SHUResult ECSISettings_Initialize(const char *corePath, const ECSValue *presetSe
     ECSValue_SetTable(SETTINGS.plugins);
 
     // the core's settings file is required: the core's settings have no other values; like a user file, it may name plugins that every tool loads
-    ECSValue *coreFile = nullptr;
-    SHUResult result = ECSValue_Create(&coreFile);
-    result = result ? result : ECSILua_ReadData(corePath, coreFile);
-    result = result ? result : ECSISettings_ClearLayer(ECSISettingsLayer_Core);
-    result = result ? result : ECSISettings_ReadPart(ECSISettingsLayer_Core, coreFile);
-    ECSValue_Destroy(&coreFile);
-    SHU_ReturnResult(result);
+    SHU_ReturnResult(ECSISettings_ClearLayer(ECSISettingsLayer_Core));
+    SHU_ReturnResult(ECSILua_ReadData(corePath, SETTINGS.layers[ECSISettingsLayer_Core]));
+    SHU_ReturnResult(ECSISettings_ReadPart(ECSISettingsLayer_Core));
     SHU_ReturnResult(ECSISettings_SetPreset(presetSettings, presetThemes, presetPath));
 
-    if (userFolder == nullptr)
-    {
-        return SHUResult_Ok;
-    }
-
-    if (SDL_asprintf(&SETTINGS.paths[ECSISettingsLayer_User], "%s%s", userFolder, OPENECS_SETTINGS_USER_FILE) < 0 ||
-        (toolFolder != nullptr && SDL_asprintf(&SETTINGS.toolPath, "%s%s", toolFolder, OPENECS_SETTINGS_USER_FILE) < 0))
+    if ((userFolder != nullptr && SDL_asprintf(&SETTINGS.paths[ECSISettingsLayer_User], "%s%s", userFolder, OPENECS_SETTINGS_USER_FILE) < 0) ||
+        (toolFolder != nullptr && SDL_asprintf(&SETTINGS.paths[ECSISettingsLayer_Tool], "%s%s", toolFolder, OPENECS_SETTINGS_USER_FILE) < 0))
     {
         return SHUResult_ErrAllocation;
     }
 
-    // the tool's file comes second, so it wins; without a folder for the tool, it is empty
-    SHU_ReturnResult(ECSISettings_ReadFile(SETTINGS.paths[ECSISettingsLayer_User], &SETTINGS.userFileUnread, &SETTINGS.userFile));
-
-    if (SETTINGS.toolPath == nullptr)
-    {
-        SHU_ReturnResult(ECSValue_Create(&SETTINGS.toolFile));
-        ECSValue_SetTable(SETTINGS.toolFile);
-    }
-    else
-    {
-        SHU_ReturnResult(ECSISettings_ReadFile(SETTINGS.toolPath, &SETTINGS.toolFileUnread, &SETTINGS.toolFile));
-    }
-
-    SHU_ReturnResult(ECSISettings_ClearLayer(ECSISettingsLayer_User));
-    SHU_ReturnResult(ECSISettings_ReadPart(ECSISettingsLayer_User, SETTINGS.userFile));
-    return ECSISettings_ReadPart(ECSISettingsLayer_User, SETTINGS.toolFile);
+    // without a folder for OpenECS, as in a test, these layers are empty, and a change lasts until the program exits, as the run's do
+    SHU_ReturnResult(ECSISettings_ClearLayer(ECSISettingsLayer_Run));
+    SHU_ReturnResult(ECSISettings_ReadUserFile(ECSISettingsLayer_User));
+    return ECSISettings_ReadUserFile(ECSISettingsLayer_Tool);
 }
 
 SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const ECSValue *presetThemes, const char *presetPath)
@@ -674,8 +608,8 @@ SHUResult ECSISettings_SetPreset(const ECSValue *presetSettings, const ECSValue 
     SHU_ReturnResult(ECSValue_Create(&SETTINGS.layers[ECSISettingsLayer_Preset]));
     SHU_ReturnResult(ECSValue_Copy(SETTINGS.layers[ECSISettingsLayer_Preset], presetSettings));
     SHU_ReturnResult(ECSISettings_MergeThemes(presetThemes));
-    SHU_ReturnResult(SETTINGS.userFile == nullptr ? SHUResult_Ok : ECSISettings_ReadThemes(SETTINGS.userFile));
-    SHU_ReturnResult(SETTINGS.toolFile == nullptr ? SHUResult_Ok : ECSISettings_ReadThemes(SETTINGS.toolFile));
+    SHU_ReturnResult(ECSISettings_ReadThemes(SETTINGS.layers[ECSISettingsLayer_User]));
+    SHU_ReturnResult(ECSISettings_ReadThemes(SETTINGS.layers[ECSISettingsLayer_Tool]));
     return SETTINGS.paths[ECSISettingsLayer_Preset] == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
 }
 
@@ -726,7 +660,7 @@ void ECSISettings_ThemeNames(const char ***names)
 void ECSISettings_ApplyTheme(void)
 {
     // ecs.theme comes from the layers above the defaults, as its value in effect does, or else from the core's settings file
-    const ECSISettingsLayer layers[] = {ECSISettingsLayer_Run, ECSISettingsLayer_User, ECSISettingsLayer_Preset, ECSISettingsLayer_Core};
+    const ECSISettingsLayer layers[] = {ECSISettingsLayer_Run, ECSISettingsLayer_Tool, ECSISettingsLayer_User, ECSISettingsLayer_Preset, ECSISettingsLayer_Core};
     const char *chosen = nullptr;
 
     for (usz i = 0; i < SDL_arraysize(layers) && chosen == nullptr; i++)
@@ -773,7 +707,7 @@ void ECSISettings_ApplyTheme(void)
 
         if (wasThemed || setting->layer == ECSISettingsLayer_Theme)
         {
-            arrput(SETTINGS.changed, setting);
+            ECSISettings_AddChanged(setting);
         }
     }
     SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "The theme is '%s'.", name);
@@ -902,7 +836,6 @@ void ECSISettings_Terminate(void)
     for (usz i = 0; i < ECSISettingsLayer_Count; i++)
     {
         ECSValue_Destroy(&SETTINGS.layers[i]);
-        ECSValue_Destroy(&SETTINGS.keys[i]);
         SDL_free(SETTINGS.paths[i]);
     }
 
@@ -912,9 +845,6 @@ void ECSISettings_Terminate(void)
     ECSValue_Destroy(&SETTINGS.plugins);
     ECSValue_Destroy(&SETTINGS.themes);
     SDL_free(SETTINGS.theme);
-    ECSValue_Destroy(&SETTINGS.userFile);
-    ECSValue_Destroy(&SETTINGS.toolFile);
-    SDL_free(SETTINGS.toolPath);
     SDL_zero(SETTINGS);
 }
 
@@ -968,17 +898,18 @@ const ECSValue *ECSISettings_GetKeys(ECSISettingsLayer layer)
 {
     SDL_assert(layer < ECSISettingsLayer_Count);
 
-    return SETTINGS.keys[layer];
+    return ECSValue_GetTableField(SETTINGS.layers[layer], "keys");
 }
 
 bool ECSISettings_DeliverChanges(void)
 {
     bool changed = arrlenu(SETTINGS.changed) > 0;
 
-    // an owner may set settings again; those are told in this call too
-    for (usz i = 0; i < arrlenu(SETTINGS.changed); i++)
+    // an owner may set settings again, also the one it is told of; those are told in this call too
+    while (arrlenu(SETTINGS.changed) > 0)
     {
-        ECSISetting *setting = SETTINGS.changed[i];
+        ECSISetting *setting = SETTINGS.changed[0];
+        arrdel(SETTINGS.changed, 0);
 
         if (setting->Changed != nullptr)
         {
@@ -1008,15 +939,8 @@ void ECSISettings_ReportUndeclared(void)
 {
     for (usz i = 0; i < ECSISettingsLayer_Count; i++)
     {
-        // the user layer is reported by its files, so each field is named with the file that has it
-        if (i != ECSISettingsLayer_User)
-        {
-            ECSIValue_TableForEachField(SETTINGS.layers[i], ECSISettings_ReportField, SETTINGS.paths[i]);
-        }
+        ECSIValue_TableForEachField(SETTINGS.layers[i], ECSISettings_ReportField, SETTINGS.paths[i]);
     }
-
-    ECSIValue_TableForEachField(SETTINGS.userFile, ECSISettings_ReportField, SETTINGS.paths[ECSISettingsLayer_User]);
-    ECSIValue_TableForEachField(SETTINGS.toolFile, ECSISettings_ReportField, SETTINGS.toolPath);
 }
 
 const ECSValue *ECSISettings_GetPlugins(void)
@@ -1050,38 +974,7 @@ const ECSValue *ECSSetting_Get(const char *name)
     return setting == nullptr ? nullptr : setting->value;
 }
 
-/// @brief Copies a field of a table into another table, while its fields are walked, unless it is the field to leave out.
-static void ECSISettings_CopyOtherField(const char *name, const ECSValue *field, void *userData)
-{
-    ECSISettingsCopier *copier = userData;
-
-    if (SDL_strcmp(name, copier->leftOut) != 0)
-    {
-        ECSISettings_CopyField(name, field, copier);
-    }
-}
-
-/// @brief Removes a field from a table, if the table has it.
-/// @param table A table, or nullptr.
-static SHUResult ECSISettings_RemoveField(ECSValue *table, const char *name)
-{
-    if (ECSValue_GetTableField(table, name) == nullptr)
-    {
-        return SHUResult_Ok;
-    }
-
-    // a value's table has no removal, so the other fields are copied into a new table, which replaces it
-    ECSValue *kept = nullptr;
-    SHU_ReturnResult(ECSValue_Create(&kept));
-    ECSValue_SetTable(kept);
-    ECSISettingsCopier copier = {.target = kept, .result = SHUResult_Ok, .leftOut = name};
-    ECSIValue_TableForEachField(table, ECSISettings_CopyOtherField, &copier);
-    SHUResult result = copier.result ? copier.result : ECSValue_Copy(table, kept);
-    ECSValue_Destroy(&kept);
-    return result;
-}
-
-SHUResult ECSISettings_DropInvalid(ECSValue *settings)
+void ECSISettings_DropInvalid(ECSValue *settings)
 {
     SDL_assert(settings != nullptr);
 
@@ -1092,41 +985,143 @@ SHUResult ECSISettings_DropInvalid(ECSValue *settings)
 
         if (value != nullptr && !ECSISetting_Check(setting, value))
         {
-            SHU_ReturnResult(ECSISettings_RemoveField(settings, setting->name));
+            ECSIValue_RemoveTableField(settings, setting->name);
         }
     }
-
-    return SHUResult_Ok;
 }
 
-/// @brief Writes one of the user's settings files after a change. Without a folder for OpenECS, the change lasts until the program exits; so it does
-/// when the file could not be read, as writing it would lose what the user wrote.
-/// @param tool true for the tool's file, false for the file for every tool.
+/// @brief Writes a layer's file after a change of its table. Without a folder for OpenECS, the change lasts until the program exits; so it does when the file
+/// could not be read, as writing it would lose what the user wrote, and in the run's layer, which has no file.
 /// @param what What changed, such as a setting's name, for the warning.
-static SHUResult ECSISettings_WriteUserFile(bool tool, const char *what)
+static SHUResult ECSISettings_WriteLayer(ECSISettingsLayer layer, const char *what)
 {
-    const char *path = tool ? SETTINGS.toolPath : SETTINGS.paths[ECSISettingsLayer_User];
+    const char *path = SETTINGS.paths[layer];
 
-    if (tool ? SETTINGS.toolFileUnread : SETTINGS.userFileUnread)
+    if (path == nullptr)
+    {
+        return SHUResult_Ok;
+    }
+
+    if (SETTINGS.unread[layer])
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "'%s' could not be read, so '%s' is not saved in it and lasts until OpenECS exits. Correct the file first.", path, what);
         return SHUResult_Ok;
     }
 
-    // the tool's folder may not be there yet
-    if (path != nullptr && tool)
-    {
-        char *folder = SDL_strndup(path, (usz)(ECSPath_FindLastSeparator(path) - path));
-        bool made = folder != nullptr && SDL_CreateDirectory(folder);
-        SDL_free(folder);
+    return ECSILua_WriteData(path, SETTINGS.layers[layer]);
+}
 
-        if (!made)
-        {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot make the folder of '%s': %s", path, SDL_GetError());
-        }
+/// @brief Finds a setting to change, and checks that it takes the new value; a name that no setting has, and a value it does not take, are reported.
+/// @param value The new value, or nil.
+/// @param retSetting The setting.
+/// @return SHUResult_Ok, SHUResult_ErrNotFound or SHUResult_ErrBadData.
+static SHUResult ECSISettings_FindToChange(const char *name, const ECSValue *value, ECSISetting **retSetting)
+{
+    ECSISetting *setting = ECSISettings_Find(name);
+
+    if (setting == nullptr)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s' is not declared.", name);
+        return SHUResult_ErrNotFound;
     }
 
-    return path != nullptr ? ECSILua_WriteData(path, tool ? SETTINGS.toolFile : SETTINGS.userFile) : SHUResult_Ok;
+    if (ECSValue_GetType(value) != ECSValueType_Nil && !ECSISetting_Check(setting, value))
+    {
+        ECSISetting_ReportValue(setting, nullptr);
+        return SHUResult_ErrBadData;
+    }
+
+    *retSetting = setting;
+    return SHUResult_Ok;
+}
+
+/// @brief Sets a field of a table to a copy of a value, which may be the field itself or a part of it.
+static SHUResult ECSISettings_SetField(ECSValue *table, const char *name, const ECSValue *value)
+{
+    ECSValue *copy = nullptr;
+    ECSValue *field = nullptr;
+    SHU_ReturnResult(ECSValue_Create(&copy));
+    SHUResult result = ECSValue_Copy(copy, value);
+    result = result ? result : ECSValue_SetTableField(table, name, &field);
+    result = result ? result : ECSValue_Copy(field, copy);
+    ECSValue_Destroy(&copy);
+    return result;
+}
+
+/// @brief Changes a setting in a layer, tells its owner if the value in effect really changed, and writes the layer's file.
+/// @param layer ECSISettingsLayer_User, ECSISettingsLayer_Tool or ECSISettingsLayer_Run.
+/// @param value A value that the setting takes, or nil to take the setting out of the layer, so the value of the layers below applies.
+static SHUResult ECSISettings_Change(ECSISetting *setting, ECSISettingsLayer layer, const ECSValue *value)
+{
+    ECSValue *table = SETTINGS.layers[layer];
+    bool reset = ECSValue_GetType(value) == ECSValueType_Nil;
+
+    if (reset && ECSValue_GetTableField(table, setting->name) == nullptr)
+    {
+        return SHUResult_Ok;
+    }
+
+    ECSValue *old = nullptr;
+    SHU_ReturnResult(ECSValue_Create(&old));
+    SHUResult result = ECSValue_Copy(old, setting->value);
+
+    if (reset)
+    {
+        ECSIValue_RemoveTableField(table, setting->name);
+    }
+    else
+    {
+        result = result ? result : ECSISettings_SetField(table, setting->name, value);
+    }
+
+    ECSISetting_Resolve(setting);
+
+    if (!result && !ECSIValue_Equal(old, setting->value))
+    {
+        ECSISettings_AddChanged(setting);
+    }
+
+    ECSValue_Destroy(&old);
+    return result ? result : ECSISettings_WriteLayer(layer, setting->name);
+}
+
+SHUResult ECSSetting_Set(const char *name, const ECSValue *value)
+{
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+
+    ECSISetting *setting = nullptr;
+    SHU_ReturnResult(ECSISettings_FindToChange(name, value, &setting));
+
+    // the tool's file wins over the file for every tool, so a setting it already has is changed there; a reset takes it from both
+    bool inTool = ECSValue_GetTableField(SETTINGS.layers[ECSISettingsLayer_Tool], name) != nullptr;
+
+    if (inTool)
+    {
+        SHU_ReturnResult(ECSISettings_Change(setting, ECSISettingsLayer_Tool, value));
+    }
+
+    return inTool && ECSValue_GetType(value) != ECSValueType_Nil ? SHUResult_Ok : ECSISettings_Change(setting, ECSISettingsLayer_User, value);
+}
+
+SHUResult ECSSetting_SetForTool(const char *name, const ECSValue *value)
+{
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+
+    ECSISetting *setting = nullptr;
+    SHU_ReturnResult(ECSISettings_FindToChange(name, value, &setting));
+    return ECSISettings_Change(setting, ECSISettingsLayer_Tool, value);
+}
+
+SHUResult ECSSetting_SetForRun(const char *name, const ECSValue *value)
+{
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+
+    ECSISetting *setting = nullptr;
+    SHU_ReturnResult(ECSISettings_FindToChange(name, value, &setting));
+    return ECSISettings_Change(setting, ECSISettingsLayer_Run, value);
 }
 
 /// @brief Gets a table field, and makes it a table first if it is not one.
@@ -1144,191 +1139,82 @@ static SHUResult ECSISettings_GetOrMakeTable(ECSValue *table, const char *name, 
     return SHUResult_Ok;
 }
 
-/// @brief Makes the user's files empty tables when there are none, as in a test, so a change lasts until the program exits.
-static SHUResult ECSISettings_MakeUserFiles(void)
+/// @brief A key looked for in a table of keys.
+typedef struct ECSISettingsKeySearch
 {
-    ECSValue **files[] = {&SETTINGS.userFile, &SETTINGS.toolFile};
+    ECSIKey key;
+    const char *name; // the field's name, once it is found
+} ECSISettingsKeySearch;
 
-    for (usz i = 0; i < SDL_arraysize(files); i++)
+/// @brief Compares a field of a table of keys with the key looked for, while the fields are walked. A combination may be written in several ways, such as "Shift+Ctrl+S".
+static void ECSISettings_CompareKey(const char *name, const ECSValue *field, void *userData)
+{
+    (void)field;
+
+    ECSISettingsKeySearch *search = userData;
+    ECSIKey key = {0};
+
+    if (search->name == nullptr && !ECSIKeyboard_Read(name, &key) && key.placed == search->key.placed && ECSIKeyboard_IsSame(&key, &search->key))
     {
-        if (*files[i] == nullptr)
-        {
-            SHU_ReturnResult(ECSValue_Create(files[i]));
-            ECSValue_SetTable(*files[i]);
-        }
+        search->name = name;
     }
-
-    return SHUResult_Ok;
 }
 
-SHUResult ECSSetting_Set(const char *name, const ECSValue *value)
+/// @brief Finds a key in a table of keys.
+/// @param table The table, or nullptr.
+/// @return The key as the table writes it, or nullptr if the table does not have it.
+static const char *ECSISettings_FindKey(const ECSValue *table, const char *key)
 {
-    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
-    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+    ECSISettingsKeySearch search = {0};
 
-    ECSISetting *setting = ECSISettings_Find(name);
-
-    if (setting == nullptr)
+    if (!ECSIKeyboard_Read(key, &search.key))
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s' is not declared.", name);
-        return SHUResult_ErrNotFound;
+        ECSIValue_TableForEachField(table, ECSISettings_CompareKey, &search);
     }
 
-    // nil takes the user's value away, so the value of the layers below applies
-    bool reset = ECSValue_GetType(value) == ECSValueType_Nil;
-
-    if (!reset && !ECSISetting_Check(setting, value))
-    {
-        ECSISetting_ReportValue(setting, nullptr);
-        return SHUResult_ErrBadData;
-    }
-
-    SHU_ReturnResult(ECSISettings_MakeUserFiles());
-
-    // the value in effect is kept, to tell the owner only about a real change
-    ECSValue *old = nullptr;
-    SHU_ReturnResult(ECSValue_Create(&old));
-    SHUResult result = ECSValue_Copy(old, setting->value);
-
-    // the tool's file wins over the file for every tool, so a setting it already has is changed there; a reset takes it from both
-    bool inTool = ECSValue_GetTableField(SETTINGS.toolFile, name) != nullptr;
-    ECSValue *part = inTool ? SETTINGS.toolFile : SETTINGS.userFile;
-    ECSValue *field = nullptr;
-
-    if (reset)
-    {
-        result = result ? result : ECSISettings_RemoveField(SETTINGS.toolFile, name);
-        result = result ? result : ECSISettings_RemoveField(SETTINGS.userFile, name);
-    }
-    else
-    {
-        result = result ? result : ECSValue_SetTableField(part, name, &field);
-        result = result ? result : ECSValue_Copy(field, value);
-    }
-
-    result = result ? result : ECSISettings_BuildUserLayer();
-
-    // the layer was rebuilt, so every value in effect is found again
-    for (usz i = 0; i < shlenu(SETTINGS.settings); i++)
-    {
-        ECSISetting_Resolve(SETTINGS.settings[i].value);
-    }
-
-    if (!result && !ECSIValue_Equal(old, setting->value))
-    {
-        arrput(SETTINGS.changed, setting);
-    }
-
-    ECSValue_Destroy(&old);
-    // a change is written to the file that has it, and a reset to both
-    result = result ? result : ECSISettings_WriteUserFile(inTool, name);
-    return result || !reset || !inTool ? result : ECSISettings_WriteUserFile(false, name);
+    return search.name;
 }
 
-SHUResult ECSSetting_SetForRun(const char *name, const ECSValue *value)
+/// @brief Gets the table of a scope's keys in a layer: the layer's keys table itself for the whole tool, or its table named after the scope.
+/// @return The table, or nullptr if the layer has none.
+static ECSValue *ECSISettings_GetScopeKeys(ECSISettingsLayer layer, const char *scope)
 {
-    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
-    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
-
-    ECSISetting *setting = ECSISettings_Find(name);
-
-    if (setting == nullptr)
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s' is not declared.", name);
-        return SHUResult_ErrNotFound;
-    }
-
-    // nil takes the run's value away, so the value of the layers below applies
-    bool reset = ECSValue_GetType(value) == ECSValueType_Nil;
-
-    if (!reset && !ECSISetting_Check(setting, value))
-    {
-        ECSISetting_ReportValue(setting, nullptr);
-        return SHUResult_ErrBadData;
-    }
-
-    if (SETTINGS.layers[ECSISettingsLayer_Run] == nullptr)
-    {
-        SHU_ReturnResult(ECSISettings_ClearLayer(ECSISettingsLayer_Run));
-    }
-
-    // the value in effect is kept, to tell the owner only about a real change
-    ECSValue *old = nullptr;
-    SHU_ReturnResult(ECSValue_Create(&old));
-    SHUResult result = ECSValue_Copy(old, setting->value);
-    ECSValue *field = nullptr;
-
-    if (reset)
-    {
-        result = result ? result : ECSISettings_RemoveField(SETTINGS.layers[ECSISettingsLayer_Run], name);
-    }
-    else
-    {
-        result = result ? result : ECSValue_SetTableField(SETTINGS.layers[ECSISettingsLayer_Run], name, &field);
-        result = result ? result : ECSValue_Copy(field, value);
-    }
-
-    // adding or removing a field may move the layer's other fields, which other settings point at, so all resolve again
-    for (usz i = 0; i < shlenu(SETTINGS.settings); i++)
-    {
-        ECSISetting_Resolve(SETTINGS.settings[i].value);
-    }
-
-    if (!result && !ECSIValue_Equal(old, setting->value))
-    {
-        arrput(SETTINGS.changed, setting);
-    }
-
-    ECSValue_Destroy(&old);
-    return result;
+    const ECSValue *keys = ECSISettings_GetKeys(layer);
+    return (ECSValue *)(scope == nullptr ? keys : ECSValue_GetTableField(keys, scope));
 }
 
-SHUResult ECSISettings_SetKey(const char *scope, const char *key, const ECSValue *value)
+bool ECSISettings_HasKey(ECSISettingsLayer layer, const char *scope, const char *key)
 {
     SDL_assert(key != nullptr);
+    return ECSISettings_FindKey(ECSISettings_GetScopeKeys(layer, scope), key) != nullptr;
+}
 
-    SHU_ReturnResult(ECSISettings_MakeUserFiles());
+SHUResult ECSISettings_SetKey(ECSISettingsLayer layer, const char *scope, const char *key, const ECSValue *value)
+{
+    SDL_assert(layer == ECSISettingsLayer_User || layer == ECSISettingsLayer_Tool);
+    SDL_assert(key != nullptr);
 
-    // the keys of a scope: the keys table itself for the whole tool, or its table named after the scope
-    ECSValue *tool = SETTINGS.toolFile;
-    ECSValue *toolKeys = (ECSValue *)ECSValue_GetTableField(tool, "keys");
-    const ECSValue *toolScope = scope == nullptr ? toolKeys : ECSValue_GetTableField(toolKeys, scope);
-    bool reset = ECSValue_GetType(value) == ECSValueType_Nil;
-    SHUResult result = SHUResult_Ok;
+    // a key that the file has already keeps the way it is written there
+    ECSValue *table = ECSISettings_GetScopeKeys(layer, scope);
+    const char *name = ECSISettings_FindKey(table, key);
 
-    // the tool's file wins over the file for every tool, so a key it already has is changed there; a reset takes it from both
-    if (reset)
+    if (ECSValue_GetType(value) == ECSValueType_Nil)
     {
-        ECSValue *keys[] = {toolKeys, (ECSValue *)ECSValue_GetTableField(SETTINGS.userFile, "keys")};
-
-        for (usz i = 0; !result && i < SDL_arraysize(keys); i++)
+        if (name == nullptr)
         {
-            ECSValue *table = scope == nullptr ? keys[i] : (ECSValue *)ECSValue_GetTableField(keys[i], scope);
-            result = table == nullptr ? SHUResult_Ok : ECSISettings_RemoveField(table, key);
+            return SHUResult_Ok;
         }
+
+        ECSIValue_RemoveTableField(table, name);
     }
     else
     {
-        ECSValue *part = ECSValue_GetTableField(toolScope, key) != nullptr ? tool : SETTINGS.userFile;
-        ECSValue *table = nullptr;
-        ECSValue *field = nullptr;
-        result = ECSISettings_GetOrMakeTable(part, "keys", &table);
-
-        if (!result && scope != nullptr)
-        {
-            result = ECSISettings_GetOrMakeTable(table, scope, &table);
-        }
-
-        result = result ? result : ECSValue_SetTableField(table, key, &field);
-        result = result ? result : ECSValue_Copy(field, value);
+        SHU_ReturnResult(ECSISettings_GetOrMakeTable(SETTINGS.layers[layer], "keys", &table));
+        SHU_ReturnResult(scope == nullptr ? SHUResult_Ok : ECSISettings_GetOrMakeTable(table, scope, &table));
+        SHU_ReturnResult(ECSISettings_SetField(table, name != nullptr ? name : key, value));
     }
 
-    // the user's keys are merged again: those for every tool, then the tool's own, which win
-    ECSValue_Destroy(&SETTINGS.keys[ECSISettingsLayer_User]);
-    result = result ? result : ECSISettings_ReadKeys(ECSISettingsLayer_User, SETTINGS.userFile);
-    result = result ? result : ECSISettings_ReadKeys(ECSISettingsLayer_User, SETTINGS.toolFile);
-    result = result ? result : ECSISettings_WriteUserFile(false, key);
-    return result ? result : ECSISettings_WriteUserFile(true, key);
+    return ECSISettings_WriteLayer(layer, key);
 }
 
 SHUResult ECSSetting_List(ECSValue *retList)
@@ -1376,11 +1262,9 @@ SHUResult ECSSetting_Explain(const char *name, ECSValue *retExplanation)
     SHU_ReturnResult(ECSISettings_ExplainNumber(retExplanation, "step", setting->step > 0.0, setting->step));
     SHU_ReturnResult(ECSISettings_ExplainText(retExplanation, "layer", OPENECS_SETTINGS_LAYER_NAMES[setting->layer]));
 
-    const char *file = ECSISettings_GetFile(setting->layer, setting->name);
-
-    if (file != nullptr)
+    if (SETTINGS.paths[setting->layer] != nullptr)
     {
-        SHU_ReturnResult(ECSISettings_ExplainText(retExplanation, "file", file));
+        SHU_ReturnResult(ECSISettings_ExplainText(retExplanation, "file", SETTINGS.paths[setting->layer]));
     }
 
     ECSValue *choices = nullptr;

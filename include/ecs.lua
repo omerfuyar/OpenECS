@@ -100,15 +100,23 @@ function ecs.setting.declare(desc) end
 ---@return any value Its value in effect, or nil if no setting has the name.
 function ecs.setting.get(name) end
 
----Sets a setting in the user's settings file, the highest layer, and writes the file.
----A file that could not be read is not written: the change lasts until the program exits.
+---Sets a setting for every tool, in the user's settings file, and writes the file. A setting that the user's file for this tool has is set there, as that
+---file wins, so the new value is always in effect. A file that could not be read is not written: the change lasts until the program exits.
 ---@param name string The setting's full name, such as "canvas.grid".
----@param value any The new value, of the setting's type; nil takes the user's value away, so the value of the layers below applies.
+---@param value any The new value, of the setting's type; nil takes the user's value out of both files, so the value of the layers below applies.
 ---@return true|nil ok true if the value is set and written.
 ---@return string? message Why the setting is not set.
 function ecs.setting.set(name, value) end
 
----Sets a setting for this run only, in a layer above the user's settings file that no file keeps, such as a colour while a tool is busy.
+---Sets a setting for this tool alone, in the user's settings file for the tool, which wins over the one for every tool, and writes the file.
+---A file that could not be read is not written: the change lasts until the program exits.
+---@param name string The setting's full name, such as "canvas.grid".
+---@param value any The new value, of the setting's type; nil takes the setting out of the tool's file, so the user's value for every tool applies, or that of the layers below.
+---@return true|nil ok true if the value is set and written.
+---@return string? message Why the setting is not set.
+function ecs.setting.setForTool(name, value) end
+
+---Sets a setting for this run only, in a layer above the user's settings files that no file keeps, such as a colour while a tool is busy.
 ---@param name string The setting's full name, such as "ecs.colorFrame".
 ---@param value any The new value, of the setting's type; nil takes the run's value away, so the value of the layers below applies.
 ---@return true|nil ok true if the value is set.
@@ -126,9 +134,9 @@ function ecs.setting.list() end
 ---@field owner string The plugin that declared the setting.
 ---@field hidden boolean
 ---@field value any The value in effect.
----@field layer "default"|"theme"|"preset"|"user"|"run" The layer the value comes from.
+---@field layer "default"|"theme"|"preset"|"user"|"tool"|"run" The layer the value comes from: user is the user's settings file for every tool, and tool the one for this tool.
 ---@field file? string The file of that layer; missing for a plugin's default and for run.
----@field layers { default: any, theme: any, preset: any, user: any, run: any } The value of each layer that sets it.
+---@field layers { default: any, theme: any, preset: any, user: any, tool: any, run: any } The value of each layer that sets it.
 
 ---Explains a setting: its value in effect, the layer it comes from, and what each layer says.
 ---@param name string The setting's full name, such as "canvas.grid".
@@ -846,7 +854,7 @@ function ecs.key.bind(scope, key, functionName) end
 ---@field key string The key combination, as written.
 ---@field function string|false The function it runs, or false for a key that it removes from the layers below.
 ---@field scope string? nil for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, or a panel type.
----@field layer "default"|"preset"|"user"
+---@field layer "default"|"preset"|"user"|"tool" user is the user's settings file for every tool, and tool the one for this tool.
 ---@field workspace boolean It comes from the current workspace's keys.
 ---@field active boolean It is the binding of its key that runs in its scope.
 ---@field clash? true A plugin's key for the whole tool or after the prefix that another plugin binds too, so neither runs until the preset or the user's settings bind it.
@@ -863,16 +871,25 @@ function ecs.key.bind(scope, key, functionName) end
 ---@return ecs.KeyBinding[] bindings
 function ecs.key.list() end
 
----Changes a key in the user's settings file and writes the file. The tool's own part of the file is changed if it binds the key in the scope already,
----and the part for every tool otherwise.
+---Changes a key for every tool, in the user's settings file, and writes the file. A key that the user's file for this tool has in the scope is changed there,
+---as that file wins.
 ---@param scope string? nil for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, such as
 ---"canvas", or a panel type, such as "canvas.view".
 ---@param key string A key combination, such as "Ctrl+E".
----@param functionName string|false|nil A function's name binds the key; false removes it from the layers below; nil takes the user's binding away.
+---@param functionName string|false|nil A function's name binds the key; false removes it from the layers below; nil takes the user's binding out of both files.
 ---@return true|nil ok true if the key is set and written.
 ---@return string? message Why the key is not set.
 ---A text that is not a key combination, or a scope or function of another kind, is a misuse (ecs.check).
 function ecs.key.set(scope, key, functionName) end
+
+---Changes a key for this tool alone, in the user's settings file for the tool, which wins over the one for every tool, and writes the file.
+---@param scope string? As ecs.key.set takes it.
+---@param key string A key combination, such as "Ctrl+E".
+---@param functionName string|false|nil A function's name binds the key; false removes it from the layers below; nil takes the key out of the tool's file, so the user's binding for every tool applies, or those of the layers below.
+---@return true|nil ok true if the key is set and written.
+---@return string? message Why the key is not set.
+---A text that is not a key combination, or a scope or function of another kind, is a misuse (ecs.check).
+function ecs.key.setForTool(scope, key, functionName) end
 
 ---Lists the functions that a key can run: those that take no arguments, or the focused panel.
 ---@return ecs.KeyFunction[] functions
