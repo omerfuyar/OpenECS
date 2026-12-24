@@ -11,7 +11,7 @@ A review finds what to improve and records it for the owner. It changes no code.
 
 - AGENTS.md, `docs/DESIGN.md` section 1 (`docs/design/01-conventions-and-structure.md`) and OpenECS-std's `docs/DESIGN.md` section 1, once.
 - The area's sections in areas.md, then its `docs/design/` chapters. Not the whole documents.
-- Source by function, not whole files: `grep -n` for the function or the struct, then read that range. The large files (Services.c, Window.c, Bindings.c, Layout.c, ui's `init.lua`) never need reading whole.
+- Source by function, not whole files: `grep -n` for the function or the struct, then read that range. The large files (Services.c, Bindings.c, Layout.c, Menus.c, ui's `init.lua`) never need reading whole.
 - Never `dependencies/`. Read a dependency's header only to check how the code uses it.
 - No build and no tests, unless a finding needs proof: prove a crash with the verify skill, and a claim about speed with the measure skill. Name the proof in the finding.
 

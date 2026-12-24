@@ -2,12 +2,18 @@
 #include "base/Keyboard.h"
 #include "base/Lua.h"
 #include "base/Paths.h"
+#include "base/Timers.h"
+#include "interface/Cards.h"
+#include "interface/DialogViews.h"
 #include "interface/Dialogs.h"
+#include "interface/Frames.h"
 #include "interface/Input.h"
 #include "interface/Layout.h"
 #include "interface/Menus.h"
 #include "interface/Panels.h"
+#include "interface/PopupViews.h"
 #include "interface/Popups.h"
+#include "interface/TitleBar.h"
 #include "interface/Tooltips.h"
 #include "interface/Window.h"
 #include "runtime/Plugins.h"
@@ -44,7 +50,7 @@ static struct
     usz nextEvent;              // index of the next event to send
     u64 resumeTicks;            // when the test goes on after test.wait, in nanoseconds
     u64 untilTicks;             // while test.waitUntil waits, when it gives up, in nanoseconds; the test goes on after every pass until then. 0 otherwise
-    usz window;                 // the OS window that input events go to, as ECSIWindow_Get counts them; 0 before test.window chooses one, which is the main window
+    usz window;                 // the OS window that input events go to, as ECSIWindow_FindByNumber counts them; 0 before test.window chooses one, which is the main window
     f32 pointerX;               // the pointer's last position
     f32 pointerY;
     f64 clock;      // the test's own seconds, which only test.wait moves on, so its clicks count alike on every computer
@@ -156,9 +162,9 @@ static SDL_Event ECSITest_Event(Uint32 type)
 /// @brief Adds an input event for the loop, in the OS window that test.window chose; the main window if that one has closed.
 static void ECSITest_Send(SDL_Event event)
 {
-    SDL_Window *window = TEST.window > 1 ? ECSIWindow_Get(TEST.window) : nullptr;
-    window = window != nullptr ? window : ECSIWindow_GetMain();
-    SDL_WindowID id = window != nullptr ? SDL_GetWindowID(window) : 0;
+    const ECSIOSWindow *osWindow = TEST.window > 1 ? ECSIFrames_FindWindow(TEST.window) : nullptr;
+    osWindow = osWindow != nullptr ? osWindow : ECSIWindow_GetMain();
+    SDL_WindowID id = osWindow != nullptr ? SDL_GetWindowID(osWindow->window) : 0;
 
     switch (event.type)
     {
@@ -232,7 +238,7 @@ static void ECSITest_Route(SDL_Event *event)
 
     if (!grabbed)
     {
-        SDL_Window *popup = ECSIWindow_PopupWindowAt(SDL_GetWindowFromID(*id), *x, *y, &rect);
+        SDL_Window *popup = ECSIPopupViews_WindowAt(SDL_GetWindowFromID(*id), *x, *y, &rect);
         TEST.grabID = popup != nullptr ? SDL_GetWindowID(popup) : 0;
         TEST.grabX = rect.x;
         TEST.grabY = rect.y;
@@ -261,13 +267,13 @@ static bool ECSITest_SyncWindows(void)
 {
     bool changed = false;
     usz count = 0;
-    SDL_Window *window = nullptr;
+    const ECSIOSWindow *osWindow = nullptr;
 
-    while ((window = ECSIWindow_Get(count + 1)) != nullptr)
+    while ((osWindow = ECSIFrames_FindWindow(count + 1)) != nullptr)
     {
         SDL_Point size = {0};
-        SDL_SyncWindow(window);
-        SDL_GetWindowSize(window, &size.x, &size.y);
+        SDL_SyncWindow(osWindow->window);
+        SDL_GetWindowSize(osWindow->window, &size.x, &size.y);
 
         if (count >= arrlenu(TEST.sizes))
         {
@@ -825,7 +831,7 @@ static int ECSITest_Rect(lua_State *state)
     }
 
     ECSITest_PushRect(state, (SDL_FRect){panel->x, panel->y, panel->width, panel->height});
-    lua_pushinteger(state, (lua_Integer)ECSIWindow_NumberOf(panel));
+    lua_pushinteger(state, (lua_Integer)ECSIWindow_NumberOf(ECSILayout_RootOf(panel)));
     lua_setfield(state, -2, "window");
     return 1;
 }
@@ -833,20 +839,19 @@ static int ECSITest_Rect(lua_State *state)
 /// @brief Puts a list of the buttons of the card in a panel's place on the stack, as they were drawn last.
 static void ECSITest_PushCard(lua_State *state, ECSPanel panel)
 {
-    ECSICardButton button = {0};
-    SDL_FRect rect = {0};
+    const ECSIDrawnCardButton *drawn = nullptr;
     lua_newtable(state);
 
-    for (usz i = 0; ECSIWindow_GetCardButton(panel, i, &button, &rect); i++)
+    for (usz i = 0; (drawn = ECSICards_GetButton(panel, i)) != nullptr; i++)
     {
         lua_createtable(state, 0, 4);
-        lua_pushstring(state, button.label);
+        lua_pushstring(state, drawn->button.label);
         lua_setfield(state, -2, "label");
-        lua_pushstring(state, button.keys);
+        lua_pushstring(state, drawn->button.keys);
         lua_setfield(state, -2, "keys");
-        lua_pushboolean(state, button.enabled);
+        lua_pushboolean(state, drawn->button.enabled);
         lua_setfield(state, -2, "enabled");
-        ECSITest_PushRect(state, rect);
+        ECSITest_PushRect(state, drawn->rect);
         lua_setfield(state, -2, "rect");
         lua_rawseti(state, -2, (int)i + 1);
     }
@@ -1017,7 +1022,7 @@ static int ECSITest_Popup(lua_State *state)
     SDL_FRect rect = {0};
     usz window = 0;
 
-    if (number < 1 || (usz)number > count || !ECSIWindow_PopupRect(popups[number - 1], &rect, &window))
+    if (number < 1 || (usz)number > count || !ECSIPopupViews_GetRect(popups[number - 1], &rect, &window))
     {
         return luaL_error(state, "there is no shown popup %d", (int)number);
     }
@@ -1065,7 +1070,7 @@ static int ECSITest_Dialog(lua_State *state)
     lua_setfield(state, -2, "title");
     lua_pushstring(state, dialog->message);
     lua_setfield(state, -2, "message");
-    const char *shown = ECSIWindow_DialogMessage();
+    const char *shown = ECSIDialogViews_GetMessage();
     lua_pushstring(state, shown != nullptr ? shown : dialog->message);
     lua_setfield(state, -2, "shown");
     lua_pushinteger(state, (lua_Integer)dialog->selected + 1);
@@ -1076,7 +1081,7 @@ static int ECSITest_Dialog(lua_State *state)
     for (usz i = 0; i < dialog->count; i++)
     {
         SDL_FRect rect = {0};
-        ECSIWindow_DialogButtonRect(i, &rect);
+        (void)ECSIDialogViews_GetButtonRect(i, &rect);
         lua_pushstring(state, dialog->buttons[i]);
         lua_rawseti(state, -3, (int)i + 1);
         ECSITest_PushRect(state, rect);
@@ -1121,7 +1126,7 @@ static int ECSITest_Menu(lua_State *state)
         count = arrlenu(popup->items);
 
         // a popup that is not shown yet has no rectangle
-        if (!ECSIWindow_PopupRect(popup, &rect, &window))
+        if (!ECSIPopupViews_GetRect(popup, &rect, &window))
         {
             window = 0;
         }
@@ -1257,17 +1262,17 @@ static int ECSITest_FileDialog(lua_State *state)
 static int ECSITest_Window(lua_State *state)
 {
     lua_Integer number = luaL_checkinteger(state, 1);
-    SDL_Window *window = number < 1 ? nullptr : ECSIWindow_Get((usz)number);
+    const ECSIOSWindow *osWindow = number < 1 ? nullptr : ECSIFrames_FindWindow((usz)number);
     int x = 0;
     int y = 0;
 
-    if (window == nullptr)
+    if (osWindow == nullptr)
     {
         return luaL_error(state, "there is no OS window %d", (int)number);
     }
 
     TEST.window = (usz)number;
-    SDL_GetWindowPosition(window, &x, &y);
+    SDL_GetWindowPosition(osWindow->window, &x, &y);
     lua_pushinteger(state, x);
     lua_pushinteger(state, y);
     return 2;
@@ -1279,13 +1284,16 @@ static int ECSITest_TitleBar(lua_State *state)
 {
     static const char *const kinds[] = {"name", "menu", "button", "workspace", "window"};
     usz count = 0;
-    const ECSIDrawnTitleItem *items = ECSIWindow_GetTitleBar(TEST.window > 0 ? TEST.window : 1, &count);
+
+    // the parts are placed when a frame is drawn
+    ECSIFrames_RenderAll();
+    const ECSIDrawnTitleItem *items = ECSITitleBar_GetDrawn(ECSIWindow_FindByNumber(TEST.window > 0 ? TEST.window : 1), &count);
     lua_createtable(state, (int)count, 0);
 
     for (usz i = 0; i < count; i++)
     {
         lua_createtable(state, 0, 5);
-        lua_pushstring(state, kinds[items[i].kind]);
+        lua_pushstring(state, kinds[items[i].type]);
         lua_setfield(state, -2, "kind");
         lua_pushstring(state, items[i].label);
         lua_setfield(state, -2, "label");
@@ -1322,8 +1330,9 @@ static int ECSITest_Icon(lua_State *state)
 {
     i32 width = 0;
     i32 height = 0;
+    const ECSIOSWindow *osWindow = ECSIFrames_FindWindow(TEST.window > 0 ? TEST.window : 1);
 
-    if (!ECSIWindow_GetIconSize(TEST.window > 0 ? TEST.window : 1, &width, &height))
+    if (osWindow == nullptr || !ECSIWindow_GetIconSize(osWindow, &width, &height))
     {
         lua_pushnil(state);
         return 1;
@@ -1339,7 +1348,7 @@ static int ECSITest_Screenshot(lua_State *state)
 {
     const char *path = luaL_checkstring(state, 1);
 
-    if (ECSIWindow_Screenshot(path, TEST.window > 0 ? TEST.window : 1))
+    if (ECSIFrames_Screenshot(path, TEST.window > 0 ? TEST.window : 1))
     {
         return luaL_error(state, "cannot save a screenshot to '%s'", path);
     }
@@ -1354,7 +1363,7 @@ static int ECSITest_Pixel(lua_State *state)
     f32 y = (f32)luaL_checknumber(state, 2);
     ECSColor color = 0;
 
-    if (ECSIWindow_ReadPixel(TEST.window > 0 ? TEST.window : 1, x, y, &color))
+    if (ECSIFrames_ReadPixel(TEST.window > 0 ? TEST.window : 1, x, y, &color))
     {
         return luaL_error(state, "cannot read the pixel at %f, %f", (double)x, (double)y);
     }
@@ -1443,7 +1452,7 @@ static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
 /// window shows: test.pixel's reads until the test does anything else share one frame.
 static int ECSITest_ForgetPixelsAndCall(lua_State *state)
 {
-    ECSIWindow_ForgetPixels();
+    ECSIFrames_ForgetPicture();
     return OPENECS_TEST_FUNCTIONS[lua_tointeger(state, lua_upvalueindex(1))].func(state);
 }
 
@@ -1703,9 +1712,7 @@ i32 ECSITest_GetWait(void)
     }
 
     // test.waitUntil goes on after each pass, so the loop waits for something to happen, or for the time it gives up
-    u64 until = TEST.untilTicks != 0 ? TEST.untilTicks : TEST.resumeTicks;
-    u64 now = SDL_GetTicksNS();
-    return now >= until ? 0 : (i32)((until - now + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS);
+    return ECSITimers_GetWaitUntil(TEST.untilTicks != 0 ? TEST.untilTicks : TEST.resumeTicks);
 }
 
 bool ECSITest_Step(void)
@@ -1741,7 +1748,7 @@ bool ECSITest_Step(void)
 
     lua_State *state = ECSILua_GetState();
     // frames were drawn while the test waited, so its next pixel is read from a new one
-    ECSIWindow_ForgetPixels();
+    ECSIFrames_ForgetPicture();
     TEST.untilTicks = 0;
     TEST.steps++;
     TEST.resuming = true;

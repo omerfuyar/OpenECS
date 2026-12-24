@@ -2,9 +2,14 @@
 
 #include "base/Keyboard.h"
 #include "base/Log.h"
+#include "base/Timers.h"
+#include "interface/Cards.h"
 #include "interface/Keys.h"
 #include "interface/Layout.h"
+#include "interface/MenuViews.h"
 #include "interface/Panels.h"
+#include "interface/Pointer.h"
+#include "interface/TitleBar.h"
 #include "interface/Tooltips.h"
 #include "interface/Window.h"
 #include "runtime/Plugins.h"
@@ -212,7 +217,7 @@ static void ECSIMenus_CloseFrom(usz level)
     if (level < arrlenu(MENUS.levels))
     {
         arrsetlen(MENUS.levels, level);
-        ECSIWindow_ShowMenu(level, nullptr, (SDL_FRect){0}, nullptr, 0);
+        ECSIMenuViews_Show(level, nullptr, (SDL_FRect){0}, nullptr, 0);
     }
 
     if (level == 0)
@@ -286,21 +291,21 @@ static void ECSIMenus_OpenLevel(ECSIMenuEntry *entries, ECSPanel panel, SDL_FRec
         const ECSIMenuEntry *entry = &entries[i];
         const char *keys = entry->submenu != nullptr ? OPENECS_SUBMENU_MARK : entry->checked ? OPENECS_SHOWN_MARK
                                                                                              : entry->keys;
-        ECSIMenuRowKind kind = entry->search ? ECSIMenuRowKind_Search : entry->line  ? ECSIMenuRowKind_Line
-                                                                    : entry->heading ? ECSIMenuRowKind_Heading
-                                                                                     : ECSIMenuRowKind_Entry;
-        ECSIMenuRow row = {.label = entry->label != nullptr ? entry->label : "", .place = entry->place, .keys = kind == ECSIMenuRowKind_Entry ? keys : nullptr, .kind = kind, .disabled = entry->disabled};
+        ECSIMenuRowType type = entry->search ? ECSIMenuRowType_Search : entry->line  ? ECSIMenuRowType_Line
+                                                                    : entry->heading ? ECSIMenuRowType_Heading
+                                                                                     : ECSIMenuRowType_Entry;
+        ECSIMenuRow row = {.label = entry->label != nullptr ? entry->label : "", .place = entry->place, .keys = type == ECSIMenuRowType_Entry ? keys : nullptr, .type = type, .disabled = entry->disabled};
         arrput(level.rows, row);
     }
 
     arrput(MENUS.levels, level);
     usz shown = arrlenu(MENUS.levels) - 1;
-    ECSIWindow_ShowMenu(shown, panel, anchor, level.rows, arrlenu(entries));
+    ECSIMenuViews_Show(shown, panel, anchor, level.rows, arrlenu(entries));
 
     // the first entry that can be chosen is highlighted
     if (arrlenu(entries) > 0 && !ECSIMenus_IsUsable(shown, 0))
     {
-        ECSIWindow_SelectMenuItem(shown, ECSIMenus_Step(shown, 0, 1));
+        ECSIMenuViews_Select(shown, ECSIMenus_Step(shown, 0, 1));
     }
 }
 
@@ -398,7 +403,7 @@ static ECSIMenuEntry *ECSIMenus_BuildPanelMenu(ECSPanel panel)
 static void ECSIMenus_Select(usz level, usz index)
 {
     ECSIMenus_CloseFrom(level + 1);
-    ECSIWindow_SelectMenuItem(level, index);
+    ECSIMenuViews_Select(level, index);
 }
 
 /// @brief Highlights the current workspace's entry in the open menu of workspaces, so Down goes to the next one.
@@ -446,7 +451,7 @@ static void ECSIMenus_SelectAndOpen(usz level, usz index)
 
     if (entry->submenu != nullptr)
     {
-        ECSIMenus_OpenLevel(entry->submenu, nullptr, ECSIWindow_MenuItemRect(level, index));
+        ECSIMenus_OpenLevel(entry->submenu, nullptr, ECSIMenuViews_GetItemRect(level, index));
     }
 }
 
@@ -952,7 +957,7 @@ static void ECSIMenus_MakeTooltip(void)
     ECSIDrawnTitleItem item = {0};
 
     // no tooltip covers an open menu; the one made hides once its part of the title bar is pressed or the pointer leaves it
-    if (arrlenu(MENUS.levels) > 0 || !ECSIWindow_GetDueTooltip(&item))
+    if (arrlenu(MENUS.levels) > 0 || !ECSITitleBar_GetDueTooltip(&item))
     {
         if (MENUS.tooltipMade)
         {
@@ -963,7 +968,7 @@ static void ECSIMenus_MakeTooltip(void)
         return;
     }
 
-    if (MENUS.tooltipMade && item.kind == MENUS.tooltip.kind && item.index == MENUS.tooltip.index)
+    if (MENUS.tooltipMade && item.type == MENUS.tooltip.type && item.index == MENUS.tooltip.index)
     {
         return;
     }
@@ -972,11 +977,11 @@ static void ECSIMenus_MakeTooltip(void)
     MENUS.tooltipMade = true;
     const char *function = nullptr;
 
-    if (item.kind == ECSITitleKind_Workspace)
+    if (item.type == ECSITitleItemType_Workspace)
     {
         function = "ecs.workspace.menu";
     }
-    else if (item.kind == ECSITitleKind_Button && item.index < arrlenu(MENUS.titleSources) && MENUS.titleSources[item.index] < arrlenu(MENUS.titleButtons))
+    else if (item.type == ECSITitleItemType_Button && item.index < arrlenu(MENUS.titleSources) && MENUS.titleSources[item.index] < arrlenu(MENUS.titleButtons))
     {
         function = MENUS.titleButtons[MENUS.titleSources[item.index]]->function;
     }
@@ -988,7 +993,7 @@ static void ECSIMenus_MakeTooltip(void)
     f32 y = 0.0f;
     f32 height = 0.0f;
 
-    if (label == nullptr || !ECSIWindow_GetTooltipPlace(&panel, &x, &y, &height))
+    if (label == nullptr || !ECSITitleBar_GetTooltipPlace(&panel, &x, &y, &height))
     {
         ECSITooltips_HideCore();
         return;
@@ -1136,7 +1141,7 @@ static ECSIMenuEntry *ECSIMenus_BuildToolMenu(void)
 
     for (usz i = 0; i < arrlenu(MENUS.titleItems); i++)
     {
-        if (MENUS.titleItems[i].kind == ECSITitleKind_Menu)
+        if (MENUS.titleItems[i].type == ECSITitleItemType_Menu)
         {
             usz source = MENUS.titleSources[i];
             ECSIMenuEntry *submenu = source < arrlenu(MENUS.menus) ? ECSIMenus_BuildTitleMenu(MENUS.menus[source], focus) : nullptr;
@@ -1153,18 +1158,18 @@ static ECSIMenuEntry *ECSIMenus_BuildToolMenu(void)
 static bool ECSIMenus_OpenTitleMenuBeside(i64 step)
 {
     usz count = 0;
-    const ECSIDrawnTitleItem *drawn = ECSIWindow_GetDrawnTitle(ECSILayout_GetFocus(), &count);
+    const ECSIDrawnTitleItem *drawn = ECSITitleBar_GetDrawn(ECSIWindow_GetPanelWindow(ECSILayout_GetFocus()), &count);
     i64 *menus = nullptr;
     usz wanted = 0;
 
     for (usz i = 0; i < arrlenu(MENUS.titleItems); i++)
     {
-        wanted += MENUS.titleItems[i].kind == ECSITitleKind_Menu ? 1 : 0;
+        wanted += MENUS.titleItems[i].type == ECSITitleItemType_Menu ? 1 : 0;
     }
 
     for (usz i = 0; i < count; i++)
     {
-        if (drawn[i].kind == ECSITitleKind_Menu)
+        if (drawn[i].type == ECSITitleItemType_Menu)
         {
             arrput(menus, (i64)i);
         }
@@ -1406,7 +1411,7 @@ static const struct
 /// @brief What the buttons of the card in a panel's place run (DESIGN 14.2), in their order.
 static const char *const OPENECS_CARD_FUNCTIONS[OPENECS_CARD_BUTTONS] = {"ecs.panel.restart", "ecs.layout.close"};
 
-/// @brief Gives the buttons of the card in a panel's place, for the window: Restart when the panel failed, as nothing else restarts, and Close.
+/// @brief Gives the buttons of the card in a panel's place, for Cards: Restart when the panel failed, as nothing else restarts, and Close.
 static usz ECSIMenus_ListCard(ECSPanel panel, ECSICardButton *retButtons)
 {
     usz first = ECSIPanel_CanRestart(panel) ? 0 : 1;
@@ -1480,13 +1485,13 @@ SHUResult ECSIMenus_Initialize(void)
     }
 
     ECSIMenus_SetDefaultMenus();
-    ECSIWindow_SetCardFunction(ECSIMenus_ListCard);
+    ECSICards_SetFunction(ECSIMenus_ListCard);
     return SHUResult_Ok;
 }
 
 void ECSIMenus_Terminate(void)
 {
-    ECSIWindow_SetCardFunction(nullptr);
+    ECSICards_SetFunction(nullptr);
     ECSIMenus_CloseFrom(0);
     arrfree(MENUS.titleItems);
     arrfree(MENUS.titleSources);
@@ -1623,10 +1628,10 @@ u64 ECSIMenus_GetGeneration(void)
 
 /// @brief Adds a menu of the title bar, which is on while it is open.
 /// @param source Its place in menus, or OPENECS_WORKSPACES_SOURCE.
-static void ECSIMenus_PutTitleItem(const char *label, ECSITitleKind kind, usz source)
+static void ECSIMenus_PutTitleItem(const char *label, ECSITitleItemType type, usz source)
 {
     // arrput grows the list before it reads the item, so the item's place is read first
-    ECSITitleItem item = {.label = label, .kind = kind, .on = MENUS.titleMenu == (i64)arrlenu(MENUS.titleItems), .enabled = true};
+    ECSITitleItem item = {.label = label, .type = type, .on = MENUS.titleMenu == (i64)arrlenu(MENUS.titleItems), .enabled = true};
     arrput(MENUS.titleItems, item);
     arrput(MENUS.titleSources, source);
 }
@@ -1694,7 +1699,7 @@ static void ECSIMenus_PutTitleButtons(ECSPanel focus)
         }
 
         ECSITitleItem item = {.label = kept != nullptr ? kept : ECSIMenus_LabelOf(button->function, focus),
-                              .kind = ECSITitleKind_Button,
+                              .type = ECSITitleItemType_Button,
                               .on = checked,
                               .enabled = ECSIMenus_ButtonOffers(button, focus),
                               .right = button->right,
@@ -1728,7 +1733,7 @@ void ECSIMenus_UpdateTitleBar(void)
     {
         if (ECSIMenus_HasItems(MENUS.menus[i]))
         {
-            ECSIMenus_PutTitleItem(MENUS.menus[i], ECSITitleKind_Menu, i);
+            ECSIMenus_PutTitleItem(MENUS.menus[i], ECSITitleItemType_Menu, i);
         }
     }
 
@@ -1745,10 +1750,10 @@ void ECSIMenus_UpdateTitleBar(void)
             MENUS.workspaceLabel = nullptr;
         }
 
-        ECSIMenus_PutTitleItem(MENUS.workspaceLabel != nullptr ? MENUS.workspaceLabel : "?", ECSITitleKind_Workspace, OPENECS_WORKSPACES_SOURCE);
+        ECSIMenus_PutTitleItem(MENUS.workspaceLabel != nullptr ? MENUS.workspaceLabel : "?", ECSITitleItemType_Workspace, OPENECS_WORKSPACES_SOURCE);
     }
 
-    ECSIWindow_SetTitleItems(MENUS.titleItems, arrlenu(MENUS.titleItems));
+    ECSITitleBar_SetItems(MENUS.titleItems, arrlenu(MENUS.titleItems));
     ECSIMenus_MakeTooltip();
 }
 
@@ -1756,7 +1761,7 @@ bool ECSIMenus_PressTitle(f32 x, f32 y)
 {
     ECSIDrawnTitleItem item = {0};
 
-    if (!ECSIWindow_TitleItemAt(x, y, &item))
+    if (!ECSITitleBar_ItemAt(x, y, &item))
     {
         return false;
     }
@@ -1770,13 +1775,13 @@ bool ECSIMenus_PressTitle(f32 x, f32 y)
     usz source = MENUS.titleSources[item.index];
     ECSPanel focus = ECSILayout_GetFocus();
 
-    switch (item.kind)
+    switch (item.type)
     {
-    case ECSITitleKind_Menu:
-    case ECSITitleKind_Workspace:
+    case ECSITitleItemType_Menu:
+    case ECSITitleItemType_Workspace:
         ECSIMenus_OpenTitleMenu(item.index, item.rect);
         break;
-    case ECSITitleKind_Button:
+    case ECSITitleItemType_Button:
         if (source < arrlenu(MENUS.titleButtons) && ECSIMenus_ButtonOffers(MENUS.titleButtons[source], focus))
         {
             ECSIServices_CallBound(MENUS.titleButtons[source]->function, focus);
@@ -1793,7 +1798,7 @@ bool ECSIMenus_PressCard(ECSPanel panel, f32 x, f32 y)
 {
     SDL_assert(panel != nullptr);
 
-    const char *function = ECSIWindow_CardButtonAt(panel, x, y);
+    const char *function = ECSICards_FunctionAt(panel, x, y);
 
     if (function == nullptr)
     {
@@ -1823,7 +1828,7 @@ void ECSIMenus_RemovePlugin(ECSPlugin plugin)
     arrsetlen(MENUS.titleButtons, 0);
     arrsetlen(MENUS.titleItems, 0);
     arrsetlen(MENUS.titleSources, 0);
-    ECSIWindow_SetTitleItems(MENUS.titleItems, 0);
+    ECSITitleBar_SetItems(MENUS.titleItems, 0);
 
     for (usz i = arrlenu(MENUS.items); i > 0; i--)
     {
@@ -1843,14 +1848,14 @@ bool ECSPanel_FindTitleButton(ECSPanel panel, const char *function, f32 *retX, f
     ECSPanelPlace place = {0};
     ECSPanel_GetPlace(panel, &place);
     usz count = 0;
-    const ECSIDrawnTitleItem *drawn = ECSIWindow_GetDrawnTitle(panel, &count);
+    const ECSIDrawnTitleItem *drawn = ECSITitleBar_GetDrawn(ECSIWindow_GetPanelWindow(panel), &count);
 
     // the panel's OS window drew the title bar in its last frame, which a hidden panel has none of
     for (usz i = 0; place.windowWidth > 0.0f && i < count; i++)
     {
         usz source = drawn[i].index < arrlenu(MENUS.titleSources) ? MENUS.titleSources[drawn[i].index] : SIZE_MAX;
 
-        if (drawn[i].kind == ECSITitleKind_Button && source < arrlenu(MENUS.titleButtons) && SDL_strcmp(MENUS.titleButtons[source]->function, function) == 0)
+        if (drawn[i].type == ECSITitleItemType_Button && source < arrlenu(MENUS.titleButtons) && SDL_strcmp(MENUS.titleButtons[source]->function, function) == 0)
         {
             *retX = drawn[i].rect.x - place.x;
             *retY = drawn[i].rect.y - place.y;
@@ -1972,7 +1977,7 @@ static void ECSIMenus_Point(f32 x, f32 y)
 {
     ECSIDrawnTitleItem item = {0};
 
-    if (MENUS.titleMenu >= 0 && ECSIWindow_TitleItemAt(x, y, &item) && (item.kind == ECSITitleKind_Menu || item.kind == ECSITitleKind_Workspace) &&
+    if (MENUS.titleMenu >= 0 && ECSITitleBar_ItemAt(x, y, &item) && (item.type == ECSITitleItemType_Menu || item.type == ECSITitleItemType_Workspace) &&
         (i64)item.index != MENUS.titleMenu && item.index < arrlenu(MENUS.titleItems))
     {
         ECSIMenus_OpenTitleMenu(item.index, item.rect);
@@ -1981,14 +1986,14 @@ static void ECSIMenus_Point(f32 x, f32 y)
 
     usz level = 0;
     usz index = 0;
-    bool over = ECSIWindow_MenuItemAt(x, y, &level, &index);
+    bool over = ECSIMenuViews_ItemAt(x, y, &level, &index);
 
     // a dimmed entry is not highlighted, but its tooltip shows, which may say why it is dimmed
     if (over && ECSIMenus_IsUsable(level, index))
     {
         bool hasSubmenu = MENUS.levels[level].entries[index].submenu != nullptr;
 
-        if (ECSIWindow_GetSelectedMenuItem(level) != index || arrlenu(MENUS.levels) != level + (hasSubmenu ? 2 : 1))
+        if (ECSIMenuViews_GetSelected(level) != index || arrlenu(MENUS.levels) != level + (hasSubmenu ? 2 : 1))
         {
             ECSIMenus_SelectAndOpen(level, index);
         }
@@ -2229,7 +2234,7 @@ static void ECSIMenus_ShowSearch(void)
     arrsetlen(MENUS.levels, 0);
     ECSIMenus_FreeFound();
     // the window that shows the menus keeps them, through one of its panels
-    ECSPanel panel = ECSIWindow_MenuPanel();
+    ECSPanel panel = ECSIMenuViews_GetPanel();
 
     if (MENUS.search == nullptr)
     {
@@ -2428,7 +2433,7 @@ bool ECSIMenus_Handle(const SDL_Event *event)
 
     usz deepest = arrlenu(MENUS.levels) - 1;
     usz count = arrlenu(MENUS.levels[deepest].entries);
-    usz selected = ECSIWindow_GetSelectedMenuItem(deepest);
+    usz selected = ECSIMenuViews_GetSelected(deepest);
     usz level = 0;
     usz index = 0;
 
@@ -2440,14 +2445,14 @@ bool ECSIMenus_Handle(const SDL_Event *event)
 
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         // a press outside the menus only closes them
-        if (ECSIWindow_MenuItemAt(event->button.x, event->button.y, &level, &index))
+        if (ECSIMenuViews_ItemAt(event->button.x, event->button.y, &level, &index))
         {
             if (event->button.button == SDL_BUTTON_LEFT)
             {
                 ECSIMenus_Run(level, index);
             }
         }
-        else if (!ECSIWindow_MenuContains(event->button.x, event->button.y))
+        else if (!ECSIMenuViews_Contains(event->button.x, event->button.y))
         {
             ECSIMenus_CloseFrom(0);
         }
@@ -2456,12 +2461,12 @@ bool ECSIMenus_Handle(const SDL_Event *event)
 
     case SDL_EVENT_MOUSE_WHEEL:
         // the wheel scrolls the menu under the pointer, when it is longer than its window
-        if (ECSIWindow_MenuItemAt(event->wheel.mouse_x, event->wheel.mouse_y, &level, &index))
+        if (ECSIMenuViews_ItemAt(event->wheel.mouse_x, event->wheel.mouse_y, &level, &index))
         {
             ECSIMenus_ForgetTip();
             ECSIMenus_CloseFrom(level + 1);
-            ECSIWindow_ScrollMenu(level, event->wheel.y > 0.0f ? -3 : event->wheel.y < 0.0f ? 3
-                                                                                            : 0);
+            ECSIMenuViews_Scroll(level, event->wheel.y > 0.0f ? -3 : event->wheel.y < 0.0f ? 3
+                                                                                           : 0);
         }
 
         return true;
@@ -2497,8 +2502,8 @@ void ECSIMenus_Update(void)
     if (MENUS.tipSince != 0 && !MENUS.tipShown && SDL_GetTicksNS() >= MENUS.tipSince + OPENECS_MENU_TOOLTIP_DELAY && MENUS.tipLevel < arrlenu(MENUS.levels))
     {
         const ECSIMenuEntry *entry = &MENUS.levels[MENUS.tipLevel].entries[MENUS.tipIndex];
-        SDL_FRect rect = ECSIWindow_MenuItemRect(MENUS.tipLevel, MENUS.tipIndex);
-        ECSPanel panel = ECSIWindow_MenuPanel();
+        SDL_FRect rect = ECSIMenuViews_GetItemRect(MENUS.tipLevel, MENUS.tipIndex);
+        ECSPanel panel = ECSIMenuViews_GetPanel();
 
         if (panel != nullptr)
         {
@@ -2515,16 +2520,15 @@ i32 ECSIMenus_GetWait(void)
         return -1;
     }
 
-    u64 due = MENUS.tipSince + OPENECS_MENU_TOOLTIP_DELAY;
-    u64 now = SDL_GetTicksNS();
+    i32 wait = ECSITimers_GetWaitUntil(MENUS.tipSince + OPENECS_MENU_TOOLTIP_DELAY);
 
-    if (now >= due)
+    if (wait == 0)
     {
         ECSILayout_RequestFrame();
         return -1;
     }
 
-    return (i32)((due - now + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS);
+    return wait;
 }
 
 static SHUResult ECSIMenus_CopyEntries(ECSIMenuEntry **retEntries, const ECSMenuEntry *entries, usz count, ECSPanel panel);
@@ -2629,7 +2633,7 @@ static SHUResult ECSIMenus_OpenForPanel(ECSPanel panel, const ECSMenuEntry *entr
         x = panel->x + placeX;
         y = panel->y + placeY;
     }
-    else if (ECSIWindow_GetPointer(&pointerX, &pointerY) && ECSIWindow_PanelAt(pointerX, pointerY, &pointerX, &pointerY) == panel)
+    else if (ECSIPointer_GetPlace(&pointerX, &pointerY) && ECSIWindow_PanelAt(pointerX, pointerY, &pointerX, &pointerY) == panel)
     {
         x = pointerX;
         y = pointerY;
@@ -2674,8 +2678,8 @@ bool ECSIMenus_GetItems(ECSPopupItem **retItems, const char ***retPlaces, const 
 
     usz deepest = arrlenu(MENUS.levels) - 1;
     const ECSIMenuLevel *level = &MENUS.levels[deepest];
-    usz selected = ECSIWindow_GetSelectedMenuItem(deepest);
-    ECSIWindow_MenuRect(deepest, retRect, retWindow);
+    usz selected = ECSIMenuViews_GetSelected(deepest);
+    ECSIMenuViews_GetRect(deepest, retRect, retWindow);
 
     // a line and the search are no entries; the others show their keys, or the mark of one that is on, and the place of one that a search found
     for (usz i = 0; i < arrlenu(level->entries); i++)

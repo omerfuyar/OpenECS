@@ -120,37 +120,46 @@ Every function, of the core or of a plugin, in C or in Lua, fails in one of two 
 
 In order: a module includes only the modules above it (1.5). The modules are in four groups, each in its own folder.
 
-| Group     | Module     | Job                                                                                                                                                            |
-| --------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| base      | Log        | Where SDL's log goes, and how its lines look (14.4).                                                                                                           |
-|           | Paths      | What a path looks like on each system, and paths relative to the program's folder or to a file.                                                                |
-|           | Keyboard   | Key combinations as text, and the keys that they name on the user's keyboard layout (7.3).                                                                     |
-|           | Sanitizers | The sanitizers' settings in Debug builds (17.3).                                                                                                               |
-|           | Values     | Generic values (10.3).                                                                                                                                         |
-|           | Lua        | The Lua state. Reads data files (11.2) and runs all Lua code in protected calls.                                                                               |
-|           | Timers     | Functions that run on the main thread after a time, once or again and again (3.2).                                                                             |
-|           | Profile    | Where the main thread's time goes, by step of the loop, by plugin and by panel (3.5).                                                                          |
-| runtime   | Plugins    | Finding, ordering and loading plugins. Logging for plugins.                                                                                                    |
-|           | Events     | Core and plugin events, the event queue, the plugins' timers on base/Timers.                                                                                   |
-|           | Settings   | Declarations, layers, explanations.                                                                                                                            |
-|           | Tasks      | Work on worker threads, and functions that other threads send to the main thread (3.3).                                                                        |
-|           | Services   | Function registry, signatures, calls between C and Lua, definition files (10.10). The only module that calls libffi.                                           |
-| interface | Panels     | Panel types, panels, the pixels each panel draws, and the pointer's shape.                                                                                     |
-|           | Layout     | Workspaces and their layout trees: operations, tidying, sizes, focus, closed panels and saving. Each workspace keeps its keys table (7.8).                     |
-|           | Popups     | Popups, the pixels each popup draws, and its events (4.6).                                                                                                     |
-|           | Window     | OS windows and their renderers, frame pacing, and the core's own interface: tab rows, grips, menus, dragging and hit testing. The only module that calls Clay. |
-|           | Tooltips   | The tool's one tooltip, which the core draws for its own parts and for the plugins (4.7).                                                                      |
-|           | Clipboard  | Texts and typed data on the system's clipboard.                                                                                                                |
-|           | Dialogs    | The system's file dialogs, and the message dialogs that the core draws (7.7).                                                                                  |
-|           | Keys       | The core prefix and the keys after it, and every key binding (7.4, 7.5, 7.8).                                                                                  |
-|           | Menus      | The core's bindable functions, and the menus that offer them (6.8).                                                                                            |
-|           | Input      | SDL's input events, focus, pointer routing, key dispatch, the event of the prefix, text input.                                                                 |
-| app       | Session    | Reading presets and sessions, applying them, writing them.                                                                                                     |
-|           | Desktop    | The tools' entries in the system's application launcher (13.9).                                                                                                |
-|           | Workers    | Lua scripts on threads of their own, and the messages between them and the main thread (3.4).                                                                  |
-|           | Bindings   | The `ecs` module: the plugin interface for Lua plugins (11.3).                                                                                                 |
-|           | Test       | Runs a test (17.5).                                                                                                                                            |
-|           | App        | Start-up, the main loop and shutdown (2.3, 3.1, 2.4).                                                                                                          |
+| Group     | Module      | Job                                                                                                                                                            |
+| --------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| base      | Log         | Where SDL's log goes, and how its lines look (14.4).                                                                                                           |
+|           | Paths       | What a path looks like on each system, and paths relative to the program's folder or to a file.                                                                |
+|           | Keyboard    | Key combinations as text, and the keys that they name on the user's keyboard layout (7.3).                                                                     |
+|           | Sanitizers  | The sanitizers' settings in Debug builds (17.3).                                                                                                               |
+|           | Values      | Generic values (10.3).                                                                                                                                         |
+|           | Lua         | The Lua state. Reads data files (11.2) and runs all Lua code in protected calls.                                                                               |
+|           | Timers      | Functions that run on the main thread after a time, once or again and again (3.2).                                                                             |
+|           | Profile     | Where the main thread's time goes, by step of the loop, by plugin and by panel (3.5).                                                                          |
+| runtime   | Plugins     | Finding, ordering and loading plugins. Logging for plugins.                                                                                                    |
+|           | Events      | Core and plugin events, the event queue, the plugins' timers on base/Timers.                                                                                   |
+|           | Settings    | Declarations, layers, explanations.                                                                                                                            |
+|           | Tasks       | Work on worker threads, and functions that other threads send to the main thread (3.3).                                                                        |
+|           | Services    | Function registry, signatures, calls between C and Lua, definition files (10.10). The only module that calls libffi.                                           |
+| interface | Panels      | Panel types, panels, the pixels each panel draws, and the pointer's shape.                                                                                     |
+|           | Layout      | Workspaces and their layout trees: operations, tidying, sizes, focus, closed panels and saving. Each workspace keeps its keys table (7.8).                     |
+|           | Popups      | Popups, the pixels each popup draws, and its events (4.6).                                                                                                     |
+|           | Look        | What the core's own interface looks like, from the settings: its colours, sizes and font (12).                                                                 |
+|           | Window      | The OS windows and their renderers, the GPU device that these share (9.8), and finding a window by its root, its number or a point.                            |
+|           | PopupViews  | How popups show (4.6): each in a window of its own, or inside its panel's OS window.                                                                           |
+|           | TitleBar    | The title bar and the frame that OpenECS draws around an OS window (6.11).                                                                                     |
+|           | MenuViews   | How the core's menus show (6.8): their places, their rows, and the entry at a point.                                                                           |
+|           | Cards       | The buttons of the card in a panel's place (14.2).                                                                                                             |
+|           | Pointer     | What the pointer does with the core's own interface: dividers, tabs and grips, dragging them (6.3, 6.7), and locking it (4.6).                                 |
+|           | DialogViews | How a message dialog shows (7.7).                                                                                                                              |
+|           | Drawing     | The core's own interface, laid out and drawn (6.9). The only module that calls Clay.                                                                           |
+|           | Frames      | The frames (3.1): opening and closing the OS windows as the workspace's roots ask, drawing and presenting those that changed, and how long until the next one. |
+|           | Tooltips    | The tool's one tooltip, which the core draws for its own parts and for the plugins (4.7).                                                                      |
+|           | Clipboard   | Texts and typed data on the system's clipboard.                                                                                                                |
+|           | Dialogs     | The system's file dialogs, and the message dialogs that the core draws (7.7).                                                                                  |
+|           | Keys        | The core prefix and the keys after it, and every key binding (7.4, 7.5, 7.8).                                                                                  |
+|           | Menus       | The core's bindable functions, and the menus that offer them (6.8).                                                                                            |
+|           | Input       | SDL's input events, focus, pointer routing, key dispatch, the event of the prefix, text input.                                                                 |
+| app       | Session     | Reading presets and sessions, applying them, writing them.                                                                                                     |
+|           | Desktop     | The tools' entries in the system's application launcher (13.9).                                                                                                |
+|           | Workers     | Lua scripts on threads of their own, and the messages between them and the main thread (3.4).                                                                  |
+|           | Bindings    | The `ecs` module: the plugin interface for Lua plugins (11.3).                                                                                                 |
+|           | Test        | Runs a test (17.5).                                                                                                                                            |
+|           | App         | Start-up, the main loop and shutdown (2.3, 3.1, 2.4).                                                                                                          |
 
 ### 2.2 The boundary
 

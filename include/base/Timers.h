@@ -35,6 +35,11 @@ void ECSITimers_StopOwnedBy(void *owner);
 /// @return The time in milliseconds, rounded up, or -1 if no timer runs.
 i32 ECSITimers_GetWait(void);
 
+/// @brief Gets how long until a time, for a wait such as the main loop's. Callable from every thread.
+/// @param ticks The time, as SDL_GetTicksNS counts it.
+/// @return The time in milliseconds, rounded up, so a wait does not end just before it; 0 once it has come.
+i32 ECSITimers_GetWaitUntil(u64 ticks);
+
 /// @brief Runs the timers that are due. A repeating timer runs at most once per call.
 void ECSITimers_Run(void);
 
