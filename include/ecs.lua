@@ -687,6 +687,11 @@ function ecs.app.openURL(url) end
 ---@return boolean fresh
 function ecs.app.isFresh() end
 
+---Tells whether OpenECS runs headless, started with --headless: there are no windows, panels and dialogs, while services, timers, events, workers and
+---background work run. A plugin leaves out what only a user at the tool needs.
+---@return boolean headless
+function ecs.app.isHeadless() end
+
 ---Quits, as the main window's close button does: the user is asked about unsaved work first and may cancel. Keys can run it.
 function ecs.app.quit() end
 

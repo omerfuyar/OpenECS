@@ -173,11 +173,11 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 1. Read the command line (13.6) and find the preset or session.
 2. Start Lua. Read the preset's identity, plugins and settings as data (11.2).
 3. Give SDL the tool's identity (name and app id) with `SDL_SetAppMetadata`. This happens before any OS window exists, because SDL needs the identity before it starts.
-4. Start SDL, and open the main OS window and its renderer, with the tool's icon (13.2).
+4. Start SDL, and open the main OS window and its renderer, with the tool's icon (13.2). A headless run opens none (13.6).
 5. Find plugins, read their manifests, resolve dependencies and compute the load order (9.3).
 6. Load each plugin in order and call its `Init`. Plugins register what they provide.
 7. Build the settings layers (12).
-8. Restore plugin state, then build the layout and panels, from the preset or, with `ecs.keepSession`, from this tool's last session (13.4).
+8. Restore plugin state, then build the layout and panels, from the preset or, with `ecs.keepSession`, from this tool's last session (13.4). A headless run has no layout (13.6).
 9. Report the settings and keys whose names nothing registered (7.8, 12.1).
 10. Pass the files of the command line to the `open` function (13.6).
 11. Enter the main loop.
@@ -209,7 +209,7 @@ One pass of the loop:
 6. Draw the visible panels that need it: continuous panels, and panels that asked to be redrawn or changed size or scale.
 7. Compose and present the OS windows that changed: every visible one after a change that may show anywhere, such as the layout, a setting or the interface's state, and otherwise those whose own panels or popups drew. A popup window is presented when it drew or moved.
 
-The wait uses `SDL_WaitEventTimeout` with the time until the next timer or the next allowed frame, and does not wait while events are queued.
+The wait uses `SDL_WaitEventTimeout` with the time until the next timer or the next allowed frame, and does not wait while events are queued. A headless run (13.6) has no display to wait for, and SDL would look for its events a thousand times a second there: its wait ends when a timer is due or another thread sends a function to the main thread (3.3), and it looks for SDL's events, such as the system's request to quit or a gamepad's, ten times a second.
 
 - Continuous drawing is paced by the display's refresh (vsync). The setting `ecs.vsync` is the frame rate in percent of the refresh rate: 100 (the default) waits for every refresh, 50 for every second one, and 0 turns vsync off with no limit. A percentage that divides 100, such as 50, sets SDL's vsync interval; others keep vsync on and the core limits the frames.
 - On Wayland, vsync is off and the core limits the frames to the rate that `ecs.vsync` asks for: the compositor shows whole frames already, and it gives a hidden window no refreshes, so waiting for one would stop the program.

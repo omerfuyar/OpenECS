@@ -10,6 +10,7 @@
 /// @brief The GPU device that every OS window's renderer and every GPU panel shares. An offscreen renderer owns it, so it outlives the OS windows and the plugins, which release their GPU objects first.
 typedef struct ECSIGpu
 {
+    bool asked;             // the device was asked for, so it is there, or cannot be made
     SDL_Renderer *owner;    // the offscreen GPU renderer that made the device
     SDL_GPUDevice *device;  // nullptr without a GPU renderer
     bool cannotPresentSaid; // the warning that an OS window cannot present on the GPU was logged
@@ -26,14 +27,16 @@ static struct
     u64 raises;                // counts the OS windows' openings and focus changes, so the one in front is known (ECSIOSWindow.raised)
 } WINDOW = {0};
 
-/// @brief Creates the GPU device that every renderer and GPU panel shares, once. It comes from an offscreen renderer, which sets it up as SDL's GPU renderer needs it.
-static void ECSIWindow_CreateDevice(void)
+/// @brief Gets the GPU device that every renderer and GPU panel shares, which it makes the first time. It comes from an offscreen renderer, which sets it up as SDL's GPU renderer needs it.
+/// @return The device, or nullptr without a GPU renderer, which is said once.
+static SDL_GPUDevice *ECSIWindow_GetDevice(void)
 {
-    if (WINDOW.gpu.owner != nullptr)
+    if (WINDOW.gpu.asked)
     {
-        return;
+        return WINDOW.gpu.device;
     }
 
+    WINDOW.gpu.asked = true;
     WINDOW.gpu.owner = SDL_CreateGPURenderer(nullptr, nullptr);
     WINDOW.gpu.device = WINDOW.gpu.owner == nullptr ? nullptr : SDL_GetGPURendererDevice(WINDOW.gpu.owner);
 
@@ -41,6 +44,8 @@ static void ECSIWindow_CreateDevice(void)
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No GPU device (%s); GPU panels show placeholders.", SDL_GetError());
     }
+
+    return WINDOW.gpu.device;
 }
 
 /// @brief Gives an OS window the tool's icon, if it has one (DESIGN 13.2).
@@ -79,14 +84,7 @@ SHUResult ECSIWindow_Initialize(const char *title)
     SDL_assert(title != nullptr);
 
     WINDOW.title = SDL_strdup(title);
-
-    if (WINDOW.title == nullptr)
-    {
-        return SHUResult_ErrAllocation;
-    }
-
-    ECSIWindow_CreateDevice();
-    return SHUResult_Ok;
+    return WINDOW.title == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
 }
 
 void ECSIWindow_Terminate(void)
@@ -117,7 +115,7 @@ void *ECSGpu_GetDevice(void)
 {
     ECSILog_CheckMainThread(nullptr);
 
-    return WINDOW.gpu.device;
+    return ECSIWindow_GetDevice();
 }
 
 void ECSIWindow_SetIcon(const char *path)
@@ -220,10 +218,11 @@ SDL_Renderer *ECSIWindow_CreateRenderer(SDL_Window *window)
 {
     SDL_assert(window != nullptr);
 
-    SDL_Renderer *renderer = WINDOW.gpu.device != nullptr ? SDL_CreateGPURenderer(WINDOW.gpu.device, window) : nullptr;
+    SDL_GPUDevice *device = ECSIWindow_GetDevice();
+    SDL_Renderer *renderer = device != nullptr ? SDL_CreateGPURenderer(device, window) : nullptr;
 
     // said once: each popup is a transparent window, which SDL's GPU API cannot present to, so a tool would say it at every tooltip
-    if (renderer == nullptr && WINDOW.gpu.device != nullptr && !WINDOW.gpu.cannotPresentSaid)
+    if (renderer == nullptr && device != nullptr && !WINDOW.gpu.cannotPresentSaid)
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The GPU cannot present to a window (%s); it uses SDL's default renderer, and shows copies of GPU panels.", SDL_GetError());
         WINDOW.gpu.cannotPresentSaid = true;

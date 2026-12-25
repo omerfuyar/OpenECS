@@ -170,7 +170,7 @@ typedef struct ECSSurface
 
 ### 5.3 The renderer
 
-- One SDL GPU device serves every OS window. An offscreen GPU renderer, `SDL_CreateGPURenderer(nullptr, nullptr)`, makes it as SDL's renderer needs it, and owns it. Each OS window has a 2D renderer on that device, made with `SDL_CreateGPURenderer(device, window)`.
+- One SDL GPU device serves every OS window. It is made with the first of them, or when a plugin asks for it before (9.8). An offscreen GPU renderer, `SDL_CreateGPURenderer(nullptr, nullptr)`, makes it as SDL's renderer needs it, and owns it. Each OS window has a 2D renderer on that device, made with `SDL_CreateGPURenderer(device, window)`.
 - The device outlives the OS windows and the plugins: it is destroyed after every plugin's `Destroy`, so a plugin releases its GPU objects there or earlier.
 - An OS window whose GPU renderer cannot be made, as when the GPU cannot present to it, uses SDL's default renderer. The device stays, and GPU panels still draw on it: that window shows a copy of each GPU panel's texture, which the GPU downloads after each draw into a texture of the window's renderer. It is slower, but GPU panels work where the GPU draws and something else presents, such as a laptop whose integrated GPU drives the screen, the offscreen windows of the tests, or Windows' software adapter. Popups are transparent windows, which SDL's GPU API cannot present to, so they always use SDL's default renderer; the core logs that a window cannot present on the GPU once, not at each popup. Without a GPU device, GPU panels show placeholders.
 - The core draws its own interface with that 2D renderer: Clay for layout, SDL3_ttf for text.

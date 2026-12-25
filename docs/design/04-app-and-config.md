@@ -193,13 +193,19 @@ The core converts only layout data.
 ### 13.6 Command line
 
 ```
-OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-t|--test FILE] [-d|--definitions FOLDER] [-i|--install] [-u|--uninstall] [-c|--clean] [-y|--yes] [-v|--version] [-h|--help] [FILE...]
+OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-n|--headless] [-t|--test FILE] [-d|--definitions FOLDER] [-i|--install] [-u|--uninstall] [-c|--clean] [-y|--yes] [-v|--version] [-h|--help] [FILE...]
 ```
 
 - `--version` prints the version of OpenECS (19.1) and of the plugin API, and exits.
 - `--help` prints the options, and exits.
 - Each option has a short form of one letter. An argument that starts with `-` and is not an option, or an option without its value, is reported with the help, and OpenECS exits with status 2.
 - `--fresh` runs as on a new computer, for trying a tool and for reports: OpenECS's folder (16) is a new empty folder among the system's temporary files, `OpenECS-fresh-<random>/` in `$TMPDIR`, `%TEMP%` or `%TMP%`, else `/tmp`, which the run removes at quit. So the tool starts from its preset, with no settings, presets, plugins or data of the user's, and nothing that it keeps lasts; the real folder is never read or written. A session or preset that the run opens starts fresh too. `ECSApp_IsFresh`, in Lua `ecs.app.isFresh`, tells a plugin, so a plugin that keeps files elsewhere, such as in a project, neither reads nor writes them. A test is never fresh, as it has its own folders (17.5). A run that crashes leaves its folder for the system to clear.
+- `--headless` runs the tool without windows, such as for a script or on a computer without a display, until a plugin quits it with `ECSApp_Quit` or the system ends it, as Ctrl+C in a terminal does.
+  - Its plugins load, and their functions, timers, events, workers and background work run. It has no workspaces, so no panel is made, and no window, popup or menu opens. What would open a panel, a dialog, a session or a preset, or save the layout, gives `SHUResult_ErrPrivileges`, in Lua nil and why, and a warning in the log.
+  - `ECSApp_IsHeadless`, in Lua `ecs.app.isHeadless`, tells a plugin, which then does what a script needs in place of what a user needs, such as writing to standard output. Standard output is the tool's own, as the log goes to standard error (14.4).
+  - It may run beside the user's tool, so it leaves the tool's files to it. It starts from its preset, or from the session that `--session` names, never from the tool's last session, and saves none (13.4). It writes no log file (14.4), sets nothing aside after an update of the tool (13.4), and does not write the tool's entry of the system's launcher again (13.9). It reads the user's settings, as every start does. What such a run needs of the user's work is in the tool's data folder (16), or in the files that the command line names, not in a session.
+  - SDL's offscreen video driver runs it, so it needs no display. Sound plays, and the GPU device is there for a plugin that asks for it (9.8).
+  - `--definitions` runs headless too. A test never does, as panels are what it tests (17.5).
 - `--test` runs a test (17.5).
 - `--definitions` writes the definition files of the functions of every plugin it finds, and exits (10.10).
 - `--install` adds the preset's tool to the system's application launcher, and `--uninstall` removes it; both exit without starting the tool (13.9).
@@ -207,7 +213,7 @@ OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-t|--test FILE
 - Without `--preset` and `--session`, OpenECS starts with the preset `launcher` (13.8).
 - A preset's name is looked up in the user's presets, then in the first-party presets (16). A name that has a `/` or ends with `.lua` is a path.
 - A session's identity, which its own preset gives (13.5), wins over the preset's, so the session is saved again as the last session of its own tool, if `ecs.keepSession` is on.
-- Files are passed to the function that the preset or session names in `open`. Its signature is `void(string)`. It is called once for each file, in order, once the session is built (2.3). Without an `open` function, the files are reported and not opened.
+- Files are passed to the function that the preset or session names in `open`, each with its full path (16): a relative path starts at the current folder, as those of the options do. The function's signature is `void(string)`. It is called once for each file, in order, once the session is built (2.3). Without an `open` function, the files are reported and not opened.
 - A tool's `.desktop` file runs, for example, `OpenECS --preset paint %F` (13.9).
 
 ### 13.7 The list of presets
@@ -292,7 +298,7 @@ When the command line names no preset and no session, OpenECS starts with the fi
 - Levels: error, warning, info and debug. Debug builds show every level; other builds show info and above. A message that is not shown is not formatted. The core's own lines about its work, such as a plugin's load or reload, the theme, a layout built again and a saved session, are at debug, so info holds what a tool tells its user; the core says at info only what answers the user, such as a locked panel that does not close, and what the user needs to know, such as its version and a fresh run's folder.
 - All logging goes through SDL's log, including SDL's own messages. The core calls it directly; plugins call `ECS_Log`, which adds the plugin's name.
 - Each line holds the time, the level, the plugin and the message: `12:30:05.123 warning  [canvas] message`. The core's own lines name `ecs`.
-- Lines go to standard error and to the log file (16). Each start writes the log file anew.
+- Lines go to standard error and to the log file (16). Each start writes the log file anew, but a headless run, which writes none, as it may run beside the user's tool (13.6).
 - On a terminal, the level shows in a colour: the detailed levels dim, info green, warning yellow, error red and critical bold red. The log file, pipes and the setting `NO_COLOR` (no-color.org) get plain text.
 - The core emits each line it writes as the event `ecs.logged` (8.4), so a plugin, such as a console, shows the log to the tool's user; C and Lua subscribe alike. The message has no time, level or plugin: those are the value's fields, and `plugin` is `ecs` for the core's and SDL's lines. Lines of other threads wait in a queue of 512 lines for the main thread, which they wake; the event brings them in the order they were logged, at the start of the next pass that delivers events. When the queue is full, the lines after it are left out of the event, not of the log, and one warning line says how many.
 - A line logged while a handler of `ecs.logged` runs is written, but not emitted again, so a handler that logs, or calls what logs, cannot loop. Lines of other threads logged meanwhile are emitted.

@@ -42,6 +42,7 @@ Options:
   -p, --preset NAME|FILE  Start from a preset name or file path. (default 'launcher')
   -s, --session FILE      Open a saved tool session.
   -f, --fresh             Start fresh with an empty temporary data folder, deleted on exit.
+  -n, --headless          Run without windows: the tool's services work, its panels are not made.
   -t, --test FILE         Run a test script and exit.
   -d, --definitions DIR   Write plugin interface and definition files into DIR and exit.
   -i, --install           Add the preset's tool to the system's launcher and exit.

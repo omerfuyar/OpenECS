@@ -795,6 +795,35 @@ static ECSPanel ECSIBindings_CheckOptionalPanel(lua_State *state, int index)
     return lua_isnoneornil(state, index) ? nullptr : ECSIBindings_CheckPanel(index);
 }
 
+/// @brief Why a panel, a dialog, a session or a preset is not opened, in words that a panel can show to the user; the log says more.
+static const char *ECSIBindings_GetOpenFailure(SHUResult result)
+{
+    switch (result)
+    {
+    case SHUResult_ErrPrivileges:
+        return ECSApp_IsHeadless() ? "a headless run opens none" : "a test opens none";
+    default:
+        return SHUResult_String(result);
+    }
+}
+
+/// @brief Why a session or a preset is not opened: its file, or the user's answer.
+static const char *ECSIBindings_GetSessionFailure(SHUResult result)
+{
+    switch (result)
+    {
+    case SHUResult_Err:
+        return "the unsaved work is kept";
+    case SHUResult_ErrNotFound:
+    case SHUResult_ErrFile:
+        return "the file cannot be read";
+    case SHUResult_ErrBadData:
+        return "the file does not hold one";
+    default:
+        return ECSIBindings_GetOpenFailure(result);
+    }
+}
+
 static int ECSIBindings_LayoutOpen(lua_State *state)
 {
     const char *type = ECSILua_CheckString(state, 1);
@@ -811,7 +840,7 @@ static int ECSIBindings_LayoutOpen(lua_State *state)
     if (result)
     {
         lua_pushnil(state);
-        lua_pushfstring(state, "panel '%s' is not opened (%s)", type, SHUResult_String(result));
+        lua_pushfstring(state, "panel '%s' is not opened (%s)", type, ECSIBindings_GetOpenFailure(result));
         return 2;
     }
 
@@ -828,7 +857,7 @@ static int ECSIBindings_LayoutOpenOrFocus(lua_State *state)
     if (result || panel == nullptr)
     {
         lua_pushnil(state);
-        lua_pushfstring(state, "panel '%s' is not shown (%s)", type, SHUResult_String(result));
+        lua_pushfstring(state, "panel '%s' is not shown (%s)", type, ECSIBindings_GetOpenFailure(result));
         return 2;
     }
 
@@ -962,31 +991,12 @@ static int ECSIBindings_SessionSave(lua_State *state)
     if (result)
     {
         lua_pushnil(state);
-        lua_pushfstring(state, "the session is not saved to '%s' (%s)", path, SHUResult_String(result));
+        lua_pushfstring(state, "the session is not saved to '%s' (%s)", path, result == SHUResult_ErrPrivileges ? "a headless run has no layout" : SHUResult_String(result));
         return 2;
     }
 
     lua_pushboolean(state, true);
     return 1;
-}
-
-/// @brief Why a session or a preset is not opened, in words that a panel can show to the user; the log says more.
-static const char *ECSIBindings_GetOpenFailure(SHUResult result)
-{
-    switch (result)
-    {
-    case SHUResult_Err:
-        return "the unsaved work is kept";
-    case SHUResult_ErrPrivileges:
-        return "a test opens none";
-    case SHUResult_ErrNotFound:
-    case SHUResult_ErrFile:
-        return "the file cannot be read";
-    case SHUResult_ErrBadData:
-        return "the file does not hold one";
-    default:
-        return SHUResult_String(result);
-    }
 }
 
 static int ECSIBindings_SessionOpen(lua_State *state)
@@ -997,7 +1007,7 @@ static int ECSIBindings_SessionOpen(lua_State *state)
     if (result)
     {
         lua_pushnil(state);
-        lua_pushfstring(state, "the session '%s' is not opened (%s)", path, ECSIBindings_GetOpenFailure(result));
+        lua_pushfstring(state, "the session '%s' is not opened (%s)", path, ECSIBindings_GetSessionFailure(result));
         return 2;
     }
 
@@ -1013,7 +1023,7 @@ static int ECSIBindings_SessionOpenPreset(lua_State *state)
     if (result)
     {
         lua_pushnil(state);
-        lua_pushfstring(state, "the preset '%s' is not opened (%s)", nameOrPath, ECSIBindings_GetOpenFailure(result));
+        lua_pushfstring(state, "the preset '%s' is not opened (%s)", nameOrPath, ECSIBindings_GetSessionFailure(result));
         return 2;
     }
 
@@ -1338,7 +1348,7 @@ static int ECSIBindings_DialogShow(lua_State *state)
         luaL_unref(state, LUA_REGISTRYINDEX, dialog->function);
         SDL_free(dialog);
         lua_pushnil(state);
-        lua_pushfstring(state, "the dialog is not shown (%s)", SHUResult_String(result));
+        lua_pushfstring(state, "the dialog is not shown (%s)", ECSIBindings_GetOpenFailure(result));
         return 2;
     }
 
@@ -1364,7 +1374,7 @@ static int ECSIBindings_DialogShowMessage(lua_State *state)
     if (result)
     {
         lua_pushnil(state);
-        lua_pushfstring(state, "the dialog is not shown (%s)", SHUResult_String(result));
+        lua_pushfstring(state, "the dialog is not shown (%s)", ECSIBindings_GetOpenFailure(result));
         return 2;
     }
 
@@ -2840,8 +2850,15 @@ static int ECSIBindings_AppIsFresh(lua_State *state)
     return 1;
 }
 
+static int ECSIBindings_AppIsHeadless(lua_State *state)
+{
+    lua_pushboolean(state, ECSApp_IsHeadless());
+    return 1;
+}
+
 static const luaL_Reg OPENECS_BINDINGS_APP[] = {
     {"isFresh", ECSIBindings_AppIsFresh},
+    {"isHeadless", ECSIBindings_AppIsHeadless},
     {"openURL", ECSIBindings_AppOpenURL},
     {nullptr, nullptr},
 };

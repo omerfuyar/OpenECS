@@ -307,7 +307,15 @@ static void ECSIFrames_ReadVsync(void *data)
 {
     (void)data;
 
-    SDL_Renderer *renderer = ECSIWindow_GetMain()->renderer;
+    // a headless run has no window to pace
+    const ECSIOSWindow *main = ECSIWindow_GetMain();
+
+    if (main == nullptr)
+    {
+        return;
+    }
+
+    SDL_Renderer *renderer = main->renderer;
     i64 percent = ECSValue_GetInteger(ECSSetting_Get("ecs.vsync"), 0);
     FRAMES.percent = percent;
     ECSILayout_RequestFrame();
@@ -371,7 +379,7 @@ SHUResult ECSIFrames_Initialize(void)
     i32 width = (i32)ECSValue_GetInteger(ECSSetting_Get("ecs.windowWidth"), 0);
     i32 height = (i32)ECSValue_GetInteger(ECSSetting_Get("ecs.windowHeight"), 0);
 
-    if (ECSIFrames_OpenWindow(0, width, height, 0) == nullptr)
+    if (!ECSILayout_IsHeadless() && ECSIFrames_OpenWindow(0, width, height, 0) == nullptr)
     {
         return SHUResult_ErrInternal;
     }

@@ -6,7 +6,7 @@
 
 #pragma region Declarations
 
-/// @brief Opens the main OS window, with the size that the settings give, and declares ecs.vsync.
+/// @brief Opens the main OS window, with the size that the settings give, unless this is a headless run, and declares ecs.vsync.
 /// @return SHUResult_Ok, SHUResult_ErrInternal if the window cannot be opened, which is logged, SHUResult_ErrBadData if the core's settings file gives ecs.vsync no valid value, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIFrames_Initialize(void);
 

@@ -62,6 +62,9 @@
 /// @brief The user's settings file for one tool, in its folder; one of another version that the user sets aside is renamed settings-<version>.lua.
 #define OPENECS_TOOL_SETTINGS_FILE "settings"
 
+/// @brief How long the loop of a headless run waits at most before it looks for SDL's events, such as the system's request to quit, in milliseconds.
+#define OPENECS_HEADLESS_WAIT 100
+
 static struct
 {
     ECSIPresetInfo preset; // identity and contents of the preset, or of the session that replaced it
@@ -75,7 +78,8 @@ static struct
     char *toolsFolder;       // the tools' folders, or nullptr if there is no folder for OpenECS
     char *toolFolder;        // the tool's folder: its settings, its last session and its data; nullptr if there is none
     bool test;               // true when the program runs a test: no user files, no last session, nothing saved
-    bool definitions;        // true when the program only writes definition files: no display, nothing opened or saved
+    bool headless;           // true without windows and panels, for --headless and --definitions: no log file and no last session either (DESIGN 13.6)
+    bool definitions;        // true when the program only writes definition files; it is headless
     bool fresh;              // true for --fresh: OpenECS's folder is an empty temporary one, removed at quit (DESIGN 13.6)
     char *userPlugins;       // the user's plugin folder, or nullptr
     char *logFile;           // the log file, in OpenECS's folder, or nullptr
@@ -228,8 +232,8 @@ static void ECSIApp_ExitOnFailure(SHUResult result, const char *step, const char
                  SHUResult_String(result), error != nullptr ? error : "", error != nullptr ? "\n\n" : "", log != nullptr ? "The log is in " : "The log went to standard error.", log != nullptr ? log : "");
     SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "%s", message == nullptr ? step : message);
 
-    // a test runs without a display, so its failure goes to the log only
-    if (!APP.test)
+    // a test and a headless run have no display, so their failure goes to the log only
+    if (!APP.test && !APP.headless)
     {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenECS", message == nullptr ? step : message, nullptr);
     }
@@ -418,7 +422,7 @@ static void ECSIApp_LoadPlugins(const ECSIPresetInfo *preset)
     ECSIApp_ExitOnFailure(result == SHUResult_ErrBadData || extraResult == SHUResult_ErrBadData ? SHUResult_ErrBadData : SHUResult_Ok, "loading the plugins", nullptr);
 }
 
-/// @brief Passes files to the function that the preset or session names in open, one call for each file.
+/// @brief Passes files to the function that the preset or session names in open, one call for each file, with its full path: a relative one starts at the current folder.
 static void ECSIApp_OpenFiles(char **files, usz count)
 {
     const char *open = ECSValue_GetString(ECSValue_GetTableField(APP.preset.file, "open"), nullptr);
@@ -431,7 +435,20 @@ static void ECSIApp_OpenFiles(char **files, usz count)
 
     for (usz i = 0; i < count; i++)
     {
-        ECSIServices_CallOpen(open, files[i]);
+        char *absolute = ECSIPath_GetAbsolute(files[i]);
+        char *full = nullptr;
+
+        if (absolute == nullptr || ECSPath_GetFull(&full, absolute))
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Out of memory while opening '%s'.", files[i]);
+        }
+        else
+        {
+            (void)ECSIServices_CallOpen(open, full);
+        }
+
+        SDL_free(full);
+        SDL_free(absolute);
     }
 }
 
@@ -480,7 +497,8 @@ static bool ECSIApp_CheckLastSession(void)
 }
 
 /// @brief Finds OpenECS's folder, opens the log file in it and finds the folders of the user's presets and of the tools (DESIGN 16).
-/// A test has no folders of the user; its presets field names the folder that stands for the user's presets.
+/// A test has no folders of the user; its presets field names the folder that stands for the user's presets. A headless run, which may run beside
+/// the user's tool, leaves the log file to it.
 static void ECSIApp_FindUserFolders(void)
 {
     if (APP.test)
@@ -501,7 +519,7 @@ static void ECSIApp_FindUserFolders(void)
     // the lines logged so far went to standard error only; from here, a failed start can name the log file
     char *logPath = nullptr;
 
-    if (APP.folder != nullptr && SDL_CreateDirectory(APP.folder) && SDL_asprintf(&logPath, "%s%s", APP.folder, OPENECS_LOG_FILE) >= 0)
+    if (APP.folder != nullptr && !APP.headless && SDL_CreateDirectory(APP.folder) && SDL_asprintf(&logPath, "%s%s", APP.folder, OPENECS_LOG_FILE) >= 0)
     {
         ECSILog_OpenFile(logPath);
         APP.logFile = logPath;
@@ -564,9 +582,10 @@ static bool ECSIApp_SetAside(const char *name, const char *version)
 /// @brief Compares the version of the tool that wrote its last session with the version of the tool now (DESIGN 13.4). On a new version, the tool
 /// starts its layout from its preset, and asks once whether to keep the user's settings of the tool; the settings for every tool are kept. The last
 /// session, and the tool's settings that the user does not keep, are set aside with the old version in their names. Called before the settings are read.
+/// A headless run, which asks nothing, leaves it to the tool's next start.
 static void ECSIApp_CheckVersion(void)
 {
-    if (APP.lastSession == nullptr || !SDL_GetPathInfo(APP.lastSession, nullptr))
+    if (APP.headless || APP.lastSession == nullptr || !SDL_GetPathInfo(APP.lastSession, nullptr))
     {
         return;
     }
@@ -667,7 +686,7 @@ static void ECSIApp_RefreshLauncher(void)
     const char *name = nullptr;
     const char *path = ECSIApp_GetLauncherPreset(&name);
 
-    if (!APP.test && !APP.definitions && path != nullptr && ECSIDesktop_IsInstalled(&APP.preset) && ECSIDesktop_Install(&APP.preset, path, name, true))
+    if (!APP.test && !APP.headless && path != nullptr && ECSIDesktop_IsInstalled(&APP.preset) && ECSIDesktop_Install(&APP.preset, path, name, true))
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The entry of '%s' in the system's launcher is not written again.", APP.preset.appName);
     }
@@ -684,6 +703,12 @@ static void ECSIApp_StartSDL(void)
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
         // only devices with no vendor and product are allowed, which none has; virtual gamepads skip this list, so a test sees only its own
         SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, "0x0000/0x0000");
+    }
+
+    // a headless run opens nothing on a display, also when the user's environment names the driver that their tools use
+    if (APP.headless)
+    {
+        SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "offscreen", SDL_HINT_OVERRIDE);
     }
 
     // the core quits when the main window closes, after asking about unsaved work; SDL's own quit for the last window would come with the close and answer that question
@@ -837,6 +862,10 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     SDL_assert(arguments != nullptr);
 
     SDL_Log("OpenECS %s, plugin API %d.", OPENECS_VERSION, OPENECS_API_VERSION);
+    APP.test = arguments->test != nullptr;
+    APP.definitions = arguments->definitions != nullptr;
+    APP.headless = !APP.test && (arguments->headless || APP.definitions);
+    APP.fresh = arguments->fresh && !APP.test;
 
     // every path of the program's own files starts here
     ECSIApp_ExitOnFailure(SDL_GetBasePath() == nullptr ? SHUResult_ErrNotFound : SHUResult_Ok, "finding the program's folder", nullptr);
@@ -851,9 +880,6 @@ void ECSIApp_Start(const ECSIArguments *arguments)
 
     // a test names its preset and starts from it alone, without the user's files and folders
     char *testPreset = nullptr;
-    APP.test = arguments->test != nullptr;
-    APP.definitions = arguments->definitions != nullptr;
-    APP.fresh = arguments->fresh && !APP.test;
 
     if (APP.test)
     {
@@ -895,8 +921,8 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     ECSIApp_ExitOnFailure(ECSISettings_Initialize(coreSettingsPath, ECSValue_GetTableField(APP.preset.file, "settings"), ECSValue_GetTableField(APP.preset.file, "themes"), ECSIApp_GetPresetSource(), APP.folder, APP.toolFolder), "reading the settings", nullptr);
     SDL_free(coreSettingsPath);
 
-    // with ecs.keepSession, the tool's last session replaces the preset; a fresh run's folder has none
-    if (APP.sessionPath == nullptr && ECSISettings_PeekBool(OPENECS_KEEP_SESSION, false) && APP.lastSession != nullptr && SDL_GetPathInfo(APP.lastSession, nullptr) && ECSIApp_CheckLastSession())
+    // with ecs.keepSession, the tool's last session replaces the preset; a fresh run's folder has none, and a headless run leaves it to the user's tool
+    if (APP.sessionPath == nullptr && !APP.headless && ECSISettings_PeekBool(OPENECS_KEEP_SESSION, false) && APP.lastSession != nullptr && SDL_GetPathInfo(APP.lastSession, nullptr) && ECSIApp_CheckLastSession())
     {
         ECSIApp_UseSession(APP.lastSession);
         ECSIApp_ExitOnFailure(ECSISettings_SetPreset(ECSValue_GetTableField(APP.preset.file, "settings"), ECSValue_GetTableField(APP.preset.file, "themes"), ECSIApp_GetPresetSource()), "reading the session's settings", APP.sessionPath);
@@ -923,7 +949,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
 
     // the system's theme is known once SDL has started
     ECSISettings_ApplyTheme();
-    ECSIApp_ExitOnFailure(ECSILayout_Initialize(), "declaring the layout settings", nullptr);
+    ECSIApp_ExitOnFailure(ECSILayout_Initialize(APP.headless), "declaring the layout settings", nullptr);
     ECSIApp_ExitOnFailure(ECSILook_Initialize(), "reading the interface's settings and font", nullptr);
     ECSIApp_ExitOnFailure(ECSIWindow_Initialize(APP.preset.appName), "preparing the window", nullptr);
     ECSIPopupViews_Initialize();
@@ -948,7 +974,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     // the layout is reset from the preset, or from the session the command line or the test named
     const char *origin = session != nullptr ? session : APP.presetPath;
     ECSISessionFolders folders = {.presets = APP.presetsFolder, .tools = APP.toolsFolder, .origin = origin, .preset = APP.savedPreset};
-    ECSIApp_ExitOnFailure(ECSISession_Initialize(&folders, !APP.test), "registering the session functions", nullptr);
+    ECSIApp_ExitOnFailure(ECSISession_Initialize(&folders, !APP.test && !APP.headless), "registering the session functions", nullptr);
     ECSIApp_ExitOnFailure(ECSIServices_RegisterCore("ecs.app.toggleLauncher", (ECSFunction)ECSIApp_ToggleLauncher, "void()", "Add to launcher"), "registering the core's functions", nullptr);
     ECSIApp_ExitOnFailure(ECSIMenus_SetLabelOf("ecs.app.toggleLauncher", ECSIApp_LauncherLabel), "registering the core's functions", nullptr);
     ECSIApp_RefreshLauncher();
@@ -1088,6 +1114,13 @@ bool ECSApp_IsFresh(void)
     ECSILog_CheckMainThread(false);
 
     return APP.fresh;
+}
+
+bool ECSApp_IsHeadless(void)
+{
+    ECSILog_CheckMainThread(false);
+
+    return APP.headless;
 }
 
 SHUResult ECSIApp_WriteDefinitions(const char *folder)
@@ -1530,6 +1563,26 @@ SHUResult ECSPlugins_List(ECSValue *retList)
     return ECSIPlugins_List(APP.pluginFolders, APP.pluginOrigins, APP.pluginFolderCount, retList);
 }
 
+/// @brief Waits for the next event, or some time. A headless run has no display to wait for: SDL would look for its events a thousand times a second, so it
+/// waits for the functions that other threads send instead, and looks for SDL's events now and then.
+/// @param wait The longest wait in milliseconds, or -1 for no limit.
+/// @return true if there is an event.
+static bool ECSIApp_WaitForEvent(SDL_Event *retEvent, i32 wait)
+{
+    if (!APP.headless)
+    {
+        return SDL_WaitEventTimeout(retEvent, wait);
+    }
+
+    if (SDL_PollEvent(retEvent))
+    {
+        return true;
+    }
+
+    ECSITasks_Wait(ECSIApp_ShorterWait(wait, OPENECS_HEADLESS_WAIT));
+    return SDL_PollEvent(retEvent);
+}
+
 int ECSIApp_Run(void)
 {
     // event-driven loop: it waits for input, the next timer, queued events, the next frame or the test's next step
@@ -1543,7 +1596,7 @@ int ECSIApp_Run(void)
         wait = ECSIApp_ShorterWait(wait, ECSIApp_GetWatchWait());
         wait = ECSIApp_ShorterWait(wait, ECSITasks_GetWait());
         (void)ECSIProfile_SetStep(ECSIProfileStep_Wait);
-        bool woken = SDL_WaitEventTimeout(&event, wait);
+        bool woken = ECSIApp_WaitForEvent(&event, wait);
         (void)ECSIProfile_SetStep(ECSIProfileStep_Input);
 
         if (woken)
@@ -1619,7 +1672,7 @@ ECSIRestart ECSIApp_Stop(void)
     ECSITest_Terminate();
 
     // the setting in effect when the tool quits decides; a tool whose panels were all closed starts from its preset the next time
-    bool keep = APP.lastSession != nullptr && !APP.definitions && ECSValue_GetBool(ECSSetting_Get(OPENECS_KEEP_SESSION), false);
+    bool keep = APP.lastSession != nullptr && !APP.headless && ECSValue_GetBool(ECSSetting_Get(OPENECS_KEEP_SESSION), false);
 
     if (keep && ECSILayout_WasEmptied())
     {

@@ -142,6 +142,13 @@ SHUResult ECSDialog_Show(ECSPlugin plugin, const ECSDialogDesc *desc)
     ECSILog_Check(desc != nullptr && desc->Done != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(desc->filters != nullptr || desc->filterCount == 0, SHUResult_ErrAssertion);
 
+    // the system would show its dialog without a window of the tool too
+    if (ECSILayout_IsHeadless())
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Plugin '%s' shows a file dialog, but a headless run shows none.", ECSIPlugin_GetName(plugin));
+        return SHUResult_ErrPrivileges;
+    }
+
     return ECSIDialogs_Show(plugin, desc);
 }
 
@@ -440,6 +447,12 @@ SHUResult ECSDialog_ShowMessage(const char *title, const char *message, const ch
     ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(title != nullptr && message != nullptr && retButton != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(buttons != nullptr && buttonCount > 0, SHUResult_ErrAssertion);
+
+    if (ECSILayout_IsHeadless())
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A headless run shows no message dialog, such as '%s': %s", title, message);
+        return SHUResult_ErrPrivileges;
+    }
 
     i32 button = ECSIDialogs_Ask(title, message, buttons, buttonCount);
 

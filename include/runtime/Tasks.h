@@ -31,6 +31,10 @@ void ECSITasks_RunMain(void);
 /// @brief Gives how long the loop may wait: 0 while functions wait for the main thread, as a dialog may have taken their wake event, else -1.
 i32 ECSITasks_GetWait(void);
 
+/// @brief Waits until another thread sends a function to the main thread, or some time passed, for a run whose loop no display wakes. Main thread only.
+/// @param milliseconds The longest wait.
+void ECSITasks_Wait(i32 milliseconds);
+
 /// @brief Sends one of the core's functions to the main thread's queue, from any thread; no plugin owns it, so it runs even after a plugin is disabled.
 void ECSITasks_RunOnMainThread(ECSTaskFunction function, void *data);
 

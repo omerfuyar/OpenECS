@@ -39,7 +39,7 @@ typedef struct ECSIOSWindow
     const char *dialogMessage;      // the message dialog's message, with a line break inside each word wider than its box
 } ECSIOSWindow;
 
-/// @brief Keeps the OS windows' title, and creates the GPU device that every renderer and GPU panel shares.
+/// @brief Keeps the OS windows' title. The GPU device that every renderer and GPU panel shares comes with the first of them, or when a plugin asks for it first.
 /// @param title Title of every OS window. Copied.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIWindow_Initialize(const char *title);

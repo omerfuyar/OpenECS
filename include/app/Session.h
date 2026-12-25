@@ -72,7 +72,7 @@ void ECSISession_FreeInfo(ECSIPresetInfo *info);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISession_JoinPreset(const char *path, ECSIPresetInfo *session, const char *presetsFolder, char **retPresetPath, char **retPreset);
 
-/// @brief Builds the workspaces that a preset or session describes, creates their panels, and shows the current workspace. A bad part of the file is reported with its path, such as workspaces[1].windows[1], and skipped.
+/// @brief Builds the workspaces that a preset or session describes, creates their panels, and shows the current workspace. A bad part of the file is reported with its path, such as workspaces[1].windows[1], and skipped. A headless run gets the keys, the menus and the plugins' state alone.
 /// @param path Path of the file, for reports.
 /// @param info What ECSISession_ReadInfo read from the file.
 /// @return SHUResult_Ok, SHUResult_ErrBadData if the file has no workspaces, or SHUResult_ErrAllocation.
@@ -85,7 +85,7 @@ SHUWUR SHUResult ECSISession_Build(ECSValue *retSession);
 
 /// @brief Keeps the folders, and registers the core's function ecs.layout.reset for keys and menus.
 /// @param folders The folders.
-/// @param canOpen false during a test, which starts from its preset alone and cannot restart; ECSSession_Open and ECSSession_OpenPreset then refuse.
+/// @param canOpen false during a test, which starts from its preset alone, and in a headless run: neither can restart; ECSSession_Open and ECSSession_OpenPreset then refuse.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISession_Initialize(const ECSISessionFolders *folders, bool canOpen);
 

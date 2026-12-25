@@ -119,8 +119,12 @@ typedef void (*ECSILayoutForgetFunction)(void);
 void ECSILayout_SetForget(ECSILayoutForgetFunction function);
 
 /// @brief Declares the layout's settings: the tab row height, the divider width and how many closed panels can be reopened.
+/// @param headless true in a headless run (DESIGN 13.6), which has no workspaces, so no panels and no windows.
 /// @return SHUResult_Ok, SHUResult_ErrBadData if the core's settings file gives a setting no value, or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSILayout_Initialize(void);
+SHUWUR SHUResult ECSILayout_Initialize(bool headless);
+
+/// @brief Tells whether this is a headless run, for what needs a panel or a window.
+bool ECSILayout_IsHeadless(void);
 
 /// @brief Checks whether a point is in a rectangle: on its left and top edges, but not on its right and bottom ones, so rectangles side by side never share a point.
 bool ECSILayout_Contains(SDL_FRect rect, f32 x, f32 y);
