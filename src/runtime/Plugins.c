@@ -1703,7 +1703,8 @@ void ECSIPlugin_Enter(ECSICallback *callback, ECSPlugin plugin, ECSPanel panel, 
 {
     SDL_assert(callback != nullptr);
 
-    *callback = (ECSICallback){.plugin = plugin, .panel = panel, .type = type, .outer = PLUGINS_THREAD.callback};
+    *callback = (ECSICallback){.plugin = plugin, .panel = panel, .type = type, .outer = PLUGINS_THREAD.callback, .misuses = PLUGINS_THREAD.misuses};
+    callback->ffiCall = ECSILua_InFfiCall() ? *ECSILua_GetFfiCall() : nullptr;
     PLUGINS_THREAD.callback = callback;
     ECSIProfile_Enter(&callback->profile, plugin, plugin != nullptr ? plugin->name : nullptr);
 }
@@ -1716,12 +1717,17 @@ bool ECSIPlugin_Leave(ECSICallback *callback)
     ECSIProfile_Leave(&callback->profile);
     PLUGINS_THREAD.callback = callback->outer;
 
+    // what it misused is its own, so the code that ran it goes on
+    PLUGINS_THREAD.misuses = callback->misuses;
+
     if (callback->misuse == nullptr)
     {
         return false;
     }
 
-    if (callback->plugin != nullptr && callback->type != ECSICallbackType_Quiet && PLUGINS.hooks.Misused != nullptr)
+    bool charged = callback->type == ECSICallbackType_Plugin || callback->type == ECSICallbackType_Panel;
+
+    if (callback->plugin != nullptr && charged && PLUGINS.hooks.Misused != nullptr)
     {
         PLUGINS.hooks.Misused(callback);
     }
@@ -1746,7 +1752,7 @@ static void ECSIPlugin_ReportMisuse(ECSPlugin checker, const char *message, lua_
     // when Lua made the call, the stack trace names its line; the core's own Lua functions run in the main state
     lua_Debug running;
 
-    if (caller == nullptr && SDL_IsMainThread() && ECSILua_GetState() != nullptr && lua_getstack(ECSILua_GetState(), 0, &running))
+    if (caller == nullptr && SDL_IsMainThread() && !ECSILua_InFfiCall() && ECSILua_GetState() != nullptr && lua_getstack(ECSILua_GetState(), 0, &running))
     {
         caller = ECSILua_GetState();
     }
@@ -1769,7 +1775,11 @@ static void ECSIPlugin_ReportMisuse(ECSPlugin checker, const char *message, lua_
         return;
     }
 
-    if (checker == callback->plugin)
+    if (checker == callback->plugin && callback->type == ECSICallbackType_Outside)
+    {
+        ECS_Log(callback->plugin, ECSLogLevel_Error, "A call from outside the tool misused it: %s", shown);
+    }
+    else if (checker == callback->plugin)
     {
         ECS_Log(callback->plugin, ECSLogLevel_Error, "Failed its own check: %s", shown);
     }
@@ -1794,15 +1804,18 @@ void ECSIPlugin_NoteMisuse(ECSPlugin checker, const char *message)
         PLUGINS.hooks.Misuse(message);
     }
 
-    // a C function that Lua called through the FFI may run as compiled code, where Lua cannot be used; its wrapper reports the misuse once the call returns
-    if (ECSILua_InFfiCall())
+    // a C function that Lua called through the FFI may run as compiled code, where Lua cannot be used; its wrapper reports the misuse once the call
+    // returns, but for one in a callback that the C function ran, such as a panel that it opened, which is that callback's
+    const ECSICallback *callback = PLUGINS_THREAD.callback;
+
+    if (ECSILua_InFfiCall() && (callback == nullptr || callback->ffiCall != *ECSILua_GetFfiCall()))
     {
         PLUGINS_THREAD.deferred = true;
         PLUGINS_THREAD.checker = checker;
         return;
     }
 
-    ECSIPlugin_ReportMisuse(checker, message, ECSILua_GetCaller());
+    ECSIPlugin_ReportMisuse(checker, message, ECSILua_InFfiCall() ? nullptr : ECSILua_GetCaller());
 }
 
 void ECSIPlugins_EndThread(void)

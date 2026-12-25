@@ -22,9 +22,10 @@ typedef void (*ECSIPluginRemoveFunction)(ECSPlugin plugin);
 /// @brief What a callback's misuse costs (DESIGN 14.2).
 typedef enum ECSICallbackType : u8
 {
-    ECSICallbackType_Plugin, // the plugin is disabled, with the plugins that depend on it
-    ECSICallbackType_Panel,  // the panel faults
-    ECSICallbackType_Quiet,  // the misuse is only reported, as the plugin or panel goes away already, or the caller deals with it
+    ECSICallbackType_Plugin,  // the plugin is disabled, with the plugins that depend on it
+    ECSICallbackType_Panel,   // the panel faults
+    ECSICallbackType_Quiet,   // the misuse is only reported, as the plugin or panel goes away already, or the caller deals with it
+    ECSICallbackType_Outside, // the call from outside the tool fails (DESIGN 10.12)
 } ECSICallbackType;
 
 /// @brief A plugin's callback while it runs on a thread, from ECSIPlugin_Enter to ECSIPlugin_Leave. Callbacks inside it, such as a panel that a key's function opens, are entered too; a misuse belongs to the innermost.
@@ -34,6 +35,8 @@ typedef struct ECSICallback
     ECSPanel panel; // the panel of a panel's or popup's callback, or nullptr
     ECSICallbackType type;
     char *misuse;               // the first misuse in it, or nullptr
+    u32 misuses;                // how many the thread had noted as it started
+    const void *ffiCall;        // the C function that Lua was calling through the FFI as it started, or nullptr
     struct ECSICallback *outer; // the callback it runs inside, or nullptr
     ECSIProfileScope profile;   // its time, while ecs.profile is on
 } ECSICallback;

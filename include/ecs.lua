@@ -996,6 +996,7 @@ function ecs.struct.new(name, fields) end
 ---@field sig string The signature, such as "int(string count, float scale)". Types: void, bool, int, int64, float, double, color, string, buffer, value, value<Type> (a value whose Lua type is Type), handle<name> (handle<name>? when it may be nil), struct<name>, fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
 ---@field doc? string One line that says what the function does, which menus show. Lines after it say what its parameters and result are: "@param name text" for a parameter the signature names, and "@return text".
 ---@field fn function
+---@field outside? boolean Offers the function outside the tool, such as to a script, whose arguments the plugin does not choose: the function checks what they mean, and says why it fails. What it takes and gives is data with names, so no parameter or output is a handle or a function, but for one: a function whose work ends after it returns takes a last "keep fn<void(...)> done", before "out string error" if it has one, and calls it once with all that it gives, a last "string error" saying why it failed.
 
 ---@class ecs.service
 ecs.service = {}
@@ -1011,6 +1012,35 @@ function ecs.service.register(functions) end
 ---@return function? callback The function, to call as any Lua function.
 ---@return string? message Why the function is not available.
 function ecs.service.get(name, signature) end
+
+---A parameter or a result of an offered function, or a field of its struct. A field that says nothing is missing.
+---@class ecs.OfferedParameter
+---@field name string The name in the signature; "result" for the function's own result.
+---@field type "bool"|"int"|"int64"|"float"|"double"|"color"|"string"|"buffer"|"value"|"struct"
+---@field description? string
+---@field optional? true An argument that may be left out: a missing bool is false, and a missing value nil.
+---@field luaType? string The Lua type that the signature names for a value.
+---@field struct? string The struct type, such as "geometry.vec2".
+---@field fields? ecs.OfferedParameter[] The struct's fields in order; a struct that is a list has one, without a name.
+---@field count? integer The length of a struct's field that is a list.
+
+---A function that is offered outside the tool.
+---@class ecs.OfferedFunction
+---@field name string Such as "todo.addTask".
+---@field description? string
+---@field parameters ecs.OfferedParameter[] What it takes.
+---@field results ecs.OfferedParameter[] What it gives.
+
+---Lists the functions that are offered outside the tool, sorted by name.
+---@return ecs.OfferedFunction[] functions
+function ecs.service.listOffered() end
+
+---Calls a function that is offered outside the tool, for a plugin that lets something outside use them, such as a server. The plugin needs no
+---dependency on the function's plugin. The arguments are checked first, and a call that misuses the function fails, while its plugin goes on.
+---@param name string Such as "todo.addTask".
+---@param arguments any[]|table<string, any>|nil A list of the arguments in their order, or a table by their names; nil for none.
+---@param done fun(result: any, error: string?) Called once, maybe before this returns, with what the function gave: nil for nothing, the value itself for one, and a table by their names for more, where the function's own result is named result. error says why the call failed, and is nil when it worked. It is called too when the plugin is disabled first.
+function ecs.service.callOffered(name, arguments, done) end
 
 -- Plugin
 

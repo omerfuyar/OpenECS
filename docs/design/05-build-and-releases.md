@@ -359,6 +359,8 @@ The standard plugins are in OpenECS-std (17.7). Their design is in [OpenECS-std 
 
 **Native plugin.** A plugin made of compiled C code in a shared library.
 
+**Offered function.** A function of a plugin that what is outside the tool may call, such as a script (10.12).
+
 **Offscreen renderer.** A 2D renderer that draws into a texture instead of a window.
 
 **Offscreen video driver.** An SDL video driver that draws OS windows into memory instead of onto a display.

@@ -75,9 +75,17 @@ void ECSIServices_PushLuaHandle(ECSPlugin plugin, const char *name, int index);
 /// @param index Index of the handle on the stack.
 void ECSIServices_PushLuaHandleValue(ECSPlugin plugin, const char *name, int index);
 
-/// @brief Removes every function a plugin registered.
+/// @brief Removes every function a plugin registered. The calls of those that are offered outside the tool end with an error.
 /// @param plugin The plugin.
 void ECSIServices_RemovePlugin(ECSPlugin plugin);
+
+/// @brief Calls an offered function, as ECSService_CallOffered does.
+/// @param plugin The plugin that calls, or nullptr for the core.
+void ECSIServices_CallOffered(ECSPlugin plugin, const char *name, const ECSValue *arguments, ECSServiceDoneFunction Done, void *data);
+
+/// @brief Ends the calls of offered functions that a plugin made, before its Destroy: each gets an error. The plugin takes no more work then, so none starts.
+/// @param plugin The plugin, or nullptr for every call, as the program exits.
+void ECSIServices_EndCalls(ECSPlugin plugin);
 
 /// @brief Registers one of the core's own functions, such as ecs.layout.maximize, so keys and plugins can call it.
 /// @param name Name of the function. It starts with "ecs.".

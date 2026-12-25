@@ -163,6 +163,7 @@ static void ECSIApp_StopPluginCode(ECSPlugin plugin)
     ECSIWorkers_StopPlugin(plugin);
     ECSIPlugin_StopWork(plugin);
     ECSITasks_ForgetPlugin(plugin);
+    ECSIServices_EndCalls(plugin);
 }
 
 /// @brief Stops a failed or disabled plugin's code, then removes everything it registered: its panel types, functions, settings, timers, events,
@@ -1704,6 +1705,7 @@ ECSIRestart ECSIApp_Stop(void)
 
     // no work runs in the background on what the plugins free: running work finishes first, and waiting work is dropped
     ECSITasks_Stop();
+    ECSIServices_EndCalls(nullptr);
 
     // plugins shut down while timers, events and the functions of other plugins still work, and their code is unloaded later; the GPU device goes after them, since they may hold its objects
     ECSIPlugins_Destroy();
