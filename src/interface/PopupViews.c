@@ -424,13 +424,13 @@ SDL_Window *ECSIPopupViews_WindowAt(SDL_Window *window, f32 x, f32 y, SDL_FRect 
     usz count = 0;
     ECSPopup *popups = ECSIPopups_GetOpen(&count);
 
-    // the newest popup is on top
+    // the newest popup is on top; a tooltip's window takes no pointer
     for (usz i = count; i > 0; i--)
     {
         const ECSIPopupView *view = popups[i - 1]->view;
 
-        if (view != nullptr && view->window != nullptr && SDL_GetWindowParent(view->window) == window && (SDL_GetWindowFlags(view->window) & SDL_WINDOW_HIDDEN) == 0 &&
-            ECSILayout_Contains(view->rect, x, y))
+        if (view != nullptr && view->window != nullptr && popups[i - 1]->desc.type != ECSPopupType_Tooltip && SDL_GetWindowParent(view->window) == window &&
+            (SDL_GetWindowFlags(view->window) & SDL_WINDOW_HIDDEN) == 0 && ECSILayout_Contains(view->rect, x, y))
         {
             *retRect = view->rect;
             return view->window;
