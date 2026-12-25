@@ -58,7 +58,6 @@ What follows comes from an audit of the documents against what the code does, ea
 - **files: the app for each kind of file.** The owner, on 2026-12-02: the user chooses which app opens each kind of file, in place of the system's default (OpenECS-std DESIGN 29).
 - **The core's menus show below popup windows.** They are drawn inside the OS window with Clay (DESIGN 4.7), so a plugin's popup that is a window of its own covers a menu opened over it, such as a panel's menu opened while its palette is open. Draw the menus in popup windows of their own, as the tooltip is, when a tool needs a menu over a popup.
 - **Data cannot be dropped on a popup.** A drag starts from a popup (DESIGN 7.9), but only panels accept drops, so a palette cannot take a file dragged onto it. Let a popup accept types, as a panel does, when a tool needs it.
-- **A pop-out window with a locked group does not close.** DESIGN 6.10 keeps the window and tells the user to unlock the group first; `ECSIInput_CloseWindow` (`src/interface/Input.c:726`) closes every panel of the window. Open: how the core tells it, with a message dialog (7.7) or a notification.
 
 ## Standard plugins
 
