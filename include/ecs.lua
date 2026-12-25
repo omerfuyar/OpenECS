@@ -85,6 +85,7 @@ function ecs.check(condition, message) end
 ---@field max? number The greatest value of such a setting, which takes no value above it.
 ---@field step? number What the settings window changes such a setting by and rounds it to; if missing, it changes it by 1.
 ---@field default? any
+---@field check? fun(value: any): boolean|string Whether the setting takes a value, such as whether a path names a font: true, or false or a text that says why not, which the settings window and the log show. The value has the setting's type, and is within its limits and one of its choices. It runs for each value that a settings file or a plugin gives, maybe while the setting is declared, but not for the default. It declares and sets no setting.
 ---@field changed? fun(value: any) Called with the new value when the setting changes.
 
 ---@class ecs.setting
@@ -105,7 +106,7 @@ function ecs.setting.get(name) end
 ---@param name string The setting's full name, such as "canvas.grid".
 ---@param value any The new value, of the setting's type; nil takes the user's value out of both files, so the value of the layers below applies.
 ---@return true|nil ok true if the value is set and written.
----@return string? message Why the setting is not set.
+---@return string? message Why the setting is not set, such as "it must be a number from 0.5 to 4", or the text that its check gave.
 function ecs.setting.set(name, value) end
 
 ---Sets a setting for this tool alone, in the user's settings file for the tool, which wins over the one for every tool, and writes the file.
@@ -113,14 +114,14 @@ function ecs.setting.set(name, value) end
 ---@param name string The setting's full name, such as "canvas.grid".
 ---@param value any The new value, of the setting's type; nil takes the setting out of the tool's file, so the user's value for every tool applies, or that of the layers below.
 ---@return true|nil ok true if the value is set and written.
----@return string? message Why the setting is not set.
+---@return string? message Why the setting is not set, such as "it must be a number from 0.5 to 4", or the text that its check gave.
 function ecs.setting.setForTool(name, value) end
 
 ---Sets a setting for this run only, in a layer above the user's settings files that no file keeps, such as a colour while a tool is busy.
 ---@param name string The setting's full name, such as "ecs.colorFrame".
 ---@param value any The new value, of the setting's type; nil takes the run's value away, so the value of the layers below applies.
 ---@return true|nil ok true if the value is set.
----@return string? message Why the setting is not set.
+---@return string? message Why the setting is not set, such as "it must be a number from 0.5 to 4", or the text that its check gave.
 function ecs.setting.setForRun(name, value) end
 
 ---Lists the names of every declared setting, in the order they were declared.
@@ -137,6 +138,7 @@ function ecs.setting.list() end
 ---@field layer "default"|"theme"|"preset"|"user"|"tool"|"run" The layer the value comes from: user is the user's settings file for every tool, and tool the one for this tool.
 ---@field file? string The file of that layer; missing for a plugin's default and for run.
 ---@field layers { default: any, theme: any, preset: any, user: any, tool: any, run: any } The value of each layer that sets it.
+---@field refused? string Why the value of a layer above it is not in effect, such as "'gone.ttf' is not there"; missing when the setting takes every layer's value.
 
 ---Explains a setting: its value in effect, the layer it comes from, and what each layer says.
 ---@param name string The setting's full name, such as "canvas.grid".

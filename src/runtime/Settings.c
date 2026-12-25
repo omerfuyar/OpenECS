@@ -47,7 +47,9 @@ typedef struct ECSISetting
     f64 step;              // integer and number settings; 0 if the description gives none
     const ECSValue *value; // the value in effect: the default, or a value of a layer
     ECSISettingsLayer layer;
-    u32 reported; // bits, by layer, of the layers whose value was reported as one the setting does not take, so each is said once
+    u32 reported;  // bits, by layer, of the layers whose value was reported as one the setting does not take, so each is said once
+    char *refused; // why the highest value of a layer above the one in effect is not taken, or nullptr
+    ECSSettingCheckFunction Check;
     ECSSettingChangedFunction Changed;
     void *data;
 } ECSISetting;
@@ -88,6 +90,8 @@ static struct
         ECSColor value;
     } *colors;        // stb_ds hash map with copied keys: the colour settings, parsed, made again when one changes
     bool colorsStale; // a colour setting changed since colors was made
+    char *refusal;    // why a setting was last not set to a value, or nullptr
+    bool checking;    // a setting's Check runs
 } SETTINGS = {0};
 
 /// @brief Checks that a number is within a setting's limits; every number is when it has none, and none is that is no number, NaN.
@@ -98,7 +102,7 @@ static bool ECSISetting_IsWithin(const ECSISetting *setting, const ECSValue *val
 }
 
 /// @brief Checks that a value has the type of a setting, and is one of its choices or within its limits.
-static bool ECSISetting_Check(const ECSISetting *setting, const ECSValue *value)
+static bool ECSISetting_KeepsRule(const ECSISetting *setting, const ECSValue *value)
 {
     ECSValueType type = ECSValue_GetType(value);
 
@@ -172,20 +176,55 @@ static void ECSISetting_WriteRule(const ECSISetting *setting, SHUSlice retText)
     SDL_strlcat(retText.data, limits, retText.size);
 }
 
+/// @brief Checks that a setting takes a value: that it keeps the setting's rule, and then the owner's own check (DESIGN 12.1).
+/// @param retWhy Why the setting does not take it, to free with SDL_free; nullptr when it does, or without memory.
+static bool ECSISetting_Takes(const ECSISetting *setting, const ECSValue *value, char **retWhy)
+{
+    *retWhy = nullptr;
+
+    if (!ECSISetting_KeepsRule(setting, value))
+    {
+        char rule[OPENECS_SETTING_RULE_SIZE];
+        ECSISetting_WriteRule(setting, cs(rule, sizeof(rule)));
+        (void)SDL_asprintf(retWhy, "it must be %s", rule);
+        return false;
+    }
+
+    if (setting->Check == nullptr)
+    {
+        return true;
+    }
+
+    const char *why = nullptr;
+    ECSICallback callback;
+    SETTINGS.checking = true;
+    ECSIPlugin_Enter(&callback, setting->owner, nullptr, ECSICallbackType_Plugin);
+    bool taken = setting->Check(value, setting->data, &why);
+    (void)ECSIPlugin_Leave(&callback);
+    SETTINGS.checking = false;
+
+    if (!taken)
+    {
+        *retWhy = SDL_strdup(why != nullptr ? why : "it is not one that the setting takes");
+    }
+
+    return taken;
+}
+
 /// @brief Reports a value that a setting does not take.
 /// @param file The file that gave the value, or nullptr if a plugin did.
-static void ECSISetting_ReportValue(const ECSISetting *setting, const char *file)
+/// @param why Why the setting does not take it, or nullptr without memory.
+static void ECSISetting_ReportValue(const ECSISetting *setting, const char *file, const char *why)
 {
-    char rule[OPENECS_SETTING_RULE_SIZE];
-    ECSISetting_WriteRule(setting, cs(rule, sizeof(rule)));
-
-    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Setting '%s'%s%s%s must be %s; that value is ignored.", setting->name, file == nullptr ? "" : " in '", file == nullptr ? "" : file, file == nullptr ? "" : "'", rule);
+    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The value of '%s'%s%s%s is ignored: %s.", setting->name, file == nullptr ? "" : " in '", file == nullptr ? "" : file, file == nullptr ? "" : "'", why == nullptr ? "out of memory" : why);
 }
 
 /// @brief Finds the value in effect of a setting: the highest layer that sets it to a value it takes, or the default.
 static void ECSISetting_Resolve(ECSISetting *setting)
 {
     SETTINGS.colorsStale = SETTINGS.colorsStale || setting->type == ECSSettingType_Color;
+    SDL_free(setting->refused);
+    setting->refused = nullptr;
 
     for (i32 layer = ECSISettingsLayer_Run; layer >= ECSISettingsLayer_Theme; layer--)
     {
@@ -196,7 +235,9 @@ static void ECSISetting_Resolve(ECSISetting *setting)
             continue;
         }
 
-        if (ECSISetting_Check(setting, value))
+        char *why = nullptr;
+
+        if (ECSISetting_Takes(setting, value, &why))
         {
             setting->value = value;
             setting->layer = (ECSISettingsLayer)layer;
@@ -207,7 +248,16 @@ static void ECSISetting_Resolve(ECSISetting *setting)
         if ((setting->reported & (1U << layer)) == 0)
         {
             setting->reported |= 1U << layer;
-            ECSISetting_ReportValue(setting, SETTINGS.paths[layer]);
+            ECSISetting_ReportValue(setting, SETTINGS.paths[layer], why);
+        }
+
+        if (setting->refused == nullptr)
+        {
+            setting->refused = why;
+        }
+        else
+        {
+            SDL_free(why);
         }
     }
 
@@ -226,6 +276,7 @@ static void ECSISetting_Free(ECSISetting *setting)
     ECSValue_Destroy(&setting->defaultValue);
     SDL_free(setting->name);
     SDL_free(setting->description);
+    SDL_free(setting->refused);
     SDL_free(setting);
 }
 
@@ -315,6 +366,11 @@ static const char *ECSISettings_FindProblem(const ECSSettingDesc *desc)
 /// @brief Declares a setting for the core or a plugin; the caller has checked the name.
 static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *desc)
 {
+    if (!ECS_Check(nullptr, !SETTINGS.checking, "Setting '%s' is not declared: a setting's check declares none.", desc->name))
+    {
+        return SHUResult_ErrAssertion;
+    }
+
     if (!ECS_Check(nullptr, shget(SETTINGS.settings, desc->name) == nullptr, "Setting '%s' is already declared.", desc->name))
     {
         return SHUResult_ErrAssertion;
@@ -344,6 +400,7 @@ static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *des
     setting->max = desc->max;
     setting->step = desc->step;
     setting->owner = owner;
+    setting->Check = desc->Check;
     setting->Changed = desc->Changed;
     setting->data = desc->data;
 
@@ -371,7 +428,7 @@ static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *des
     // a key or a colour without a default is empty, which is neither; a number without one is 0, which its limits may leave out
     bool empty = desc->defaultValue == nullptr && desc->defaultString == nullptr && (desc->type == ECSSettingType_Key || desc->type == ECSSettingType_Color);
 
-    if (!empty && !ECSISetting_Check(setting, setting->defaultValue))
+    if (!empty && !ECSISetting_KeepsRule(setting, setting->defaultValue))
     {
         char rule[OPENECS_SETTING_RULE_SIZE];
         ECSISetting_WriteRule(setting, cs(rule, sizeof(rule)));
@@ -698,11 +755,17 @@ void ECSISettings_ApplyTheme(void)
     SDL_free(SETTINGS.theme);
     SETTINGS.theme = copy;
 
-    // the settings whose value came from the old theme, or comes from the new one, may have changed
+    // the settings whose value came from the old theme, or comes from the new one, may have changed; one whose value is of a layer above has not
     for (usz i = 0; i < shlenu(SETTINGS.settings); i++)
     {
         ECSISetting *setting = SETTINGS.settings[i].value;
         bool wasThemed = setting->layer == ECSISettingsLayer_Theme;
+
+        if (setting->layer > ECSISettingsLayer_Theme || (!wasThemed && ECSValue_GetTableField(SETTINGS.layers[ECSISettingsLayer_Theme], setting->name) == nullptr))
+        {
+            continue;
+        }
+
         ECSISetting_Resolve(setting);
 
         if (wasThemed || setting->layer == ECSISettingsLayer_Theme)
@@ -818,12 +881,9 @@ bool ECSISettings_PeekBool(const char *name, bool fallback)
     return fallback;
 }
 
-const ECSValue *ECSISettings_GetDefault(const char *name)
+const char *ECSISettings_GetRefusal(void)
 {
-    SDL_assert(name != nullptr);
-
-    const ECSISetting *setting = ECSISettings_Find(name);
-    return setting == nullptr ? nullptr : setting->defaultValue;
+    return SETTINGS.refusal;
 }
 
 void ECSISettings_Terminate(void)
@@ -845,6 +905,7 @@ void ECSISettings_Terminate(void)
     ECSValue_Destroy(&SETTINGS.plugins);
     ECSValue_Destroy(&SETTINGS.themes);
     SDL_free(SETTINGS.theme);
+    SDL_free(SETTINGS.refusal);
     SDL_zero(SETTINGS);
 }
 
@@ -983,7 +1044,7 @@ void ECSISettings_DropInvalid(ECSValue *settings)
         const ECSISetting *setting = SETTINGS.settings[i].value;
         const ECSValue *value = ECSValue_GetTableField(settings, setting->name);
 
-        if (value != nullptr && !ECSISetting_Check(setting, value))
+        if (value != nullptr && !ECSISetting_KeepsRule(setting, value))
         {
             ECSIValue_RemoveTableField(settings, setting->name);
         }
@@ -1017,6 +1078,11 @@ static SHUResult ECSISettings_WriteLayer(ECSISettingsLayer layer, const char *wh
 /// @return SHUResult_Ok, SHUResult_ErrNotFound or SHUResult_ErrBadData.
 static SHUResult ECSISettings_FindToChange(const char *name, const ECSValue *value, ECSISetting **retSetting)
 {
+    if (!ECS_Check(nullptr, !SETTINGS.checking, "Setting '%s' is not set: a setting's check sets none.", name))
+    {
+        return SHUResult_ErrAssertion;
+    }
+
     ECSISetting *setting = ECSISettings_Find(name);
 
     if (setting == nullptr)
@@ -1025,9 +1091,12 @@ static SHUResult ECSISettings_FindToChange(const char *name, const ECSValue *val
         return SHUResult_ErrNotFound;
     }
 
-    if (ECSValue_GetType(value) != ECSValueType_Nil && !ECSISetting_Check(setting, value))
+    SDL_free(SETTINGS.refusal);
+    SETTINGS.refusal = nullptr;
+
+    if (ECSValue_GetType(value) != ECSValueType_Nil && !ECSISetting_Takes(setting, value, &SETTINGS.refusal))
     {
-        ECSISetting_ReportValue(setting, nullptr);
+        ECSISetting_ReportValue(setting, nullptr, SETTINGS.refusal);
         return SHUResult_ErrBadData;
     }
 
@@ -1265,6 +1334,11 @@ SHUResult ECSSetting_Explain(const char *name, ECSValue *retExplanation)
     if (SETTINGS.paths[setting->layer] != nullptr)
     {
         SHU_ReturnResult(ECSISettings_ExplainText(retExplanation, "file", SETTINGS.paths[setting->layer]));
+    }
+
+    if (setting->refused != nullptr)
+    {
+        SHU_ReturnResult(ECSISettings_ExplainText(retExplanation, "refused", setting->refused));
     }
 
     ECSValue *choices = nullptr;

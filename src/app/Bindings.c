@@ -31,13 +31,15 @@
 /// @brief Name of the handle type of popups.
 #define OPENECS_LUA_POPUP "ecs.popup"
 
-/// @brief A Lua function that a setting's owner gave to be told about changes.
-typedef struct ECSILuaListener
+/// @brief The Lua functions that a setting's owner gave with it.
+typedef struct ECSILuaSetting
 {
     ECSPlugin plugin;
-    char *name;   // the setting's name
-    int function; // registry reference of the Lua function
-} ECSILuaListener;
+    char *name;  // the setting's name
+    int changed; // registry references of the functions, or LUA_NOREF
+    int check;
+    char *why; // the last reason that check gave
+} ECSILuaSetting;
 
 /// @brief A panel type registered from Lua.
 typedef struct ECSILuaPanelType
@@ -99,8 +101,8 @@ typedef struct ECSILuaCall
 
 static struct
 {
-    ECSILuaPanelType **types;    // stb_ds array
-    ECSILuaListener **listeners; // stb_ds array
+    ECSILuaPanelType **types;  // stb_ds array
+    ECSILuaSetting **settings; // stb_ds array
 } BINDINGS = {0};
 
 /// @brief Names of the event types in Lua, in the order of ECSPanelEventType.
@@ -181,16 +183,40 @@ static bool ECSIBindings_HasField(lua_State *state, int index, const char *name,
 /// @brief Tells a Lua owner that its setting changed, with the new value.
 static void ECSIBindings_SettingChanged(void *data)
 {
-    ECSILuaListener *listener = data;
+    const ECSILuaSetting *setting = data;
     lua_State *state = ECSILua_GetState();
 
-    lua_rawgeti(state, LUA_REGISTRYINDEX, listener->function);
-    ECSILua_PushValue(state, ECSSetting_Get(listener->name));
+    lua_rawgeti(state, LUA_REGISTRYINDEX, setting->changed);
+    ECSILua_PushValue(state, ECSSetting_Get(setting->name));
 
     if (ECSILua_Call(state, 1, 0))
     {
-        ECSIBindings_ReportError(state, listener->plugin);
+        ECSIBindings_ReportError(state, setting->plugin);
     }
+}
+
+/// @brief Asks a Lua owner whether its setting takes a value: its check gives true, or false or a text that says why not.
+static bool ECSIBindings_SettingCheck(const ECSValue *value, void *data, const char **retWhy)
+{
+    ECSILuaSetting *setting = data;
+    lua_State *state = ECSILua_GetState();
+
+    lua_rawgeti(state, LUA_REGISTRYINDEX, setting->check);
+    ECSILua_PushValue(state, value);
+
+    if (ECSILua_Call(state, 1, 1))
+    {
+        ECSIBindings_ReportError(state, setting->plugin);
+        *retWhy = "its check failed";
+        return false;
+    }
+
+    bool taken = lua_type(state, -1) != LUA_TSTRING && lua_toboolean(state, -1);
+    SDL_free(setting->why);
+    setting->why = lua_type(state, -1) == LUA_TSTRING ? SDL_strdup(lua_tostring(state, -1)) : nullptr;
+    *retWhy = setting->why;
+    lua_pop(state, 1);
+    return taken;
 }
 
 static int ECSIBindings_SettingDeclare(lua_State *state)
@@ -210,6 +236,7 @@ static int ECSIBindings_SettingDeclare(lua_State *state)
         .step = ECSILua_OptNumberField(state, 1, "step", 0.0),
     };
     bool listens = ECSILua_OptFunctionField(state, 1, "changed");
+    bool checks = ECSILua_OptFunctionField(state, 1, "check");
     const char **choices = nullptr;
     (void)ECSILua_OptStringsField(state, 1, "choices", &choices);
     desc.choices = choices;
@@ -220,23 +247,25 @@ static int ECSIBindings_SettingDeclare(lua_State *state)
     result = result ? result : ECSILua_GetValue(state, -1, defaultValue);
     desc.defaultValue = ECSValue_GetType(defaultValue) != ECSValueType_Nil ? defaultValue : nullptr;
 
-    // the listener stays until the plugin stops, also when the setting is not declared
-    if (!result && listens)
+    // the functions stay until the plugin stops, also when the setting is not declared
+    if (!result && (listens || checks))
     {
-        ECSILuaListener *listener = SDL_calloc(1, sizeof(ECSILuaListener));
-        result = listener == nullptr ? SHUResult_ErrAllocation : ECSIPlugin_MakeFullName(plugin, desc.name, &listener->name);
+        ECSILuaSetting *setting = SDL_calloc(1, sizeof(ECSILuaSetting));
+        result = setting == nullptr ? SHUResult_ErrAllocation : ECSIPlugin_MakeFullName(plugin, desc.name, &setting->name);
 
         if (result)
         {
-            SDL_free(listener);
+            SDL_free(setting);
         }
         else
         {
-            listener->plugin = plugin;
-            listener->function = ECSILua_ReferenceFunctionField(state, 1, "changed");
-            arrput(BINDINGS.listeners, listener);
-            desc.Changed = ECSIBindings_SettingChanged;
-            desc.data = listener;
+            setting->plugin = plugin;
+            setting->changed = listens ? ECSILua_ReferenceFunctionField(state, 1, "changed") : LUA_NOREF;
+            setting->check = checks ? ECSILua_ReferenceFunctionField(state, 1, "check") : LUA_NOREF;
+            arrput(BINDINGS.settings, setting);
+            desc.Changed = listens ? ECSIBindings_SettingChanged : nullptr;
+            desc.Check = checks ? ECSIBindings_SettingCheck : nullptr;
+            desc.data = setting;
         }
     }
 
@@ -271,8 +300,18 @@ static int ECSIBindings_SetSetting(lua_State *state, SHUResult (*Set)(const char
 
     if (result)
     {
+        const char *refusal = result == SHUResult_ErrBadData ? ECSISettings_GetRefusal() : nullptr;
         lua_pushnil(state);
-        lua_pushfstring(state, "setting '%s' is not set (%s)", name, SHUResult_String(result));
+
+        if (refusal != nullptr)
+        {
+            lua_pushstring(state, refusal);
+        }
+        else
+        {
+            lua_pushfstring(state, "setting '%s' is not set (%s)", name, SHUResult_String(result));
+        }
+
         return 2;
     }
 
@@ -3513,14 +3552,15 @@ void ECSIBindings_Terminate(void)
         SDL_free(BINDINGS.types[i]);
     }
 
-    for (usz i = 0; i < arrlenu(BINDINGS.listeners); i++)
+    for (usz i = 0; i < arrlenu(BINDINGS.settings); i++)
     {
-        SDL_free(BINDINGS.listeners[i]->name);
-        SDL_free(BINDINGS.listeners[i]);
+        SDL_free(BINDINGS.settings[i]->name);
+        SDL_free(BINDINGS.settings[i]->why);
+        SDL_free(BINDINGS.settings[i]);
     }
 
     arrfree(BINDINGS.types);
-    arrfree(BINDINGS.listeners);
+    arrfree(BINDINGS.settings);
     SDL_zero(BINDINGS);
 }
 
