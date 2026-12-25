@@ -1213,7 +1213,7 @@ static f32 ECSIDrawing_ScrollToTab(const ECSINode *group, SDL_FRect shown, f32 r
     return SDL_min(scroll, start);
 }
 
-/// @brief Keeps where the tabs of an OS window are, keeps each row's scroll inside it, and scrolls a newly shown tab into view.
+/// @brief Keeps where the tabs of an OS window are, keeps each row's scroll inside it, and keeps its shown tab in view.
 static void ECSIDrawing_FitTabs(ECSIOSWindow *osWindow)
 {
     ECSIDrawnTab *tabs = osWindow->tabs;
@@ -1233,18 +1233,11 @@ static void ECSIDrawing_FitTabs(ECSIOSWindow *osWindow)
 
         bool faded = ECSIDrawing_HidesTabs(group, room, true);
         group->tabsWidth = tabs[next - 1].rect.x + tabs[next - 1].rect.w - tabs[first].rect.x;
-        f32 scroll = group->tabScroll;
-
-        if (group->scrolledTo != group->panels[group->shown])
-        {
-            group->scrolledTo = group->panels[group->shown];
-            scroll = ECSIDrawing_ScrollToTab(group, tabs[first + group->shown].rect, room);
-        }
-
+        f32 scroll = ECSIDrawing_ScrollToTab(group, tabs[first + group->shown].rect, room);
         scroll = SDL_clamp(scroll, 0.0f, SDL_max(0.0f, group->tabsWidth - room));
 
-        // the row was drawn by the tabs' widths in the frame before
-        if (scroll != group->tabScroll || faded != ECSIDrawing_HidesTabs(group, room, true))
+        // the row was drawn by the tabs' widths in the frame before; a place that is only rounded otherwise is no new scroll
+        if (SDL_fabsf(scroll - group->tabScroll) > 0.05f || faded != ECSIDrawing_HidesTabs(group, room, true))
         {
             group->tabScroll = scroll;
             ECSILayout_RequestFrame();
