@@ -130,7 +130,6 @@ Recommendations from reviews of the code (updated 2026-12-23 at `d72765c` / `std
 ### std: other plugins
 
 - **P2 · `keys` still diverges from "Panels alike".** The rest was done on 2026-12-16 (`refactor/ui-consistency`): `git` passes `--` before a branch and a URL, a notice hides a URL's `user:pass@`, and a conflict's buttons wrap; `files` shows `resizeX` over its divider and starts a tile's drag at `ecs.dragThreshold`; `viewer` measures its header; `profiler`'s bar wraps; `keys`' reset is ui's icon; and `settings` uses `ui.number` for integer and number settings. Left: `keys`' rows are a column and a row of their own rather than `ui.property`, a change of their look to ask the owner about. Size: S.
-- **P3 · Design · A grid of tiles is the files panel's own work.** ui's lists put each item below the last, so `std/plugins/files/init.lua` handles the presses, the chosen tiles, the arrows and the drags of its grid itself, in about 150 lines; Tab stops at each of its tiles, and the arrows work only after a press. Either a list takes `columns`, for items beside each other with a list's presses and keys, from C and from Lua, so any tool can show such a grid (recommended), or the grid stays the panel's own. Size: L.
 - **P3 · `process` has no parent-death cleanup for child processes.** `std/plugins/process/Process.c:131-162` Support optional parent-death cleanup (`PR_SET_PDEATHSIG` / Windows Job Objects) so tool runners do not orphan on crash. Size: M.
 
 ### Tools and CI
