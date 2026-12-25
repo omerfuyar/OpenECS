@@ -113,6 +113,8 @@ Precedence from highest to lowest: tool `settings.lua` > global `settings.lua` >
 
 Numbers have limits, such as `ecs.scale` from 0.5 to 4: the Settings window stops at them, and a number's tooltip names them. A value that a setting cannot take, such as a font file that is gone, is not used: the setting stays as it was, and the Settings window says why under it. One in a file is reported in the log too.
 
+A tool that opens files, such as with the files panel, opens each with the system's program for it. To choose another one, open Settings and find **Programs**: **Add** a file's ending, such as `png`, and its program, such as `gimp`. Files that a panel of the tool edits still open there.
+
 ## 6. File locations
 
 User data lives under a single **OpenECS folder**: `~/.local/share/OpenECS/` on Linux (respecting `XDG_DATA_HOME`), or `%APPDATA%\OpenECS\` on Windows.
