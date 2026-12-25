@@ -28,7 +28,9 @@
 #include "interface/TitleBar.h"
 #include "interface/Tooltips.h"
 #include "interface/Window.h"
+#include "runtime/Definitions.h"
 #include "runtime/Events.h"
+#include "runtime/Offers.h"
 #include "runtime/Plugins.h"
 #include "runtime/Services.h"
 #include "runtime/Settings.h"
@@ -166,7 +168,7 @@ static void ECSIApp_StopPluginCode(ECSPlugin plugin)
     ECSIWorkers_StopPlugin(plugin);
     ECSIPlugin_StopWork(plugin);
     ECSITasks_ForgetPlugin(plugin);
-    ECSIServices_EndCalls(plugin);
+    ECSIOffers_EndCallsOf(plugin);
     ECSIDialogs_StopPlugin(plugin);
 }
 
@@ -178,6 +180,7 @@ static void ECSIApp_RemoveRegistrations(ECSPlugin plugin)
     ECSIApp_StopPluginCode(plugin);
     APP.pluginsEnded = true;
     ECSIPanels_RemovePlugin(plugin);
+    ECSIOffers_RemovePlugin(plugin);
     ECSIServices_RemovePlugin(plugin);
     ECSISettings_RemovePlugin(plugin);
     ECSIEvents_StopTimersOfPlugin(plugin);
@@ -774,7 +777,7 @@ static void ECSIApp_StartSDL(void)
 /// @brief Writes the definition files of a plugin into the folder that the data names.
 static SHUResult ECSIApp_WritePluginDefinitions(ECSPlugin plugin, void *data)
 {
-    return ECSIServices_WriteDefinitions(plugin, data);
+    return ECSIDefinitions_WritePlugin(plugin, data);
 }
 
 /// @brief Gives the folder of the examples beside the program (DESIGN 16); nullptr if it is not there, as OpenECS may come without it.
@@ -1223,7 +1226,7 @@ SHUResult ECSIApp_WriteDefinitions(const char *folder)
     }
 
     // the plugin interface first, so the folder holds everything a plugin's author includes
-    SHUResult result = ECSIServices_WriteInterface(path);
+    SHUResult result = ECSIDefinitions_WriteInterface(path);
     SHUResult written = ECSIPlugins_ForEach(ECSIApp_WritePluginDefinitions, path);
     result = result ? result : written;
 
@@ -1792,12 +1795,13 @@ ECSIRestart ECSIApp_Stop(void)
 
     // no work runs in the background on what the plugins free: running work finishes first, and waiting work is dropped
     ECSITasks_Stop();
-    ECSIServices_EndCalls(nullptr);
+    ECSIOffers_EndCallsOf(nullptr);
 
     // plugins shut down while timers, events and the functions of other plugins still work, and their code is unloaded later; the GPU device goes after them, since they may hold its objects
     ECSIPlugins_Destroy();
     ECSIWindow_DestroyDevice();
     ECSIWorkers_Terminate();
+    ECSIOffers_Terminate();
     ECSIServices_Terminate();
     ECSITimers_Terminate();
     ECSIProfile_Terminate();

@@ -5,7 +5,127 @@
 #include "base/Lua.h"
 #include "runtime/Events.h"
 
+#include "libffi/ffi.h"
+
 #pragma region Declarations
+
+/// @brief Type of a parameter or result in a signature.
+typedef enum ECSIParameterType
+{
+    ECSIParameterType_Void = 0,
+    ECSIParameterType_Bool,
+    ECSIParameterType_Int,
+    ECSIParameterType_Int64,
+    ECSIParameterType_Float,
+    ECSIParameterType_Double,
+    ECSIParameterType_Color,
+    ECSIParameterType_String,
+    ECSIParameterType_Buffer,
+    ECSIParameterType_Value,
+    ECSIParameterType_Handle,
+    ECSIParameterType_Callback,
+    ECSIParameterType_Struct,
+    ECSIParameterType_Count,
+} ECSIParameterType;
+
+/// @brief A registered type of handles.
+typedef struct ECSIHandleType
+{
+    char *name;
+    char *metatable;  // name of its metatable in the registry
+    ECSPlugin plugin; // nullptr for the core
+    ECSHandleDestroyFunction Destroy;
+    char **methods;                      // stb_ds array: the names of its methods in Lua
+    const struct ECSIFunction **targets; // stb_ds array: the function each method calls, in the same order
+    bool kept;                           // its plugin went; it takes the type back when it registers it again
+    int ctype;                           // registry reference of its FFI type, made when the first handle or wrapper needs it, or LUA_NOREF
+    usz lent;                            // how many objects that Lua has handles of are only lent
+} ECSIHandleType;
+
+/// @brief A field of a struct type: one value, or a list of a fixed length.
+typedef struct ECSIStructField
+{
+    char *name;                              // nullptr for the list that a list struct is
+    ECSIParameterType type;                  // bool, int, int64, float, double, color or struct
+    const struct ECSIStructType *structType; // structs: the field's type
+    usz count;                               // 0 for one value; the length of a list
+    usz offset;                              // in the C struct
+} ECSIStructField;
+
+/// @brief A registered struct type: plain data that crosses between C and Lua by value, a C struct in C and cdata of its own FFI type in Lua (10.11).
+typedef struct ECSIStructType
+{
+    char *name;
+    char *metatable;         // name of its table of methods in the registry, which its FFI type's metatable reads
+    int ctype;               // registry reference of its FFI type, made when Lua first needs it; LUA_NOREF before
+    ECSPlugin plugin;        // nullptr for the core
+    ECSIStructField *fields; // stb_ds array, in the order of the C struct
+    usz size;
+    usz alignment;
+    char **methods;                      // stb_ds array: the names of its methods in Lua
+    const struct ECSIFunction **targets; // stb_ds array: the function each method calls, in the same order
+    bool kept;                           // its plugin went; it takes the type back when it registers it again
+} ECSIStructType;
+
+/// @brief A parameter or result of a signature.
+typedef struct ECSIParameter
+{
+    ECSIParameterType type;
+    char *name;                     // the name the signature gives it, or nullptr; only for documentation
+    bool out;                       // an output parameter: a pointer in C, an extra result in Lua
+    bool keep;                      // a callback that stays valid after the call, until the function that took it releases it
+    bool nullable;                  // a handle parameter that may be nil, nullptr in C: "handle<name>?"
+    bool path;                      // a text that is a path, "string<path>"; only for what is outside the tool (DESIGN 10.12)
+    ECSIHandleType *handle;         // handles: their type, which stays while the core runs, as handle types are never freed
+    ECSIStructType *structType;     // structs: their type
+    struct ECSISignature *callback; // callbacks: their signature, owned by the parameter
+    struct ECSIFunction *spare;     // a callback that is not kept: the closure a finished call left, which the next call takes, so a call makes none
+    char *luaType;                  // values: the Lua type that value<...> names for editors, or nullptr; only for documentation, as names are
+    char *documentation;            // what the parameter or result is, from the function's description, or nullptr; only for documentation
+} ECSIParameter;
+
+/// @brief A parsed signature with its libffi call description.
+typedef struct ECSISignature
+{
+    ECSIParameter result;
+    ECSIParameter *parameters; // stb_ds array
+    ffi_type **types;          // stb_ds array of the parameters' libffi types
+    usz outCount;
+    bool fails;     // its last parameter is "out string error": the function can fail, and gives nothing else then (DESIGN 10.8)
+    bool tells;     // a callback's, whose last parameter is "string error": it tells that work ended, or why it failed (DESIGN 10.8)
+    bool callbacks; // it takes a callback
+    bool anchors;   // it gives C a handle, a string or a buffer, which Lua keeps alive until the function runs again
+    ffi_cif cif;
+    char *text; // the signature written the same way every time, such as "int(string, out float)"
+} ECSISignature;
+
+/// @brief A registered function.
+typedef struct ECSIFunction
+{
+    char *name;
+    char *description;
+    ECSPlugin plugin;
+    ECSISignature signature;
+    ECSFunction pointer;
+    struct
+    {
+        ECSPlugin key;
+        int value;
+    } *callers; // stb_ds hash map: for each plugin, the registry reference of the Lua function that calls it for that plugin, made when the plugin first asks for it
+    struct
+    {
+        ECSPlugin key;
+        struct ECSICaller *value;
+    } *stubs;             // stb_ds hash map, for a Lua function that keeps callbacks: for each plugin whose C code asked for it, the code that calls it for that plugin
+    ECSPlugin giver;      // a callback: the plugin that gave it, or nullptr if it is not known
+    u32 generation;       // a callback that C gave to Lua: its giver's generation then; once the giver's differs, its code is gone and nothing runs
+    bool inert;           // a callback whose giver was removed: C may still call it, and nothing runs
+    int lua;              // registry reference of the Lua function, or LUA_NOREF for a C function
+    bool direct;          // a core function that runs no Lua, which Lua calls through the FFI, as a handle's method
+    int anchors;          // registry reference of a table that keeps the strings and buffers a Lua function last gave C
+    ECSValue *result;     // the value a Lua function last returned to C, or nullptr
+    ffi_closure *closure; // the code that C calls for a Lua function, or nullptr
+} ECSIFunction;
 
 /// @brief The setting that logs services' failures (DESIGN 10.8).
 #define OPENECS_LOG_SERVICE_ERRORS "ecs.logServiceErrors"
@@ -78,18 +198,9 @@ void ECSIServices_PushLuaHandle(ECSPlugin plugin, const char *name, int index);
 /// @param index Index of the handle on the stack.
 void ECSIServices_PushLuaHandleValue(ECSPlugin plugin, const char *name, int index);
 
-/// @brief Removes every function a plugin registered. The calls of those that are offered outside the tool end with an error.
+/// @brief Removes every function a plugin registered.
 /// @param plugin The plugin.
 void ECSIServices_RemovePlugin(ECSPlugin plugin);
-
-/// @brief Calls an offered function, as ECSService_CallOffered does.
-/// @param plugin The plugin that calls, or nullptr for the core.
-/// @return false if the call itself is wrong, so no function ran: none has the name, or the arguments are not its own. Done has got why then.
-bool ECSIServices_CallOffered(ECSPlugin plugin, const char *name, const ECSValue *arguments, ECSServiceDoneFunction Done, void *data);
-
-/// @brief Ends the calls of offered functions that a plugin made, before its Destroy: each gets an error. The plugin takes no more work then, so none starts.
-/// @param plugin The plugin, or nullptr for every call, as the program exits.
-void ECSIServices_EndCalls(ECSPlugin plugin);
 
 /// @brief Registers one of the core's own functions, such as ecs.layout.maximize, so keys and plugins can call it.
 /// @param name Name of the function. It starts with "ecs.".
@@ -172,28 +283,40 @@ SHUWUR SHUResult ECSIServices_PushFunction(ECSPlugin plugin, const char *name, c
 /// @return SHUResult_Ok with the table pushed, or SHUResult_ErrPrivileges or SHUResult_ErrAllocation with nothing pushed.
 SHUWUR SHUResult ECSIServices_PushPlugin(ECSPlugin plugin, ECSPlugin provider);
 
-/// @brief A file of the plugin interface: OpenECS.h, shu.h or ecs.lua. The build writes their bytes into the executable, so --definitions writes them
-/// beside the definition files, and they always match the program (DESIGN 10.10).
-typedef struct ECSIInterfaceFile
-{
-    const char *name; // the file's name, such as "OpenECS.h"
-    const u8 *data;
-    usz size;
-} ECSIInterfaceFile;
+/// @brief Finds a registered function.
+/// @param name Full name of the function.
+/// @return The function, which lives until its plugin goes, or nullptr if none has the name.
+ECSIFunction *ECSIServices_FindFunction(const char *name);
 
-/// @brief The files of the plugin interface, in the source file that the build writes.
-extern const ECSIInterfaceFile ECSI_INTERFACE_FILES[];
-extern const usz ECSI_INTERFACE_FILE_COUNT;
+/// @brief Lists the functions that a plugin registered, sorted by their names.
+/// @return A stb_ds array; free it with arrfree.
+const ECSIFunction **ECSIServices_ListFunctions(ECSPlugin plugin);
 
-/// @brief Writes the files of the plugin interface: OpenECS.h, shu.h and ecs.lua (DESIGN 10.10).
-/// @param folder The folder to write into, ending with a separator.
-/// @return SHUResult_Ok, SHUResult_ErrFile if a file cannot be written, or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSIServices_WriteInterface(const char *folder);
+/// @brief Lists the handle types that a plugin registered, in that order.
+/// @return A stb_ds array; free it with arrfree.
+const ECSIHandleType **ECSIServices_ListHandleTypes(ECSPlugin plugin);
 
-/// @brief Writes the definition files of a plugin's functions (DESIGN 10.10): NAME.lua for editors of Lua plugins, and NAME.h for plugins in C.
-/// @param provider The plugin.
-/// @param folder The folder to write into, ending with a separator.
-/// @return SHUResult_Ok, SHUResult_ErrFile if a file cannot be written, or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSIServices_WriteDefinitions(ECSPlugin provider, const char *folder);
+/// @brief Lists the struct types that a plugin registered, in that order.
+/// @return A stb_ds array; free it with arrfree.
+const ECSIStructType **ECSIServices_ListStructTypes(ECSPlugin plugin);
+
+/// @brief Gives a type's name in signatures, such as "int".
+const char *ECSIServices_GetTypeName(ECSIParameterType type);
+
+/// @brief Pushes a function as Lua calls it: a Lua function as it is, and a C function through libffi, which checks what it gets.
+/// @param plugin The plugin that calls, to which the callbacks among the arguments belong, or nullptr.
+void ECSIServices_PushCall(lua_State *state, const ECSIFunction *function, ECSPlugin plugin);
+
+/// @brief Reads a struct of the type, or a table, at an index of the stack, into a struct's memory: a table's fields by their names, and a list's values
+/// by their positions. Any table with the fields will do.
+/// @param retField The name of the first field that is missing or of another type, or nullptr if the value is not a table.
+/// @return false if the value is neither, or a field is missing or of another type.
+bool ECSIStructs_Read(lua_State *state, int index, const ECSIStructType *type, void *retMemory, const char **retField);
+
+/// @brief Pushes a struct's memory as a new table of its fields, which values and saved state hold (DESIGN 10.11).
+void ECSIStructs_PushFields(lua_State *state, const ECSIStructType *type, const void *memory);
+
+/// @brief Pushes a struct's memory as a new struct for Lua: cdata of its type's FFI type, with its methods and operators.
+void ECSIStructs_Push(lua_State *state, ECSIStructType *type, const void *memory);
 
 #pragma endregion Declarations

@@ -125,10 +125,6 @@ Recommendations from reviews of the code (updated 2026-12-23 at `d72765c` / `std
 
 - **P3 · Design · The title bar's hint is hard to read in the light themes.** The hint and a disabled entry are `textDim` on `background`, where it has a contrast of 3.2 in `light`, 3.5 in `paper` and 4.4 in `peony`; 4.5 is the least for small text. Either `background` is lighter in those themes, still below `tabRow` (recommended), or the hint is drawn as `text`. Size: S.
 
-### Core: runtime
-
-- **P3 · `Services.c` holds five parts in 6,300 lines.** `src/runtime/Services.c` has the signatures with the struct types, the calls between C and Lua, the wrappers over LuaJIT's FFI (from line 2762), the definition files (3749) and the functions offered outside the tool (4387), which share one file's state. The last two only read what the others keep, so each can be a module of its own after Services, as the interface's drawing is of several (DESIGN 2.1). Size: M.
-
 ### std: ui, with draw
 
 - **P3 · A C panel's elements are copied three or four times on each draw.** `std/plugins/ui/header.h:397` The value tree is made and freed each draw, converted to Lua tables, copied again by `build` (`init.lua`), and once more by `element`. Measured with c3_ui's panels, a hover each draw: the C panel's draw takes 493.4 µs and the Lua twin's 400.8 µs, and `build` 77 µs of the difference, or 28 µs when it runs in a loop. Keeping the callbacks by panel and id, and giving `element` the description's props as they are where nothing changes them, took it to 493.6 µs: no gain, within the runs' spread of 43 µs, so it was not done. A Lua panel may keep its description and show it again, as s19_markdown does, so `build` cannot change the given props in place. Size: M.
