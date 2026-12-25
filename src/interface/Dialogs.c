@@ -4,22 +4,24 @@
 #include "interface/Frames.h"
 #include "interface/Panels.h"
 #include "runtime/Plugins.h"
+#include "runtime/Tasks.h"
 
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
 
 #pragma region Source Only
 
-/// @brief A file dialog waiting for its answer, with copies of everything SDL reads until it answers.
+/// @brief A file dialog until the system answers it, with copies of everything SDL reads until then.
 typedef struct ECSIDialog
 {
-    ECSIFileDialogView view; // what it shows, which a test reads
-    ECSPlugin plugin;        // nullptr for the core
-    ECSDialogDoneFunction Done;
+    ECSIFileDialogView view;    // what it shows, which a test reads
+    ECSPlugin plugin;           // nullptr for the core
+    ECSDialogDoneFunction Done; // nullptr once it was told
     void *data;
     SDL_DialogFileFilter *filters; // stb_ds array
     char **texts;                  // stb_ds array of the copied texts: filter names and patterns, and the location
     char **files;                  // stb_ds array of the answer
+    char *problem;                 // why the system could not show it, or nullptr
     bool failed;                   // a text could not be copied
 } ECSIDialog;
 
@@ -28,7 +30,9 @@ static struct
     const ECSIDialogView *dialog;    // the message dialog that waits for an answer, or nullptr
     ECSIDialogStepFunction TestStep; // a running test's step while a dialog waits, or nullptr
     ECSIDialogWaitFunction TestWait;
-    ECSIDialog **waiting; // stb_ds array of the file dialogs that wait for a running test's answer, the oldest first
+    ECSIDialog **open;    // stb_ds array of the file dialogs without an answer, the oldest first
+    ECSIDialog **waiting; // stb_ds array of those that wait for a running test's answer
+    bool stopped;         // the program exits, so no dialog shows any more
 } DIALOGS = {0};
 
 static void ECSIDialogs_Free(ECSIDialog *dialog)
@@ -46,6 +50,7 @@ static void ECSIDialogs_Free(ECSIDialog *dialog)
     arrfree(dialog->filters);
     arrfree(dialog->texts);
     arrfree(dialog->files);
+    SDL_free(dialog->problem);
     SDL_free(dialog);
 }
 
@@ -63,15 +68,44 @@ static const char *ECSIDialogs_KeepText(ECSIDialog *dialog, const char *text)
     return copy;
 }
 
-/// @brief Gives a dialog's answer to its plugin, on the main thread.
+/// @brief Tells who asked for a dialog what the user chose, once.
+/// @param files The chosen paths, or nullptr for nothing.
+/// @param type ECSICallbackType_Quiet for a plugin whose code stops.
+static void ECSIDialogs_Tell(ECSIDialog *dialog, const char *const *files, usz count, ECSICallbackType type)
+{
+    ECSDialogDoneFunction Done = dialog->Done;
+    dialog->Done = nullptr;
+
+    if (Done != nullptr)
+    {
+        ECSICallback callback;
+        ECSIPlugin_Enter(&callback, dialog->plugin, nullptr, type);
+        Done(dialog->data, files, count);
+        (void)ECSIPlugin_Leave(&callback);
+    }
+}
+
+/// @brief Gives a dialog's answer to who asked, on the main thread. Nobody gets it when the plugin's code stopped since.
 static void ECSIDialogs_Finish(void *data)
 {
     ECSIDialog *dialog = data;
+
+    for (usz i = 0; i < arrlenu(DIALOGS.open); i++)
+    {
+        if (DIALOGS.open[i] == dialog)
+        {
+            arrdel(DIALOGS.open, i);
+            break;
+        }
+    }
+
+    if (dialog->problem != nullptr && dialog->Done != nullptr)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A file dialog of %s%s failed: %s", dialog->plugin == nullptr ? "the core" : "plugin ", dialog->plugin == nullptr ? "" : ECSIPlugin_GetName(dialog->plugin), dialog->problem);
+    }
+
     usz count = arrlenu(dialog->files);
-    ECSICallback callback;
-    ECSIPlugin_Enter(&callback, dialog->plugin, nullptr, ECSICallbackType_Plugin);
-    dialog->Done(dialog->data, count == 0 ? nullptr : (const char *const *)dialog->files, count);
-    (void)ECSIPlugin_Leave(&callback);
+    ECSIDialogs_Tell(dialog, count == 0 ? nullptr : (const char *const *)dialog->files, count, ECSICallbackType_Plugin);
     ECSIDialogs_Free(dialog);
 }
 
@@ -81,9 +115,10 @@ static void SDLCALL ECSIDialogs_Answer(void *userData, const char *const *files,
     (void)filter;
     ECSIDialog *dialog = userData;
 
+    // the error is this thread's
     if (files == nullptr)
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "A file dialog of %s%s failed: %s", dialog->plugin == nullptr ? "the core" : "plugin ", dialog->plugin == nullptr ? "" : ECSIPlugin_GetName(dialog->plugin), SDL_GetError());
+        dialog->problem = SDL_strdup(SDL_GetError());
     }
 
     // a cancelled dialog gives an empty list, which reaches the plugin as nullptr, like a failed one
@@ -97,21 +132,8 @@ static void SDLCALL ECSIDialogs_Answer(void *userData, const char *const *files,
         }
     }
 
-    if (ECS_RunOnMainThread(ECSIDialogs_Finish, dialog))
-    {
-        ECSIDialogs_Free(dialog);
-    }
-}
-
-/// @brief Forgets the file dialogs that wait for a test, which never answer.
-static void ECSIDialogs_FreeWaiting(void)
-{
-    for (usz i = 0; i < arrlenu(DIALOGS.waiting); i++)
-    {
-        ECSIDialogs_Free(DIALOGS.waiting[i]);
-    }
-
-    arrfree(DIALOGS.waiting);
+    // as the core's, since a plugin's callback may run meanwhile, whose message dialog waits, and what a plugin sends goes with it
+    ECSITasks_RunOnMainThread(ECSIDialogs_Finish, dialog);
 }
 
 /// @brief Asks the user with a message dialog that the core draws over an OS window, and waits for a button (DESIGN 7.7). No plugin code runs while it waits, as with a system dialog.
@@ -124,6 +146,8 @@ static i32 ECSIDialogs_Ask(const char *title, const char *message, const char *c
 
 void ECSIDialogs_Initialize(void)
 {
+    DIALOGS.stopped = false;
+
     // the questions about unsaved work are dialogs, which Panels cannot call itself
     ECSIPanels_SetAsk(ECSIDialogs_Ask);
 }
@@ -131,8 +155,29 @@ void ECSIDialogs_Initialize(void)
 void ECSIDialogs_Terminate(void)
 {
     ECSIPanels_SetAsk(nullptr);
-    ECSIDialogs_FreeWaiting();
-    SDL_zero(DIALOGS);
+    DIALOGS.stopped = true;
+    ECSIDialogs_StopPlugin(nullptr);
+
+    // the system may still answer its own dialogs, which are freed then; a test's get no answer
+    for (usz i = 0; i < arrlenu(DIALOGS.waiting); i++)
+    {
+        ECSIDialogs_Free(DIALOGS.waiting[i]);
+    }
+
+    arrfree(DIALOGS.waiting);
+    arrfree(DIALOGS.open);
+}
+
+void ECSIDialogs_StopPlugin(ECSPlugin plugin)
+{
+    // what is told shows no other dialog, as the plugin's code stops, so the array stays as it is
+    for (usz i = 0; i < arrlenu(DIALOGS.open); i++)
+    {
+        if (plugin == nullptr || DIALOGS.open[i]->plugin == plugin)
+        {
+            ECSIDialogs_Tell(DIALOGS.open[i], nullptr, 0, ECSICallbackType_Quiet);
+        }
+    }
 }
 
 SHUResult ECSDialog_Show(ECSPlugin plugin, const ECSDialogDesc *desc)
@@ -189,6 +234,12 @@ SHUResult ECSIDialogs_Show(ECSPlugin plugin, const ECSDialogDesc *desc)
     SDL_assert(desc != nullptr && desc->Done != nullptr);
     SDL_assert(desc->filters != nullptr || desc->filterCount == 0);
 
+    // nobody would get the answer
+    if (DIALOGS.stopped || (plugin != nullptr && !ECSIPlugin_TakesWork(plugin)))
+    {
+        return SHUResult_ErrInternal;
+    }
+
     ECSIDialog *dialog = SDL_calloc(1, sizeof(ECSIDialog));
 
     if (dialog == nullptr)
@@ -216,6 +267,7 @@ SHUResult ECSIDialogs_Show(ECSPlugin plugin, const ECSDialogDesc *desc)
     }
 
     dialog->view = (ECSIFileDialogView){desc->type, dialog->filters, arrlenu(dialog->filters), location, desc->many};
+    arrput(DIALOGS.open, dialog);
 
     // a running test answers the dialog itself, with test.fileDialog
     if (DIALOGS.TestStep != nullptr)
@@ -326,11 +378,6 @@ void ECSIDialogs_SetTest(ECSIDialogStepFunction Step, ECSIDialogWaitFunction Wai
 {
     DIALOGS.TestStep = Step;
     DIALOGS.TestWait = Wait;
-
-    if (Step == nullptr)
-    {
-        ECSIDialogs_FreeWaiting();
-    }
 }
 
 const ECSIDialogView *ECSIDialogs_Get(void)
@@ -373,13 +420,7 @@ SHUResult ECSIDialogs_AnswerFile(const char *const *paths, usz count)
     }
 
     arrdel(DIALOGS.waiting, 0);
-
-    if (ECS_RunOnMainThread(ECSIDialogs_Finish, dialog))
-    {
-        ECSIDialogs_Free(dialog);
-        return SHUResult_ErrAllocation;
-    }
-
+    ECSITasks_RunOnMainThread(ECSIDialogs_Finish, dialog);
     return SHUResult_Ok;
 }
 

@@ -528,7 +528,7 @@ typedef struct ECSDialogFilter
 
 /// @brief Gets the user's choice in a file dialog, on the main thread.
 /// @param data The data given with the dialog.
-/// @param files The chosen paths, valid during the call, or nullptr if the user cancelled or the dialog failed.
+/// @param files The chosen paths, valid during the call, or nullptr if the user cancelled, the dialog failed, or the plugin's code stops while the dialog is open.
 /// @param count Number of paths.
 typedef void (*ECSDialogDoneFunction)(void *data, const char *const *files, usz count);
 
@@ -1264,7 +1264,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSClipboard_GetData(const char *mimeType, SHUSl
 /// @brief Shows a file dialog. It does not wait: the description's Done function gets the answer later. Main thread only.
 /// @param plugin The plugin that asks.
 /// @param desc Description of the dialog. The core copies it.
-/// @return SHUResult_Ok, SHUResult_ErrPrivileges in a headless run, which shows no dialogs, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok, SHUResult_ErrPrivileges in a headless run, which shows no dialogs, SHUResult_ErrInternal while the plugin's code stops, or SHUResult_ErrAllocation.
 /// @lua ecs.dialog.show
 OPENECS_EXPORT SHUWUR SHUResult ECSDialog_Show(ECSPlugin plugin, const ECSDialogDesc *desc);
 

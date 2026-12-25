@@ -164,6 +164,7 @@ static void ECSIApp_StopPluginCode(ECSPlugin plugin)
     ECSIPlugin_StopWork(plugin);
     ECSITasks_ForgetPlugin(plugin);
     ECSIServices_EndCalls(plugin);
+    ECSIDialogs_StopPlugin(plugin);
 }
 
 /// @brief Stops a failed or disabled plugin's code, then removes everything it registered: its panel types, functions, settings, timers, events,

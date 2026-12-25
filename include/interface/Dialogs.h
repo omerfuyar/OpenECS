@@ -21,8 +21,13 @@ typedef struct ECSIFileDialogView
 /// @brief Lets Panels ask about unsaved work with a message dialog.
 void ECSIDialogs_Initialize(void);
 
-/// @brief Stops Panels asking, and forgets a running test.
+/// @brief Stops Panels asking, and tells who asked for file dialogs that have no answer yet that nothing was chosen. No dialog shows any more.
 void ECSIDialogs_Terminate(void);
+
+/// @brief Tells a plugin whose code stops that nothing was chosen in its file dialogs that have no answer yet. What the user chooses there later reaches
+/// nobody, as the system's dialogs cannot be closed.
+/// @param plugin The plugin, or nullptr for every plugin and the core.
+void ECSIDialogs_StopPlugin(ECSPlugin plugin);
 
 /// @brief Shows a file dialog for a plugin or for the core, as ECSDialog_Show does.
 /// @param plugin The plugin that asks, or nullptr for the core.
