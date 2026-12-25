@@ -48,8 +48,22 @@
 /// @brief How many texts an OS window keeps before it destroys those its last frame did not draw.
 #define OPENECS_KEPT_TEXTS 256
 
-/// @brief The corners of a group, which the core rounds itself: Clay gives each one's place in a custom element whose data points to one of these.
-static const u8 OPENECS_CORNERS[4] = {0, 1, 2, 3}; // top left, top right, bottom right, bottom left
+/// @brief How wide a tab row fades at an edge that hides tabs, in layout units; a row narrower than four of them fades over a quarter of its width.
+#define OPENECS_TAB_FADE 24.0f
+
+/// @brief A shape that the core draws itself: Clay gives its place in a custom element, whose data points to one of OPENECS_SHAPES.
+typedef enum ECSIShapeType
+{
+    ECSIShapeType_TopLeft = 0, // the room outside the arc of a group's rounded corner
+    ECSIShapeType_TopRight,
+    ECSIShapeType_BottomRight,
+    ECSIShapeType_BottomLeft,
+    ECSIShapeType_FadeLeft, // a tab row's edge where tabs are hidden
+    ECSIShapeType_FadeRight,
+} ECSIShapeType;
+
+/// @brief A group's corners, and then the two fades of its tab row.
+static const ECSIShapeType OPENECS_SHAPES[] = {ECSIShapeType_TopLeft, ECSIShapeType_TopRight, ECSIShapeType_BottomRight, ECSIShapeType_BottomLeft, ECSIShapeType_FadeLeft, ECSIShapeType_FadeRight};
 
 /// @brief A small picture of the core's interface, drawn with rectangles, so the font needs no symbols.
 typedef enum ECSIIcon
@@ -616,6 +630,26 @@ static f32 ECSIDrawing_GetTabEndWidth(const ECSINode *group, const ECSIRoot *roo
     return marks > 0.0f ? ECSILook_Px(OPENECS_MENU_ITEM_PADDING) * 2.0f + marks : 0.0f;
 }
 
+/// @brief Gets the width in which a group's tabs show: its tab row's, less the row's end.
+static f32 ECSIDrawing_GetTabRoom(const ECSINode *group, const ECSIRoot *root)
+{
+    return group->width - ECSIDrawing_GetTabEndWidth(group, root);
+}
+
+/// @brief Gets how wide a tab row fades at an edge that hides tabs, in a room for its tabs.
+static f32 ECSIDrawing_GetFadeWidth(f32 room)
+{
+    f32 width = ECSILook_Px(OPENECS_TAB_FADE);
+    return SDL_max(SDL_min(width, room / 4.0f), 0.0f);
+}
+
+/// @brief Whether tabs are hidden past the left or the right edge of the room that a group's tabs show in, as the last frame laid them out.
+static bool ECSIDrawing_HidesTabs(const ECSINode *group, f32 room, bool right)
+{
+    // less than a pixel past an edge is not a hidden tab
+    return right ? group->tabsWidth - group->tabScroll - room >= 1.0f : group->tabScroll >= 1.0f;
+}
+
 /// @brief Declares a tab inside its row: its panel's title and badge, the mark of unsaved work, and its close button.
 /// @param place The tab's place in its OS window's tabs, which names its elements.
 /// @param focused The shown tab has a line of the accent along its top.
@@ -655,6 +689,34 @@ static void ECSIDrawing_DeclareTab(const ECSINode *group, usz index, usz place, 
     }
 }
 
+/// @brief Declares a shape of the core's own, over the elements at its place.
+static void ECSIDrawing_DeclareShape(ECSIShapeType type, SDL_FRect rect)
+{
+    CLAY_AUTO_ID({
+        .layout = {.sizing = {CLAY_SIZING_FIXED(rect.w), CLAY_SIZING_FIXED(rect.h)}},
+        .custom = {.customData = (void *)&OPENECS_SHAPES[type]},
+        .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {rect.x, rect.y}, .zIndex = 1, .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH},
+    })
+    {
+    }
+}
+
+/// @brief Declares the fades of a group's tab row, at each edge that hides tabs, so the row shows that it goes on there.
+static void ECSIDrawing_DeclareFades(const ECSINode *group, f32 room)
+{
+    f32 width = ECSIDrawing_GetFadeWidth(room);
+
+    if (ECSIDrawing_HidesTabs(group, room, false))
+    {
+        ECSIDrawing_DeclareShape(ECSIShapeType_FadeLeft, (SDL_FRect){group->x, group->y, width, ECSILayout_GetTabRowHeight()});
+    }
+
+    if (ECSIDrawing_HidesTabs(group, room, true))
+    {
+        ECSIDrawing_DeclareShape(ECSIShapeType_FadeRight, (SDL_FRect){group->x + room - width, group->y, width, ECSILayout_GetTabRowHeight()});
+    }
+}
+
 /// @brief Declares a group's tab row, with the marks of a locked or maximized group at its end, over the tabs.
 static void ECSIDrawing_DeclareTabRow(ECSIOSWindow *osWindow, ECSINode *group)
 {
@@ -676,6 +738,7 @@ static void ECSIDrawing_DeclareTabRow(ECSIOSWindow *osWindow, ECSINode *group)
         }
     }
 
+    ECSIDrawing_DeclareFades(group, ECSIDrawing_GetTabRoom(group, root));
     f32 endWidth = ECSIDrawing_GetTabEndWidth(group, root);
 
     if (endWidth <= 0.0f)
@@ -703,20 +766,14 @@ static void ECSIDrawing_DeclareFrame(const ECSINode *group)
 {
     f32 radius = ECSILook_Px(OPENECS_GROUP_RADIUS);
 
-    // ECSIDrawing_DrawCorner fills the room outside each corner's arc in the colour between the groups
-    for (usz i = 0; i < SDL_arraysize(OPENECS_CORNERS); i++)
-    {
-        f32 x = group->x + (i == 1 || i == 2 ? group->width - radius : 0.0f);
-        f32 y = group->y + (i >= 2 ? group->height - radius : 0.0f);
+    f32 right = group->x + group->width - radius;
+    f32 bottom = group->y + group->height - radius;
 
-        CLAY_AUTO_ID({
-            .layout = {.sizing = {CLAY_SIZING_FIXED(radius), CLAY_SIZING_FIXED(radius)}},
-            .custom = {.customData = (void *)&OPENECS_CORNERS[i]},
-            .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {x, y}, .zIndex = 1, .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH},
-        })
-        {
-        }
-    }
+    // ECSIDrawing_DrawCorner fills the room outside each corner's arc in the colour between the groups
+    ECSIDrawing_DeclareShape(ECSIShapeType_TopLeft, (SDL_FRect){group->x, group->y, radius, radius});
+    ECSIDrawing_DeclareShape(ECSIShapeType_TopRight, (SDL_FRect){right, group->y, radius, radius});
+    ECSIDrawing_DeclareShape(ECSIShapeType_BottomRight, (SDL_FRect){right, bottom, radius, radius});
+    ECSIDrawing_DeclareShape(ECSIShapeType_BottomLeft, (SDL_FRect){group->x, bottom, radius, radius});
 
     // Clay's SDL renderer draws a border a pixel outside its rectangle, so the rectangle is a pixel inside the group
     CLAY_AUTO_ID({
@@ -1144,6 +1201,18 @@ static SDL_FRect ECSIDrawing_CutTo(SDL_FRect rect, f32 left, f32 right)
     return (SDL_FRect){start, rect.y, SDL_max(end - start, 0.0f), rect.h};
 }
 
+/// @brief Gives how far a tab row scrolls so that its shown tab is whole in a room, beside the fades of the tabs that are hidden around it, from how far it is scrolled.
+/// @param shown Where the shown tab is in the OS window; one wider than the room shows its start.
+static f32 ECSIDrawing_ScrollToTab(const ECSINode *group, SDL_FRect shown, f32 room)
+{
+    f32 fade = ECSIDrawing_GetFadeWidth(room);
+    f32 start = shown.x - group->x + group->tabScroll;
+    f32 end = start + shown.w + (group->shown + 1 < arrlenu(group->panels) ? fade : 0.0f);
+    start -= group->shown > 0 ? fade : 0.0f;
+    f32 scroll = SDL_max(group->tabScroll, end - room);
+    return SDL_min(scroll, start);
+}
+
 /// @brief Keeps where the tabs of an OS window are, keeps each row's scroll inside it, and scrolls a newly shown tab into view.
 static void ECSIDrawing_FitTabs(ECSIOSWindow *osWindow)
 {
@@ -1153,7 +1222,7 @@ static void ECSIDrawing_FitTabs(ECSIOSWindow *osWindow)
     {
         // the tabs of one group are next to each other in the list. The end of the row covers the tabs, so they show and scroll within the rest of it
         ECSINode *group = tabs[first].group;
-        f32 room = group->width - ECSIDrawing_GetTabEndWidth(group, ECSIWindow_RootOf(osWindow));
+        f32 room = ECSIDrawing_GetTabRoom(group, ECSIWindow_RootOf(osWindow));
 
         for (; next < arrlenu(tabs) && tabs[next].group == group; next++)
         {
@@ -1162,20 +1231,20 @@ static void ECSIDrawing_FitTabs(ECSIOSWindow *osWindow)
             tabs[next].close = group->locked ? (SDL_FRect){0} : ECSIDrawing_RectOf(CLAY_IDI("TabClose", (u32)next));
         }
 
-        SDL_FRect shown = tabs[first + group->shown].rect;
+        bool faded = ECSIDrawing_HidesTabs(group, room, true);
         group->tabsWidth = tabs[next - 1].rect.x + tabs[next - 1].rect.w - tabs[first].rect.x;
         f32 scroll = group->tabScroll;
 
         if (group->scrolledTo != group->panels[group->shown])
         {
             group->scrolledTo = group->panels[group->shown];
-            scroll += shown.x < group->x ? shown.x - group->x : 0.0f;
-            scroll += shown.x + shown.w > group->x + room ? shown.x + shown.w - group->x - room : 0.0f;
+            scroll = ECSIDrawing_ScrollToTab(group, tabs[first + group->shown].rect, room);
         }
 
         scroll = SDL_clamp(scroll, 0.0f, SDL_max(0.0f, group->tabsWidth - room));
 
-        if (scroll != group->tabScroll)
+        // the row was drawn by the tabs' widths in the frame before
+        if (scroll != group->tabScroll || faded != ECSIDrawing_HidesTabs(group, room, true))
         {
             group->tabScroll = scroll;
             ECSILayout_RequestFrame();
@@ -1296,20 +1365,40 @@ static void ECSIDrawing_ForgetOldTexts(ECSIDrawing *drawing)
     }
 }
 
-/// @brief Fills the room outside the arc of a group's rounded corner, which a custom command of Clay places, in the colour between the groups:
-/// a fan of triangles from the corner's point to the arc.
-static void ECSIDrawing_DrawCorner(SDL_Renderer *renderer, const Clay_RenderCommand *command)
+/// @brief Gets a colour of the interface for a corner of a triangle.
+static SDL_FColor ECSIDrawing_GetVertexColor(ECSIColor color, f32 alpha)
 {
-    u8 corner = *(const u8 *)command->renderData.custom.customData;
-    Clay_BoundingBox box = command->boundingBox;
+    SDL_Color shown = ECSILook_Get()->colors[color];
+    return (SDL_FColor){(f32)shown.r / 255.0f, (f32)shown.g / 255.0f, (f32)shown.b / 255.0f, alpha};
+}
+
+/// @brief Fades the tabs at an edge of their row into the row's colour.
+static void ECSIDrawing_DrawFade(SDL_Renderer *renderer, bool right, Clay_BoundingBox box)
+{
+    SDL_FColor left = ECSIDrawing_GetVertexColor(ECSIColor_TabRow, right ? 0.0f : 1.0f);
+    SDL_FColor end = ECSIDrawing_GetVertexColor(ECSIColor_TabRow, right ? 1.0f : 0.0f);
+    const SDL_Vertex vertices[] = {
+        {{box.x, box.y}, left, {0.0f, 0.0f}},
+        {{box.x, box.y + box.height}, left, {0.0f, 0.0f}},
+        {{box.x + box.width, box.y}, end, {0.0f, 0.0f}},
+        {{box.x + box.width, box.y + box.height}, end, {0.0f, 0.0f}},
+    };
+    const int indices[] = {0, 1, 2, 2, 1, 3};
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer, nullptr, vertices, SDL_arraysize(vertices), indices, SDL_arraysize(indices));
+}
+
+/// @brief Fills the room outside the arc of a group's rounded corner in the colour between the groups:
+/// a fan of triangles from the corner's point to the arc.
+static void ECSIDrawing_DrawCorner(SDL_Renderer *renderer, ECSIShapeType corner, Clay_BoundingBox box)
+{
     f32 radius = box.width;
-    bool right = corner == 1 || corner == 2;
-    bool bottom = corner >= 2;
+    bool right = corner == ECSIShapeType_TopRight || corner == ECSIShapeType_BottomRight;
+    bool bottom = corner == ECSIShapeType_BottomRight || corner == ECSIShapeType_BottomLeft;
     f32 centerX = right ? box.x : box.x + radius;
     f32 centerY = bottom ? box.y : box.y + radius;
     f32 start = (f32)(corner + 2) * SDL_PI_F / 2.0f;
-    SDL_Color color = ECSILook_Get()->colors[ECSIColor_Background];
-    SDL_FColor fill = {(f32)color.r / 255.0f, (f32)color.g / 255.0f, (f32)color.b / 255.0f, 1.0f};
+    SDL_FColor fill = ECSIDrawing_GetVertexColor(ECSIColor_Background, 1.0f);
 
     SDL_Vertex vertices[OPENECS_CORNER_STEPS + 2];
     int indices[OPENECS_CORNER_STEPS * 3];
@@ -1329,6 +1418,20 @@ static void ECSIDrawing_DrawCorner(SDL_Renderer *renderer, const Clay_RenderComm
     }
 
     SDL_RenderGeometry(renderer, nullptr, vertices, OPENECS_CORNER_STEPS + 2, indices, OPENECS_CORNER_STEPS * 3);
+}
+
+/// @brief Draws a shape of the core's own, which a custom command of Clay places.
+static void ECSIDrawing_DrawShape(SDL_Renderer *renderer, const Clay_RenderCommand *command)
+{
+    ECSIShapeType type = *(const ECSIShapeType *)command->renderData.custom.customData;
+
+    if (type == ECSIShapeType_FadeLeft || type == ECSIShapeType_FadeRight)
+    {
+        ECSIDrawing_DrawFade(renderer, type == ECSIShapeType_FadeRight, command->boundingBox);
+        return;
+    }
+
+    ECSIDrawing_DrawCorner(renderer, type, command->boundingBox);
 }
 
 /// @brief Draws Clay's commands: texts with the texts kept from earlier frames, and the rest with Clay's SDL renderer, which makes each text again every frame.
@@ -1355,7 +1458,7 @@ static void ECSIDrawing_Render(ECSIDrawing *drawing, Clay_RenderCommandArray com
 
         if (command != nullptr && command->commandType == CLAY_RENDER_COMMAND_TYPE_CUSTOM)
         {
-            ECSIDrawing_DrawCorner(drawing->renderer.renderer, command);
+            ECSIDrawing_DrawShape(drawing->renderer.renderer, command);
         }
         else if (command != nullptr)
         {
