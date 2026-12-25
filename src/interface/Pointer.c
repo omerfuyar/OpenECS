@@ -674,6 +674,10 @@ void ECSIPointer_Unlock(void)
     }
 
     (void)SDL_SetWindowRelativeMouseMode(osWindow->window, false);
+
+    // it shows again with the shape of the panel under it, before its next move
+    ECSPanel panel = ECSILayout_PanelAt(ECSIWindow_RootOf(osWindow), POINTER.place.x, POINTER.place.y);
+    ECSIPanels_ShowCursor(panel != nullptr ? panel->cursor : ECSCursor_Default);
 }
 
 bool ECSIPointer_IsLocked(ECSPanel panel)

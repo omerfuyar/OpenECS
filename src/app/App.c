@@ -770,6 +770,9 @@ static void ECSIApp_StartSDL(void)
     // the core quits when the main window closes, after asking about unsaved work; SDL's own quit for the last window would come with the close and answer that question
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
 
+    // a locked pointer moves as far as a free one, with the speed that the user set in their system, so a drag does not change its speed when it locks it
+    SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, "1");
+
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL failed to start: %s", SDL_GetError());
