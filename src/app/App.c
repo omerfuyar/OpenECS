@@ -1803,6 +1803,9 @@ ECSIRestart ECSIApp_Stop(void)
     ECSITasks_Stop();
     ECSIOffers_EndCallsOf(nullptr);
 
+    // the work that finished may have made handles, such as an image that was read, which their functions still hold
+    ECSIServices_DestroyHandles();
+
     // plugins shut down while timers, events and the functions of other plugins still work, and their code is unloaded later; the GPU device goes after them, since they may hold its objects
     ECSIPlugins_Destroy();
     ECSIWindow_DestroyDevice();
