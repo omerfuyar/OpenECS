@@ -20,7 +20,7 @@ A tool built with OpenECS (such as ONLR, a paint program, or a log viewer) is Op
 
 - From your OS application menu if installed (`OpenECS --preset PRESET --install`).
 - From a terminal: `OpenECS --preset PRESET`, using a preset name or a path to a preset file.
-- Without a preset, OpenECS opens the **launcher**, which lists the tools of your presets, the ones used last first. While you have none, it says how to get one: from the template, or by opening the `preset.lua` of an example. **Open a preset…** opens a tool whose preset is in another folder; one that keeps its session is in the list from then on.
+- Without a preset, OpenECS opens the **launcher**, which lists the tools of your presets, the ones used last first. While you have none, it says how to get one: from the template, or by opening the `preset.lua` of an example. **Open a preset…** opens a tool whose preset is in another folder. Such a tool stays in the list, under **Opened before**; right-click it to remove it from there.
 
 With `ecs.keepSession` enabled, a tool saves its panel arrangement (**session**) on quit and restores it next time. Run `OpenECS --fresh` to start with a clean temporary session and default settings, discarding everything on exit. Sessions preserve workspace and panel layout; menus, keys, and setting declarations still come from the preset so updates appear automatically. Document-based tools may also keep a separate session per open document. Run `OpenECS --help` for all options.
 

@@ -806,13 +806,20 @@ function ecs.session.openPreset(nameOrPath) end
 ---@field path string The file's path.
 ---@field appID string The tool's app id.
 ---@field appName string The tool's name.
----@field lastUsed? integer When the tool's last session was written, in seconds since 1970. Missing if it has none.
+---@field lastUsed? integer When its tool was opened last, in seconds since 1970. Missing if it was not.
 
----Lists the presets that OpenECS knows: those that a name finds, the user's presets, then the first-party presets, and those in other folders that a
----tool's last session came from. A name in both is listed once, from the user's presets.
+---Lists the presets that OpenECS knows: those that a name finds, the user's presets, then the first-party presets, and those in other folders that
+---were opened, until ecs.session.forgetPreset. A name in both is listed once, from the user's presets.
 ---A file that cannot be read is reported and left out, and so is a preset with listed = false.
 ---@return ecs.PresetEntry[] presets Sorted by name.
 function ecs.session.listPresets() end
+
+---Forgets that a preset was opened: one that no name finds leaves the list of presets until it is opened again, and another loses its lastUsed. Its
+---files, and what its tool keeps, stay.
+---@param nameOrPath string The preset's name or path, as ecs.session.openPreset takes them.
+---@return true|nil ok true if it is forgotten.
+---@return string? message Why it is not: it was not opened, or the list of the opened ones cannot be written.
+function ecs.session.forgetPreset(nameOrPath) end
 
 -- Menus
 

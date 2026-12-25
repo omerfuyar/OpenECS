@@ -172,7 +172,7 @@ The core converts only layout data.
 - The writer is a short Lua function embedded in the executable. It uses `string.format("%q", x)`, so strings read back exactly. Numbers are written in the shortest form that reads back exactly.
 - Named fields are read and written in the order of their names, so the same session always writes the same file.
 - A session is written from the file it came from, with the current workspaces. So fields that the core does not use are kept.
-- A session names its preset in `preset`: by its name, when `--preset` finds that file by the name (13.6), so it is found again when OpenECS moves, or else by its absolute path. It does not matter how the preset was opened: the launcher opens one by its path. A session that does not know its preset keeps the `preset` it was read with, or has none.
+- A session names its preset in `preset`: by its name, when `--preset` finds that file by the name (13.6), so it is found again when OpenECS moves, or else by its full path. It does not matter how the preset was opened: the launcher opens one by its path. A session that does not know its preset keeps the `preset` it was read with, or has none.
 - `pluginsDir` is written as an absolute path, resolved from the preset's folder and the current folder, so a session opened from another folder, such as the launcher's, finds the preset's plugins.
 - A file is written to a temporary file, then renamed over the old one, so it is never left half-written.
 - A tool keeps one session, its last, in its folder (16). OpenECS has no folder of saved sessions, and no keys or dialogs that save or open one: a tool that wants named layouts makes them itself, such as with an entry of its title bar's menus.
@@ -220,7 +220,7 @@ OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-n|--headless]
 - `--test` runs a test (17.5).
 - `--definitions` writes the definition files of the functions of every plugin it finds, and exits (10.10).
 - `--install` adds the preset's tool to the system's application launcher, and `--uninstall` removes it; both exit without starting the tool (13.9).
-- `--clean` removes everything that OpenECS keeps on the computer, and exits: its folder (16), with every tool's sessions, settings and data, the user's presets and plugins, and the log, and the entries in the system's launcher of every tool that a preset of the presets folders makes, with, on Windows, the tools' icon files in `%LOCALAPPDATA%\OpenECS\`. It asks once first, in a message box with Remove and Cancel; `--yes` answers it, as a script or a system without a display needs. A link in the folder, such as a plugin's folder linked from elsewhere, is removed, and what it points at stays. The user's projects and files elsewhere are never touched. A tool installed from a preset outside the presets folders keeps its entry, which its `--uninstall` removes.
+- `--clean` removes everything that OpenECS keeps on the computer, and exits: its folder (16), with every tool's sessions, settings and data, the user's presets and plugins, and the log, and the entries in the system's launcher of every tool that a preset of the presets folders, or one that was opened from another folder (13.7), makes, with, on Windows, the tools' icon files in `%LOCALAPPDATA%\OpenECS\`. It asks once first, in a message box with Remove and Cancel; `--yes` answers it, as a script or a system without a display needs. A link in the folder, such as a plugin's folder linked from elsewhere, is removed, and what it points at stays. The user's projects and files elsewhere are never touched. A tool that was installed from a preset outside the presets folders and never opened keeps its entry, which its `--uninstall` removes.
 - Without `--preset` and `--session`, OpenECS starts with the preset `launcher` (13.8).
 - A preset's name is looked up in the user's presets, then in the first-party presets (16). A name that has a `/` or ends with `.lua` is a path.
 - A session's identity, which its own preset gives (13.5), wins over the preset's, so the session is saved again as the last session of its own tool, if `ecs.keepSession` is on.
@@ -230,7 +230,10 @@ OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-n|--headless]
 ### 13.7 The list of presets
 
 - `ECSSession_ListPresets(&list)`, and in Lua `ecs.session.listPresets()`, list the presets that `--preset` finds by name (13.6). A name in both folders is listed once, from the user's presets.
-- A preset in another folder, which `--preset` opened by its path, is in the list too once its tool has a last session, in its folder of `tools/` (16): the session names the preset by its path (13.4). So the launcher shows a tool wherever its preset is. A session whose preset is gone adds nothing, and one that cannot be read is reported.
+- A preset in another folder is in the list too once its tool was opened, by `--preset`, a session or `openPreset`, so the launcher shows a tool wherever its preset is. Chosen by the owner on 2026-12-25, over listing only the tools that keep a last session (13.4), which few do.
+- For that, a tool that starts writes when into `opened.lua` in OpenECS's folder (16): a table of a time by preset, each named as a session names it, by its name when `--preset` finds it so, and else by its full path. A preset with `listed = false`, a headless run (13.6) and a tool that does not start write nothing. The file is read again before each change, as every tool writes it; of two tools that start at the same moment, the list may miss one until its next start.
+- A preset whose file is gone is left out while it is, and stays in `opened.lua`, as its drive may come back.
+- `ECSSession_ForgetPreset(nameOrPath)`, and in Lua `ecs.session.forgetPreset(nameOrPath)`, take a preset out of `opened.lua`: one that no name finds leaves the list until it is opened again. Its files, and its tool's settings, session and data, stay.
 - The list is sorted by name. Each entry is a table:
 
   | Field              | Holds                                                                                    |
@@ -238,10 +241,10 @@ OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-n|--headless]
   | `name`             | What `--preset` takes: the file's name without `.lua`, or its path if no name finds it.   |
   | `path`             | The file's path.                                                                         |
   | `appID`, `appName` | The tool's identity (13.2).                                                              |
-  | `lastUsed`         | When the tool's last session was written, in seconds since 1970. Missing if it has none. |
+  | `lastUsed`         | When its tool was opened last, in seconds since 1970. Missing if it was not.             |
 
 - A file that cannot be read is reported and left out, and so is a preset with `listed = false`.
-- A test lists the first-party presets, those of the folder that its `presets` field names, and those that the sessions in the folder of its `tools` field name (17.5). Without `tools`, no entry has `lastUsed`.
+- A test lists the first-party presets, those of the folder that its `presets` field names, and those that its `opened` field gives (17.5), which its own preset joins at its start. What it opens or forgets stays in memory. Without `opened`, no entry has `lastUsed`.
 
 ### 13.8 The launcher
 
@@ -336,6 +339,7 @@ Everything of the user's is in one folder, OpenECS's, the same tree on every sys
 | The user's presets                 | `presets/` in OpenECS's folder                   |
 | The user's plugins                 | `plugins/` in OpenECS's folder                   |
 | The log                            | `OpenECS.log` in OpenECS's folder                |
+| The presets that were opened       | `opened.lua` in OpenECS's folder (13.7)          |
 | A tool's folder                    | `tools/<app id>/` in OpenECS's folder            |
 | The user's settings for the tool   | `settings.lua` in the tool's folder (12.3)       |
 | The tool's last session            | `session.lua` in the tool's folder (13.4)        |

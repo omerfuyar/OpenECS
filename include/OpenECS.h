@@ -1227,11 +1227,17 @@ OPENECS_EXPORT SHUWUR SHUResult ECSSession_Open(const char *path);
 /// @lua ecs.session.openPreset
 OPENECS_EXPORT SHUWUR SHUResult ECSSession_OpenPreset(const char *nameOrPath);
 
-/// @brief Lists the presets that OpenECS knows: those that a name finds, the user's presets, then the first-party presets, and those in other folders that a tool's last session came from. A name in both is listed once, from the user's presets. A file that cannot be read is reported and left out, and so is a preset with listed = false. Main thread only.
-/// @param retList The value to set to a list sorted by name. Each entry is a table: name (the file's name without .lua, or the whole path of a preset that no name finds; ECSSession_OpenPreset takes both), path, appID, appName, and lastUsed, when the tool's last session was written, in seconds since 1970, if it has one.
+/// @brief Lists the presets that OpenECS knows: those that a name finds, the user's presets, then the first-party presets, and those in other folders that were opened, until ECSSession_ForgetPreset. A name in both is listed once, from the user's presets. A file that cannot be read is reported and left out, and so is a preset with listed = false. Main thread only.
+/// @param retList The value to set to a list sorted by name. Each entry is a table: name (the file's name without .lua, or the whole path of a preset that no name finds; ECSSession_OpenPreset takes both), path, appID, appName, and lastUsed, when its tool was opened last, in seconds since 1970, if it was.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.session.listPresets
 OPENECS_EXPORT SHUWUR SHUResult ECSSession_ListPresets(ECSValue *retList);
+
+/// @brief Forgets that a preset was opened: one that no name finds leaves the list of presets until it is opened again, and another loses its lastUsed. Its files, and what its tool keeps, stay. Main thread only.
+/// @param nameOrPath The preset's name or path, as ECSSession_OpenPreset takes them.
+/// @return SHUResult_Ok, SHUResult_ErrNotFound if it was not opened, SHUResult_ErrFile if the list of the opened ones cannot be written, or SHUResult_ErrAllocation.
+/// @lua ecs.session.forgetPreset
+OPENECS_EXPORT SHUWUR SHUResult ECSSession_ForgetPreset(const char *nameOrPath);
 
 /// @brief Opens a URL with the system's program for it, such as a web page in the browser, or a folder's file:// URL in the file manager. A test opens nothing, and logs the URL. Main thread only.
 /// @param url The URL.

@@ -69,7 +69,7 @@ static struct
     char **files;            // stb_ds array of the paths that the test's files field names
     char **keptTexts;        // stb_ds array of the files and texts the test drops or types, kept until it ends because their events point to them
     char *presets;           // the folder that the test's presets field names, ending with a separator, or nullptr
-    char *tools;             // the folder that its tools field names, ending with a separator, or nullptr
+    ECSValue *opened;        // the presets that its opened field gives, by name or full path, each with its time, or nullptr
     char *session;           // the session that the test's session field names, which the test starts from in place of its preset, or nullptr
     char **misuses;          // stb_ds array of the misuses that test.misuses did not take; the test fails on them
     bool collecting;         // a test runs, so misuses are kept
@@ -1556,6 +1556,47 @@ static void ECSITest_ReadPath(lua_State *state, const char *field, const char *p
     lua_pop(state, 1);
 }
 
+/// @brief Reads the presets that a test's opened field gives: a table of each one's name, or path relative to the test file, with when it was opened.
+static SHUResult ECSITest_ReadOpened(lua_State *state, const char *path)
+{
+    if (lua_getfield(state, -2, "opened") != LUA_TTABLE)
+    {
+        lua_pop(state, 1);
+        return SHUResult_Ok;
+    }
+
+    SHUResult result = ECSValue_Create(&TEST.opened);
+    ECSValue_SetTable(TEST.opened);
+    lua_pushnil(state);
+
+    while (lua_next(state, -2) != 0)
+    {
+        const char *preset = lua_type(state, -2) == LUA_TSTRING ? lua_tostring(state, -2) : "";
+        char *file = nullptr;
+        char *full = nullptr;
+        ECSValue *time = nullptr;
+
+        if (ECSISession_IsPresetPath(preset) && SDL_asprintf(&file, "%.*s%s", ECSIPath_GetFolderLength(path, preset), path, preset) >= 0)
+        {
+            full = ECSIPath_GetFromOutside(file);
+        }
+
+        result = result ? result : ECSValue_SetTableField(TEST.opened, full != nullptr ? full : preset, &time);
+
+        if (!result)
+        {
+            ECSValue_SetInteger(time, (i64)lua_tointeger(state, -1));
+        }
+
+        SDL_free(full);
+        SDL_free(file);
+        lua_pop(state, 1);
+    }
+
+    lua_pop(state, 1);
+    return result;
+}
+
 #pragma endregion Source Only
 
 /// @brief Moves the test on while a message dialog waits, so the test can read the dialog and answer it with keys or clicks.
@@ -1636,9 +1677,9 @@ SHUResult ECSITest_Load(const char *path, char **retPreset)
     // the loop leaves the first value that is not a file on the stack, above the table
     lua_pop(state, lua_istable(state, -2) ? 2 : 1);
 
-    // the folders that stand for the user's presets and for the tools' folders, and the session to start from, are relative to the test file too
+    // the folder that stands for the user's presets, those that were opened, and the session to start from are relative to the test file too
     ECSITest_ReadPath(state, "presets", path, "/", &TEST.presets);
-    ECSITest_ReadPath(state, "tools", path, "/", &TEST.tools);
+    SHUResult opened = ECSITest_ReadOpened(state, path);
     ECSITest_ReadPath(state, "session", path, "", &TEST.session);
 
     // the run function and the test table wait on the coroutine's stack until its first resume
@@ -1646,7 +1687,7 @@ SHUResult ECSITest_Load(const char *path, char **retPreset)
     TEST.threadReference = luaL_ref(state, LUA_REGISTRYINDEX);
     lua_xmove(state, TEST.thread, 1);
 
-    if (ECSITest_PushTable(state))
+    if (opened || ECSITest_PushTable(state))
     {
         ECSITest_Finish();
         SDL_free(*retPreset);
@@ -1682,9 +1723,9 @@ const char *ECSITest_GetPresetsFolder(void)
     return TEST.presets;
 }
 
-const char *ECSITest_GetToolsFolder(void)
+const ECSValue *ECSITest_GetOpened(void)
 {
-    return TEST.tools;
+    return TEST.opened;
 }
 
 const char *ECSITest_GetSession(void)
@@ -1712,7 +1753,7 @@ void ECSITest_Terminate(void)
 
     arrfree(TEST.keptTexts);
     SDL_free(TEST.presets);
-    SDL_free(TEST.tools);
+    ECSValue_Destroy(&TEST.opened);
     SDL_free(TEST.session);
     SDL_zero(TEST);
 }
