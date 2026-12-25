@@ -46,8 +46,8 @@ typedef struct ECSIRoot
     u32 id;              // unique while the program runs; the window finds its root by it
     ECSINode *tree;      // nullptr when the root has no panels; only a workspace's main root is ever empty
     ECSINode *maximized; // group that fills the OS window, or nullptr
-    f32 top;             // where the layout starts in the OS window, below its title bar, in layout units
-    f32 width;           // size of the layout, in layout units
+    f32 top;             // where the layout starts in the OS window, below its title bar, in pixels
+    f32 width;           // size of the layout, in pixels
     f32 height;
 } ECSIRoot;
 
@@ -59,7 +59,7 @@ typedef struct ECSIRootDesc
 {
     ECSINode *tree;      // the layout tree, or nullptr
     ECSINode *maximized; // group of the tree that fills the OS window, or nullptr
-    f32 width;           // a pop-out window's size, in layout units
+    f32 width;           // a pop-out window's size without its title bar, in layout units, which ecs.scale multiplies
     f32 height;
 } ECSIRootDesc;
 
@@ -87,8 +87,6 @@ typedef struct ECSIDrop
     ECSIRoot *root;  // the root it lands in; nullptr for a pop-out
     ECSINode *group; // the target group; nullptr for the window's edges and a pop-out
     usz index;       // tabs: the gap between tabs, starting at 0
-    f32 width;       // pop-out: the new window's size in layout units; 0 for the panel's size
-    f32 height;
 } ECSIDrop;
 
 /// @brief A divider: the gap between two children of a split.

@@ -65,6 +65,10 @@
 /// @brief The user's settings file for one tool, in its folder; one of another version that the user sets aside is renamed settings-<version>.lua.
 #define OPENECS_TOOL_SETTINGS_FILE "settings"
 
+/// @brief The room for windows on the display of a test, in pixels: x, y, width and height, as SDL's hint takes them. The window of a test has the size that its
+/// preset gives, on each computer.
+#define OPENECS_TEST_DISPLAY "0,0,3840,2160"
+
 /// @brief How long the loop of a headless run waits at most before it looks for SDL's events, such as the system's request to quit, in milliseconds.
 #define OPENECS_HEADLESS_WAIT 100
 
@@ -751,6 +755,8 @@ static void ECSIApp_StartSDL(void)
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+        // the offscreen driver's display is smaller than most windows, which open no larger than their display
+        SDL_SetHint(SDL_HINT_DISPLAY_USABLE_BOUNDS, OPENECS_TEST_DISPLAY);
         // only devices with no vendor and product are allowed, which none has; virtual gamepads skip this list, so a test sees only its own
         SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, "0x0000/0x0000");
     }

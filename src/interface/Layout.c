@@ -806,11 +806,12 @@ static bool ECSILayout_LocksAllow(const ECSINode *source, const ECSIDrop *drop)
     return !source->locked && !(join && drop->group != nullptr && drop->group->locked);
 }
 
-/// @brief Gives a new pop-out root its size: the drop's, or else the moved panel's.
-static void ECSILayout_SizePopOut(ECSIRoot *popOutRoot, const ECSIDrop *drop, ECSPanel panel)
+/// @brief Gives a new pop-out root the moved panel's size.
+static void ECSILayout_SizePopOut(ECSIRoot *popOutRoot, ECSPanel panel)
 {
-    popOutRoot->width = drop->width > 0.0f ? drop->width : SDL_max(panel->width, OPENECS_MIN_POP_OUT_SIZE);
-    popOutRoot->height = drop->height > 0.0f ? drop->height : SDL_max(panel->height, OPENECS_MIN_POP_OUT_SIZE);
+    f32 least = OPENECS_MIN_POP_OUT_SIZE * ECSIPanels_GetScale();
+    popOutRoot->width = SDL_max(panel->width, least);
+    popOutRoot->height = SDL_max(panel->height, least);
 }
 
 /// @brief Moves a panel to a drop place, then tidies the trees. The panel gets the focus. Locks do not stop it; ECSILayout_LocksAllow checks them for the user.
@@ -864,7 +865,7 @@ static void ECSILayout_Move(ECSIWorkspace *workspace, ECSPanel panel, const ECSI
     {
         if (popOutRoot != nullptr)
         {
-            ECSILayout_SizePopOut(popOutRoot, drop, panel);
+            ECSILayout_SizePopOut(popOutRoot, panel);
         }
 
         arrput(group->panels, panel);
@@ -928,7 +929,7 @@ static void ECSILayout_MoveGroup(ECSIWorkspace *workspace, ECSINode *group, cons
 
         if (popOutRoot != nullptr)
         {
-            ECSILayout_SizePopOut(popOutRoot, drop, shown);
+            ECSILayout_SizePopOut(popOutRoot, shown);
         }
 
         // the group leaves its place, which tidying removes if one child is left
@@ -1480,6 +1481,7 @@ SHUResult ECSILayout_WorkspaceAdd(const char *name, usz number, const ECSIRootDe
     number = number == 0 || ECSILayout_WorkspaceIndexOf(number) != SIZE_MAX ? ECSILayout_FreeNumber() : number;
     ECSIWorkspace workspace = {.name = SDL_strdup(name), .number = number};
     bool failed = workspace.name == nullptr;
+    f32 scale = ECSIPanels_GetScale();
 
     // the workspace takes every tree, so each tree is freed once also when it fails
     for (usz i = 0; i < count; i++)
@@ -1499,7 +1501,13 @@ SHUResult ECSILayout_WorkspaceAdd(const char *name, usz number, const ECSIRootDe
             continue;
         }
 
-        *root = (ECSIRoot){.id = root->id, .tree = roots[i].tree, .maximized = roots[i].maximized, .width = roots[i].width, .height = roots[i].height};
+        *root = (ECSIRoot){
+            .id = root->id,
+            .tree = roots[i].tree,
+            .maximized = roots[i].maximized,
+            .width = SDL_roundf(roots[i].width * scale),
+            .height = SDL_roundf(roots[i].height * scale),
+        };
         ECSILayout_TidyRoot(root);
         arrput(workspace.roots, root);
     }
@@ -2439,6 +2447,7 @@ SHUResult ECSILayout_Save(ECSValue *retWorkspaces, usz *retCurrent)
 
     ECSValue_SetTable(retWorkspaces);
     *retCurrent = LAYOUT.current;
+    f32 scale = ECSIPanels_GetScale();
 
     for (usz i = 0; i < arrlenu(LAYOUT.workspaces); i++)
     {
@@ -2480,9 +2489,9 @@ SHUResult ECSILayout_Save(ECSValue *retWorkspaces, usz *retCurrent)
             {
                 ECSValue *size = nullptr;
                 SHU_ReturnResult(ECSValue_SetTableField(field, "width", &size));
-                ECSValue_SetNumber(size, root->width);
+                ECSValue_SetNumber(size, SDL_roundf(root->width / scale));
                 SHU_ReturnResult(ECSValue_SetTableField(field, "height", &size));
-                ECSValue_SetNumber(size, root->height);
+                ECSValue_SetNumber(size, SDL_roundf(root->height / scale));
             }
         }
 
