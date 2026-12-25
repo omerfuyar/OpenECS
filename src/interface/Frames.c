@@ -49,13 +49,26 @@ static struct
 
 #pragma region OS Windows
 
-/// @brief Opens an OS window with its title bar and what its interface is drawn with.
+/// @brief Opens an OS window with its title bar and what its interface is drawn with. It is no larger than the part of its display that the system's bars leave
+/// free, when SDL knows it.
 /// @param rootID The pop-out root it shows, or 0 for the main window.
+/// @param display The display it opens on, or 0 if SDL knows none.
+/// @param width Its width in pixels.
 /// @param flags SDL's window flags, beside the one that ecs.titleBar asks for.
 /// @return The window, or nullptr if it cannot be opened; the reason is logged.
-static ECSIOSWindow *ECSIFrames_OpenWindow(u32 rootID, i32 width, i32 height, SDL_WindowFlags flags)
+static ECSIOSWindow *ECSIFrames_OpenWindow(u32 rootID, SDL_DisplayID display, f32 width, f32 height, SDL_WindowFlags flags)
 {
-    ECSIOSWindow *osWindow = ECSIWindow_Open(rootID, width, height, flags | (ECSILook_Get()->titleBar ? SDL_WINDOW_BORDERLESS : 0));
+    SDL_Rect room = {0};
+
+    if (SDL_GetDisplayUsableBounds(display, &room) && !SDL_RectEmpty(&room))
+    {
+        width = SDL_min(width, (f32)room.w);
+        height = SDL_min(height, (f32)room.h);
+    }
+
+    i32 wholeWidth = (i32)SDL_max(1.0f, SDL_roundf(width));
+    i32 wholeHeight = (i32)SDL_max(1.0f, SDL_roundf(height));
+    ECSIOSWindow *osWindow = ECSIWindow_Open(rootID, wholeWidth, wholeHeight, flags | (ECSILook_Get()->titleBar ? SDL_WINDOW_BORDERLESS : 0));
 
     if (osWindow == nullptr)
     {
@@ -129,9 +142,12 @@ static void ECSIFrames_OpenPopOuts(void)
             continue;
         }
 
-        i32 width = (i32)SDL_max(1.0f, roots[i]->width);
-        i32 height = (i32)SDL_max(1.0f, roots[i]->height + ECSITitleBar_GetHeight());
-        ECSIOSWindow *osWindow = ECSIFrames_OpenWindow(roots[i]->id, width, height, SDL_WINDOW_HIDDEN);
+        // it opens at the pointer; on Wayland, the compositor places it
+        f32 x = 0.0f;
+        f32 y = 0.0f;
+        SDL_GetGlobalMouseState(&x, &y);
+        SDL_DisplayID display = SDL_GetDisplayForPoint(&(SDL_Point){(int)x, (int)y});
+        ECSIOSWindow *osWindow = ECSIFrames_OpenWindow(roots[i]->id, display, roots[i]->width, roots[i]->height + ECSITitleBar_GetHeight(), SDL_WINDOW_HIDDEN);
 
         if (osWindow == nullptr)
         {
@@ -141,10 +157,6 @@ static void ECSIFrames_OpenPopOuts(void)
         // only the main window waits for the display, so presenting several windows does not wait once for each
         SDL_SetRenderVSync(osWindow->renderer, SDL_RENDERER_VSYNC_DISABLED);
 
-        // it opens at the pointer; on Wayland, the compositor places it
-        f32 x = 0.0f;
-        f32 y = 0.0f;
-        SDL_GetGlobalMouseState(&x, &y);
         SDL_SetWindowPosition(osWindow->window, (int)x, (int)y);
         SDL_ShowWindow(osWindow->window);
     }
@@ -376,10 +388,11 @@ static SDL_Surface *ECSIFrames_Read(usz number, f32 *retScale)
 
 SHUResult ECSIFrames_Initialize(void)
 {
-    i32 width = (i32)ECSValue_GetInteger(ECSSetting_Get("ecs.windowWidth"), 0);
-    i32 height = (i32)ECSValue_GetInteger(ECSSetting_Get("ecs.windowHeight"), 0);
+    // the settings are in layout units, so the window shows as much at each ecs.scale
+    f32 width = (f32)ECSValue_GetInteger(ECSSetting_Get("ecs.windowWidth"), 0) * ECSIPanels_GetScale();
+    f32 height = (f32)ECSValue_GetInteger(ECSSetting_Get("ecs.windowHeight"), 0) * ECSIPanels_GetScale();
 
-    if (!ECSILayout_IsHeadless() && ECSIFrames_OpenWindow(0, width, height, 0) == nullptr)
+    if (!ECSILayout_IsHeadless() && ECSIFrames_OpenWindow(0, SDL_GetPrimaryDisplay(), width, height, 0) == nullptr)
     {
         return SHUResult_ErrInternal;
     }

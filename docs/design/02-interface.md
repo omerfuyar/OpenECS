@@ -322,7 +322,7 @@ On release, the matching operation is called.
 ### 6.10 Maximize, pop-out and workspaces
 
 - Maximize is a mark on one group of a root. The mark is saved in the session.
-- Pop-out creates an OS window with a new root that holds one group with the panel. The window has the panel's size, at least 200 layout units each way, and opens at the pointer; on Wayland, the compositor places it (6.7).
+- Pop-out creates an OS window with a new root that holds one group with the panel. The window has the panel's size, at least 200 layout units each way, but is no larger than its display's free area, as the main window (12), and opens at the pointer; on Wayland, the compositor places it (6.7).
 - `ecs.layout.popOut` pops out the focused panel. A panel alone in its OS window, and a panel of a locked group, stay. Code pops a panel out with the zone `ECSZone_Window`, in Lua `"window"`: `ECSLayout_Open(plugin, &panel, "text.editor", NULL, NULL, ECSZone_Window)` or `ECSLayout_Move(panel, NULL, ECSZone_Window)`.
 - Inside a pop-out window, every layout operation works as in the main window: splits, tabs, maximize, dragging and docking along its edges. Panels move between OS windows by dragging or by code.
 - A dragged panel lands in the OS window under the pointer. The core finds it from the windows' places on the screen. Where windows overlap, the one that last opened or got the focus counts as in front, as SDL does not tell the windows' order.
@@ -353,7 +353,7 @@ On release, the matching operation is called.
 - The keys that move focus or panels (7.5) act within the focused panel's OS window. Focusing a panel in another OS window raises that window (7.1). When an OS window gets the system's focus, the panel that had the focus last in it gets it.
 - The core's menus show in the OS window of the focused panel.
 - Switching workspaces hides the pop-out windows of the old workspace and shows those of the new one.
-- A session's `windows` list holds the main window's tree first, then one tree for each pop-out window (13.2). A pop-out window's tree also has `width` and `height`, its size in layout units. A file whose main window is an empty table with pop-out windows is read with the first pop-out window moved into the main window (6.10). Positions are not saved, because Wayland does not let them be chosen.
+- A session's `windows` list holds the main window's tree first, then one tree for each pop-out window (13.2). A pop-out window's tree also has `width` and `height`, its size without its title bar, in layout units: the window opens at that size times `ecs.scale` (5.1), so it shows as much at each scale. A file whose main window is an empty table with pop-out windows is read with the first pop-out window moved into the main window (6.10). Positions are not saved, because Wayland does not let them be chosen.
 
 ## 7. Input, focus and keys
 
