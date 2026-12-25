@@ -3,6 +3,7 @@
 #include "base/Keyboard.h"
 #include "base/Log.h"
 #include "interface/Layout.h"
+#include "interface/Popups.h"
 #include "runtime/Plugins.h"
 #include "runtime/Services.h"
 #include "runtime/Settings.h"
@@ -14,6 +15,9 @@
 
 /// @brief The field of a keys table that holds the keys after the core prefix, and their scope.
 #define OPENECS_KEYS_PREFIX "prefix"
+
+/// @brief The setting that holds the core prefix, which a text may name as it names a function.
+#define OPENECS_KEYS_PREFIX_SETTING "ecs.prefix"
 
 /// @brief Room for a key combination as the user's keyboard labels it.
 #define OPENECS_KEY_TEXT_SIZE 128
@@ -77,7 +81,18 @@ static struct
     const ECSValue *tablesWorkspaceKeys; // and its keys table then; a table at a freed one's address comes from ECSIKeys_SetWorkspace, which sets tablesDirty
     ECSIPanelBinding *panelBindings;     // stb_ds array of the plugins' defaults, in the order they were bound
     ECSValue *presetKeys;                // the preset's keys table, or nullptr
+    char *text;                          // the last text that ECSKey_GetText gave
+    char *label;                         // and the last label of ECSKey_GetLabel
 } KEYS = {0};
+
+/// @brief Marks the bindings to be read again, and draws every panel and popup again, as each may show a key.
+static void ECSIKeys_Changed(void)
+{
+    KEYS.tablesDirty = true;
+    ECSIPanels_RedrawAll();
+    ECSIPopups_RedrawAll();
+    ECSILayout_RequestFrame();
+}
 
 /// @brief Reads the core prefix from the setting ecs.prefix if it may have changed. Its value is always a key combination, because key settings take nothing else.
 static void ECSIKeys_ReadPrefix(void)
@@ -88,7 +103,7 @@ static void ECSIKeys_ReadPrefix(void)
     }
 
     KEYS.prefixDirty = false;
-    SHUResult result = ECSIKeyboard_Read(ECSValue_GetString(ECSSetting_Get("ecs.prefix"), ""), &KEYS.prefix);
+    SHUResult result = ECSIKeyboard_Read(ECSValue_GetString(ECSSetting_Get(OPENECS_KEYS_PREFIX_SETTING), ""), &KEYS.prefix);
     SDL_assert(result == SHUResult_Ok);
     (void)result;
 }
@@ -345,6 +360,92 @@ static void ECSIKeys_ReportField(const char *name, const ECSValue *field, void *
     }
 }
 
+/// @brief Checks whether a text may name something in braces for its key: a function that a key can run, or the core prefix.
+static bool ECSIKeys_MayHaveKey(const char *name)
+{
+    return SDL_strcmp(name, OPENECS_KEYS_PREFIX_SETTING) == 0 || ECSIServices_IsBindable(name);
+}
+
+/// @brief Copies what stands in braces at a place of a text, such as canvas.clear of "{canvas.clear}".
+/// @param retLength Gets its length in the text, with the braces.
+/// @return The copy, which the caller frees, or nullptr if no braces start there.
+static char *ECSIKeys_CopyBraced(const char *text, usz *retLength)
+{
+    const char *end = text[0] == '{' ? SDL_strchr(text, '}') : nullptr;
+    *retLength = end != nullptr ? (usz)(end - text) + 1 : 0;
+    return end != nullptr ? SDL_strndup(text + 1, *retLength - 2) : nullptr;
+}
+
+/// @brief Reports each name in braces of the preset's hint that is not a function a key can run, though its owner runs.
+static void ECSIKeys_ReportHint(const char *hint)
+{
+    for (const char *open = SDL_strchr(hint, '{'); open != nullptr; open = SDL_strchr(open + 1, '{'))
+    {
+        usz length = 0;
+        char *name = ECSIKeys_CopyBraced(open, &length);
+
+        if (name != nullptr && !ECSIKeys_MayHaveKey(name) && ECSIPlugins_OwnerRuns(name))
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The preset's hint names '%s', which is not a function that a key can run.", name);
+        }
+
+        SDL_free(name);
+    }
+}
+
+/// @brief Checks whether a scope's keys work where those of another scope do: the scope's own, the whole tool's, and in a panel type its plugin's.
+static bool ECSIKeys_WorksWhere(const char *scope, const char *asked)
+{
+    return ECSIKeys_IsScope(scope, asked) || ECSIKeys_WorksFor(scope, asked);
+}
+
+/// @brief Makes the text of the key that a text shows for a function, or for the core prefix: the one that the menus show for the panel, else one that runs the function while a panel of another
+/// type has focus.
+/// @return The text, which the caller frees, or nullptr if no key runs the function.
+static char *ECSIKeys_KeyOf(const char *name, ECSPanel panel)
+{
+    if (SDL_strcmp(name, OPENECS_KEYS_PREFIX_SETTING) == 0)
+    {
+        ECSIKeys_ReadPrefix();
+        return ECSIKeys_TextOf(&KEYS.prefix);
+    }
+
+    char *text = ECSIKeys_PrefixTextOf(name);
+    text = text != nullptr ? text : ECSIKeys_BoundTextOf(panel != nullptr ? panel->typeName : nullptr, name);
+    const ECSIBinding *best = nullptr;
+
+    for (usz i = 0; text == nullptr && i < arrlenu(KEYS.bindings); i++)
+    {
+        const ECSIBinding *binding = &KEYS.bindings[i];
+
+        if (ECSIKeys_Runs(binding) && SDL_strcmp(binding->function, name) == 0 && (best == nullptr || binding->rank > best->rank) &&
+            ECSIKeys_FindBinding(&binding->key, ECSIKeys_WorksWhere, binding->scope) == binding)
+        {
+            best = binding;
+        }
+    }
+
+    return best != nullptr ? ECSIKeys_TextOf(&best->key) : text;
+}
+
+/// @brief Adds a part to a text, an stb_ds array.
+static void ECSIKeys_AddText(char **text, const char *part)
+{
+    for (const char *rest = part; *rest != '\0'; rest++)
+    {
+        arrput(*text, *rest);
+    }
+}
+
+/// @brief Adds what a text shows for a function that no key runs: its description, in quotes, as the menus and the list of keys name it.
+static void ECSIKeys_AddKeyless(char **text, const char *function)
+{
+    const char *description = ECSIServices_GetDescription(function);
+    ECSIKeys_AddText(text, "\"");
+    ECSIKeys_AddText(text, description != nullptr ? description : function);
+    ECSIKeys_AddText(text, "\"");
+}
+
 static void ECSIKeys_FreePanelBinding(ECSIPanelBinding *binding)
 {
     SDL_free(binding->scope);
@@ -405,7 +506,7 @@ static SHUResult ECSIKeys_FillBinding(ECSValue *item, const ECSIBinding *binding
 SHUResult ECSIKeys_Initialize(void)
 {
     ECSSettingDesc prefix = {
-        .name = "ecs.prefix",
+        .name = OPENECS_KEYS_PREFIX_SETTING,
         .type = ECSSettingType_Key,
         .description = "Prefix key chord pressed before core key bindings",
         .Changed = ECSIKeys_PrefixChanged,
@@ -426,7 +527,7 @@ SHUResult ECSIKeys_SetPreset(const ECSValue *keys)
 {
     ECSValue_Destroy(&KEYS.presetKeys);
     ECSIKeys_CheckKeys(keys, "the preset");
-    KEYS.tablesDirty = true;
+    ECSIKeys_Changed();
     SHU_ReturnResult(ECSValue_Create(&KEYS.presetKeys));
     return ECSValue_Copy(KEYS.presetKeys, keys);
 }
@@ -438,11 +539,11 @@ SHUResult ECSIKeys_SetWorkspace(usz index, const ECSValue *keys)
         ECSIKeys_CheckKeys(keys, "a workspace");
     }
 
-    KEYS.tablesDirty = true;
+    ECSIKeys_Changed();
     return ECSILayout_SetWorkspaceKeys(index, keys);
 }
 
-void ECSIKeys_ReportUnknownFunctions(void)
+void ECSIKeys_ReportUnknownFunctions(const char *hint)
 {
     ECSIValue_TableForEachField(ECSISettings_GetKeys(ECSISettingsLayer_Core), ECSIKeys_ReportField, "the core's settings file");
     ECSIValue_TableForEachField(KEYS.presetKeys, ECSIKeys_ReportField, "the preset");
@@ -452,6 +553,11 @@ void ECSIKeys_ReportUnknownFunctions(void)
     for (usz i = 0; i < ECSWorkspace_GetCount(); i++)
     {
         ECSIValue_TableForEachField(ECSILayout_GetWorkspaceKeys(i), ECSIKeys_ReportField, "a workspace of the preset");
+    }
+
+    if (hint != nullptr)
+    {
+        ECSIKeys_ReportHint(hint);
     }
 }
 
@@ -465,7 +571,7 @@ void ECSIKeys_RemovePlugin(ECSPlugin plugin)
         {
             ECSIKeys_FreePanelBinding(&KEYS.panelBindings[i - 1]);
             arrdel(KEYS.panelBindings, i - 1);
-            KEYS.tablesDirty = true;
+            ECSIKeys_Changed();
         }
     }
 }
@@ -478,7 +584,7 @@ void ECSIKeys_LayoutChanged(void)
     }
 
     KEYS.prefixDirty = true;
-    KEYS.tablesDirty = true;
+    ECSIKeys_Changed();
 }
 
 void ECSIKeys_Terminate(void)
@@ -493,6 +599,8 @@ void ECSIKeys_Terminate(void)
 
     arrfree(KEYS.panelBindings);
     ECSValue_Destroy(&KEYS.presetKeys);
+    SDL_free(KEYS.text);
+    SDL_free(KEYS.label);
     SDL_zero(KEYS);
 }
 
@@ -543,6 +651,93 @@ char *ECSIKeys_BoundTextOf(const char *panelType, const char *function)
     ECSIKeys_ReadBindings();
     const ECSIBinding *binding = ECSIKeys_FindFunction(function, ECSIKeys_WorksFor, panelType);
     return binding != nullptr ? ECSIKeys_TextOf(&binding->key) : nullptr;
+}
+
+char *ECSIKeys_FillText(const char *text, ECSPanel panel)
+{
+    SDL_assert(text != nullptr);
+
+    char *filled = nullptr; // stb_ds array
+
+    for (const char *rest = text; *rest != '\0';)
+    {
+        usz length = 0;
+        char *name = ECSIKeys_CopyBraced(rest, &length);
+
+        // braces around anything else stay, such as those of a table in a text about code
+        if (name == nullptr || !ECSIKeys_MayHaveKey(name))
+        {
+            SDL_free(name);
+            arrput(filled, *rest);
+            rest++;
+            continue;
+        }
+
+        char *key = ECSIKeys_KeyOf(name, panel);
+        const char *after = rest + length;
+
+        if (key != nullptr)
+        {
+            ECSIKeys_AddText(&filled, key);
+        }
+        else if (rest > text && rest[-1] == '(' && *after == ')')
+        {
+            // the round brackets around it go too, and the space before them
+            arrsetlen(filled, arrlenu(filled) - 1);
+            arrsetlen(filled, arrlenu(filled) - (arrlenu(filled) > 0 && arrlast(filled) == ' ' ? 1 : 0));
+            after++;
+        }
+        else if (rest > text || *after != '\0')
+        {
+            ECSIKeys_AddKeyless(&filled, name);
+        }
+
+        SDL_free(key);
+        SDL_free(name);
+        rest = after;
+    }
+
+    arrput(filled, '\0');
+    char *made = SDL_strdup(filled);
+    arrfree(filled);
+    return made;
+}
+
+char *ECSIKeys_LabelOf(const char *keys, ECSPanel panel)
+{
+    SDL_assert(keys != nullptr);
+
+    char *label = nullptr; // stb_ds array
+
+    for (const char *part = keys; part != nullptr;)
+    {
+        const char *comma = SDL_strstr(part, ", ");
+        char *written = SDL_strndup(part, comma != nullptr ? (usz)(comma - part) : SDL_strlen(part));
+        char *text = written != nullptr ? ECSIKeys_FillText(written, panel) : nullptr;
+        char combination[OPENECS_KEY_TEXT_SIZE] = "";
+        ECSIKey key = {0};
+
+        if (text != nullptr && !ECSIKeyboard_Read(text, &key))
+        {
+            ECSIKeyboard_Write(&key, cs(combination, sizeof(combination)));
+        }
+
+        // a function that no key runs leaves no gap among the others
+        if (text != nullptr && text[0] != '\0')
+        {
+            ECSIKeys_AddText(&label, arrlenu(label) > 0 ? ", " : "");
+            ECSIKeys_AddText(&label, combination[0] != '\0' ? combination : text);
+        }
+
+        SDL_free(written);
+        SDL_free(text);
+        part = comma != nullptr ? comma + 2 : nullptr;
+    }
+
+    arrput(label, '\0');
+    char *made = label[0] != '\0' ? SDL_strdup(label) : nullptr;
+    arrfree(label);
+    return made;
 }
 
 SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope, const char *key, const char *function)
@@ -598,7 +793,7 @@ SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope, const char *key, cons
     }
 
     arrput(KEYS.panelBindings, binding);
-    KEYS.tablesDirty = true;
+    ECSIKeys_Changed();
 
     // two plugins that give a key in one scope are an error: neither runs, until the preset or the user's settings say which (DESIGN 7.8)
     if (ECSIKeys_Clashes(&binding))
@@ -654,7 +849,7 @@ SHUResult ECSKey_Set(const char *scope, const char *key, const ECSValue *functio
     }
 
     // the bindings point into the user's keys, so they are made again whatever the result
-    KEYS.tablesDirty = true;
+    ECSIKeys_Changed();
 
     // the tool's file wins over the file for every tool, so a key it already has is changed there; a reset takes it from both
     bool inTool = ECSISettings_HasKey(ECSISettingsLayer_Tool, scope, key);
@@ -677,7 +872,7 @@ SHUResult ECSKey_SetForTool(const char *scope, const char *key, const ECSValue *
         return SHUResult_ErrAssertion;
     }
 
-    KEYS.tablesDirty = true;
+    ECSIKeys_Changed();
     return ECSISettings_SetKey(ECSISettingsLayer_Tool, scope, key, function);
 }
 
@@ -693,5 +888,20 @@ const char *ECSKey_GetLabel(const char *keys)
     ECSILog_CheckMainThread("");
     ECSILog_Check(keys != nullptr, "");
 
-    return ECSIKeyboard_GetLabel(keys);
+    // the keys may be the label that the last call gave
+    char *label = ECSIKeys_LabelOf(keys, ECSIPlugin_GetCallingPanel());
+    SDL_free(KEYS.label);
+    KEYS.label = label;
+    return label != nullptr ? label : "";
+}
+
+const char *ECSKey_GetText(const char *text)
+{
+    ECSILog_CheckMainThread("");
+    ECSILog_Check(text != nullptr, "");
+
+    char *filled = ECSIKeys_FillText(text, ECSIPlugin_GetCallingPanel());
+    SDL_free(KEYS.text);
+    KEYS.text = filled;
+    return filled != nullptr ? filled : "";
 }

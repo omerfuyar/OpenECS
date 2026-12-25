@@ -1044,7 +1044,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
 
     // misspelt names change nothing, so they are reported once everything is registered
     ECSISettings_ReportUndeclared();
-    ECSIKeys_ReportUnknownFunctions();
+    ECSIKeys_ReportUnknownFunctions(ECSValue_GetString(ECSValue_GetTableField(APP.preset.file, "hint"), nullptr));
 
     usz fileCount = APP.definitions ? 0 : arguments->fileCount;
     char **files = APP.test ? ECSITest_GetFiles(&fileCount) : arguments->files;

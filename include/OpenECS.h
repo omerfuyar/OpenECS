@@ -352,7 +352,7 @@ typedef void (*ECSMenuClickFunction)(void *data);
 typedef struct ECSMenuEntry
 {
     const char *label;                  // what it says; nullptr for the description of its function
-    const char *keys;                   // text of keys shown at its end, such as "Ctrl+D"; nullptr for the keys bound to its function
+    const char *keys;                   // keys shown at its end, as ECSKey_GetLabel takes them, such as "Ctrl+D" or "{canvas.copy}"; nullptr for the keys bound to its function
     const char *function;               // name of a service function it runs on the menu's panel, void(handle<ecs.panel>) or void(), or nullptr
     ECSMenuClickFunction Click;         // what it runs instead, as the panel's plugin, or nullptr
     void *data;                         // passed to Click
@@ -1096,12 +1096,22 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_SetForTool(const char *scope, const char 
 OPENECS_EXPORT SHUWUR SHUResult ECSKey_ListFunctions(ECSValue *retList);
 
 /// @brief Gives keys as the user's keyboard labels them, to show them (DESIGN 7.3): on a German keyboard, "Alt+W, /" is "Alt+W, -", the key at the place of a US keyboard's /.
-/// The core shows the keys of its menus, of a plugin's menu entries and of tooltips so itself. A panel that shows keys draws again when the keyboard layout changes.
+/// The core shows the keys of its menus, of a plugin's menu entries and of tooltips so itself. A panel that shows keys draws again when a key or the keyboard layout changes.
 /// Main thread only.
-/// @param keys A key combination as its binding has it, such as "Ctrl+E", or several with ", " between them. A part that is none, such as "Click", stays as it is.
+/// @param keys A key combination as its binding has it, such as "Ctrl+E"; a function in braces, such as "{canvas.clear}", for the key that runs it now, as in ECSKey_GetText; or several with ", "
+/// between them. A function that no key runs is left out, and a part that is neither, such as "Click", stays as it is.
 /// @return The text, valid until the next call; "" after a misuse.
 /// @lua ecs.key.label
 OPENECS_EXPORT const char *ECSKey_GetLabel(const char *keys);
+
+/// @brief Puts the keys into a text that names functions in braces, to show it (DESIGN 7.3): "Press {canvas.clear} to empty it" is "Press Delete to empty it", with the key that runs the function
+/// now, wherever the preset or the user moved it, as the user's keyboard labels it. Of several keys, it is the one that the menus show for the panel whose callback runs, else one of another panel
+/// type's. {ecs.prefix} is the core prefix. A function that no key runs shows its description, in quotes; in round brackets of its own, as in "Search ({ui.find})", it goes with them. Braces around
+/// anything else stay. The core does so itself for tooltips and a preset's hint. A panel that shows keys draws again when a key or the keyboard layout changes. Main thread only.
+/// @param text The text.
+/// @return The text with the keys, valid until the next call; "" after a misuse.
+/// @lua ecs.key.text
+OPENECS_EXPORT const char *ECSKey_GetText(const char *text);
 
 /// @brief Opens a panel in the current workspace and focuses it. Any plugin may open any panel type. Main thread only. Not in a panel's or popup's Draw.
 /// @param plugin The plugin that opens the panel.
@@ -1615,14 +1625,16 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPanel_OpenMenuAt(ECSPanel panel, const ECSMen
 
 /// @brief Shows the tool's tooltip below an anchor of a shown panel, as a popup's (4.6), or above it if there is no room below, in place of any other tooltip. The
 /// core draws it, as it draws its own: a text, wrapped, and the keys that do the same, dimmed below it. It takes no pointer events. It stays until
-/// it is hidden, another shows, or its panel closes, fails or is hidden; the plugin decides when it is due and when it goes. Main thread only.
+/// it is hidden, another shows, or its panel closes, fails or is hidden; the plugin decides when it is due and when it goes. Both may name functions
+/// in braces, such as "{canvas.clear}", for the keys that run them now, as in ECSKey_GetText. Main thread only.
 /// @param panel The panel.
 /// @param x The anchor's left edge, in the panel's surface pixels; it may lie anywhere in the panel's OS window.
 /// @param y Its top.
 /// @param height Its height.
 /// @param text The text, or nullptr. The core copies it.
 /// @param keys The keys that do the same, such as "Ctrl+S", or nullptr. The core copies it.
-/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if both texts are nullptr, SHUResult_ErrNotFound if the panel is not shown, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if both texts are nullptr, SHUResult_ErrNotFound if the panel is not shown, or no key runs what the keys name and there is no text, or
+/// SHUResult_ErrAllocation.
 /// @lua panel:showTooltip
 OPENECS_EXPORT SHUWUR SHUResult ECSPanel_ShowTooltip(ECSPanel panel, f32 x, f32 y, f32 height, const char *text, const char *keys);
 
@@ -1634,7 +1646,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSPanel_ShowTooltip(ECSPanel panel, f32 x, f32 
 /// @param text The text, or nullptr. The core copies it.
 /// @param keys The keys that do the same, or nullptr. The core copies it.
 /// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if both texts are nullptr or the popup is a tooltip, SHUResult_ErrNotFound if the popup has
-/// closed or is not shown yet, or SHUResult_ErrAllocation.
+/// closed or is not shown yet, or no key runs what the keys name and there is no text, or SHUResult_ErrAllocation.
 /// @lua popup:showTooltip
 OPENECS_EXPORT SHUWUR SHUResult ECSPopup_ShowTooltip(ECSPopup popup, f32 x, f32 y, f32 height, const char *text, const char *keys);
 

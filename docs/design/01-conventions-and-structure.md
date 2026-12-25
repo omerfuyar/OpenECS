@@ -138,6 +138,7 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 | interface | Panels      | Panel types, panels, the pixels each panel draws, and the pointer's shape.                                                                                     |
 |           | Layout      | Workspaces and their layout trees: operations, tidying, sizes, focus, closed panels and saving. Each workspace keeps its keys table (7.8).                     |
 |           | Popups      | Popups, the pixels each popup draws, and its events (4.6).                                                                                                     |
+|           | Keys        | The core prefix and the keys after it, every key binding (7.4, 7.5, 7.8), and the keys in the texts that a tool shows (7.3).                                   |
 |           | Look        | What the core's own interface looks like, from the settings: its colours, sizes and font (12).                                                                 |
 |           | Window      | The OS windows and their renderers, the GPU device that these share (9.8), and finding a window by its root, its number or a point.                            |
 |           | PopupViews  | How popups show (4.6): each in a window of its own, or inside its panel's OS window.                                                                           |
@@ -151,7 +152,6 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 |           | Tooltips    | The tool's one tooltip, which the core draws for its own parts and for the plugins (4.7).                                                                      |
 |           | Clipboard   | Texts and typed data on the system's clipboard.                                                                                                                |
 |           | Dialogs     | The system's file dialogs, and the message dialogs that the core draws (7.7).                                                                                  |
-|           | Keys        | The core prefix and the keys after it, and every key binding (7.4, 7.5, 7.8).                                                                                  |
 |           | Menus       | The core's bindable functions, and the menus that offer them (6.8).                                                                                            |
 |           | Input       | SDL's input events, focus, pointer routing, key dispatch, the event of the prefix, text input.                                                                 |
 | app       | Session     | Reading presets and sessions, applying them, writing them.                                                                                                     |

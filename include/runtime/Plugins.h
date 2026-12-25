@@ -175,6 +175,9 @@ bool ECSIPlugin_TakesWork(ECSPlugin plugin);
 /// @brief Gets the plugin whose callback runs now on this thread, or nullptr for the core's own code.
 ECSPlugin ECSIPlugin_GetCalling(void);
 
+/// @brief Gets the panel whose callback, or whose popup's, runs now on this thread, also while it runs other plugins' code, or nullptr if none does.
+ECSPanel ECSIPlugin_GetCallingPanel(void);
+
 /// @brief Gets the number of a plugin's load: it grows each time the plugin's code is loaded or unloaded, so work that an earlier load sent is dropped.
 u32 ECSIPlugin_GetGeneration(ECSPlugin plugin);
 

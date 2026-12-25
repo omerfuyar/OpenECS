@@ -1,6 +1,6 @@
 #pragma once
 
-// Keys: the core prefix and the keys after it, and every key binding: the user's, the preset's and the plugins'.
+// Keys: the core prefix and the keys after it, every key binding, the user's, the preset's and the plugins', and the keys in the texts that a tool shows.
 
 #include "base/Values.h"
 
@@ -33,14 +33,17 @@ SHUWUR SHUResult ECSIKeys_SetPreset(const ECSValue *keys);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIKeys_SetWorkspace(usz index, const ECSValue *keys);
 
-/// @brief Reports the keys of every keys table that run a function its owner does not have, though the owner runs (ECSIPlugins_OwnerRuns), so a misspelt name is noticed. Call it once the session is built.
-void ECSIKeys_ReportUnknownFunctions(void);
+/// @brief Reports the keys of every keys table that run a function its owner does not have, though the owner runs (ECSIPlugins_OwnerRuns), so a misspelt name is noticed; and such names in the
+/// preset's hint. Call it once the session is built.
+/// @param hint The preset's hint, or nullptr.
+void ECSIKeys_ReportUnknownFunctions(const char *hint);
 
 /// @brief Removes the bindings a failed plugin made.
 /// @param plugin The plugin.
 void ECSIKeys_RemovePlugin(ECSPlugin plugin);
 
-/// @brief Reads every key again, as the keys that the bindings name moved. Call it when ECSIKeyboard_ReadLayout says that the user's keyboard layout changed.
+/// @brief Reads every key again, as the keys that the bindings name moved, and draws every place that shows a key again. Call it when ECSIKeyboard_ReadLayout says that the user's keyboard
+/// layout changed.
 void ECSIKeys_LayoutChanged(void);
 
 /// @brief Finds the function that a key press runs: the binding of the highest layer, and within it the most specific one (DESIGN 7.8).
@@ -71,5 +74,17 @@ char *ECSIKeys_PrefixTextOf(const char *function);
 /// @param function Name of the function.
 /// @return The text, or nullptr if no binding runs the function for the type. Free it with SDL_free.
 char *ECSIKeys_BoundTextOf(const char *panelType, const char *function);
+
+/// @brief Puts the keys into a text that names functions in braces, as ECSKey_GetText does.
+/// @param text The text.
+/// @param panel The panel that shows it, whose own keys come before those of other panel types, or nullptr.
+/// @return The text, or nullptr without memory for it. Free it with SDL_free.
+char *ECSIKeys_FillText(const char *text, ECSPanel panel);
+
+/// @brief Makes the label of keys that a plugin gives, as ECSKey_GetLabel does.
+/// @param keys The keys.
+/// @param panel The panel that shows them, whose own keys come before those of other panel types, or nullptr.
+/// @return The label, or nullptr if no key is left to show, or without memory for it. Free it with SDL_free.
+char *ECSIKeys_LabelOf(const char *keys, ECSPanel panel);
 
 #pragma endregion Declarations

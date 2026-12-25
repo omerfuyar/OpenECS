@@ -1221,15 +1221,12 @@ static void ECSIInput_LeavePanels(bool left)
     }
 }
 
-/// @brief Reads the keys that the bindings name again when the user's keyboard layout changed, and draws every place that shows a key again (DESIGN 7.3).
+/// @brief Reads the keys that the bindings name again when the user's keyboard layout changed (DESIGN 7.3).
 static void ECSIInput_ChangeLayout(void)
 {
     if (ECSIKeyboard_ReadLayout())
     {
         ECSIKeys_LayoutChanged();
-        ECSIPanels_RedrawAll();
-        ECSIPopups_RedrawAll();
-        ECSILayout_RequestFrame();
     }
 }
 

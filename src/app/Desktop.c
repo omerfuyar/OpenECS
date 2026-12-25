@@ -21,6 +21,14 @@
 #define OPENECS_PROGRAM_FILE "OpenECS"
 #endif
 
+/// @brief Gets what the system's launcher says of a tool: its preset's hint. One that names functions in braces is left out, as only the running tool knows their keys.
+/// @return The text, valid while the information is, or nullptr.
+static const char *ECSIDesktop_GetComment(const ECSIPresetInfo *info)
+{
+    const char *hint = ECSValue_GetString(ECSValue_GetTableField(info->file, "hint"), nullptr);
+    return hint != nullptr && SDL_strchr(hint, '{') == nullptr ? hint : nullptr;
+}
+
 #if !defined(SDL_PLATFORM_WINDOWS)
 /// @brief Finds the path of a tool's desktop entry: $XDG_DATA_HOME/applications/<app id>.desktop, or ~/.local/share/applications/ if the variable is not set.
 /// @return The path, or nullptr if neither the variable nor HOME is set. Free it with SDL_free.
@@ -312,8 +320,8 @@ static HRESULT ECSIDesktop_WriteShortcut(const char *path, const char *presetPat
         return E_OUTOFMEMORY;
     }
 
-    const char *hint = ECSValue_GetString(ECSValue_GetTableField(info->file, "hint"), "");
-    wchar_t *texts[] = {ECSIDesktop_Wide(program), ECSIDesktop_Wide(arguments), ECSIDesktop_Wide(hint), ECSIDesktop_Wide(SDL_GetBasePath()), ECSIDesktop_Wide(path), icon == nullptr ? nullptr : ECSIDesktop_Wide(icon)};
+    const char *comment = ECSIDesktop_GetComment(info);
+    wchar_t *texts[] = {ECSIDesktop_Wide(program), ECSIDesktop_Wide(arguments), ECSIDesktop_Wide(comment != nullptr ? comment : ""), ECSIDesktop_Wide(SDL_GetBasePath()), ECSIDesktop_Wide(path), icon == nullptr ? nullptr : ECSIDesktop_Wide(icon)};
     IShellLinkW *link = nullptr;
     IPersistFile *file = nullptr;
     HRESULT result = texts[0] == nullptr || texts[1] == nullptr || texts[2] == nullptr || texts[3] == nullptr || texts[4] == nullptr ? E_OUTOFMEMORY : S_OK;
@@ -610,7 +618,7 @@ SHUResult ECSIDesktop_Install(const ECSIPresetInfo *info, const char *presetPath
 
     ECSIDesktop_AddLine(&entry, "Type", "Application");
     ECSIDesktop_AddLine(&entry, "Name", info->appName);
-    ECSIDesktop_AddLine(&entry, "Comment", ECSValue_GetString(ECSValue_GetTableField(info->file, "hint"), nullptr));
+    ECSIDesktop_AddLine(&entry, "Comment", ECSIDesktop_GetComment(info));
     ECSIDesktop_AddLine(&entry, "Icon", icon);
     ECSIDesktop_AddLine(&entry, "Exec", exec);
     ECSIDesktop_AddLine(&entry, "StartupWMClass", info->appID);

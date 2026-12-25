@@ -34,11 +34,6 @@ bool ECSIKeyboard_IsSame(const ECSIKey *first, const ECSIKey *second);
 /// @param retText The text, cut to its size.
 void ECSIKeyboard_Write(const ECSIKey *key, SHUSlice retText);
 
-/// @brief Gives keys as the user's keyboard labels them, for showing them: a key combination, or several with ", " between them, such as "Alt+W, X".
-/// @param keys The keys as text. A part that is not a key combination, such as "Click", stays as it is.
-/// @return The text, valid until the next call.
-const char *ECSIKeyboard_GetLabel(const char *keys);
-
 /// @brief Reads what each key of the user's layout types. The first key read does it too; call it once SDL's video starts, and when the system says that the layout changed.
 /// @return true if a key types another character than before.
 bool ECSIKeyboard_ReadLayout(void);

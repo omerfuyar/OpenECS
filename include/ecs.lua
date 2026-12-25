@@ -294,7 +294,7 @@ function Panel:openPopup(desc) end
 ---@field label? string What it says; the description of the function it runs if missing.
 ---@field run? string The name of a service function it runs on the menu's panel, void(handle<ecs.panel>) or void(). It shows the keys bound to it, and is dimmed, with why in its tooltip, when it cannot run now.
 ---@field onClick? fun() What it runs instead, after the menu closes.
----@field keys? string Text of keys shown at its end, such as "Ctrl+D"; the keys bound to its function if missing.
+---@field keys? string Keys shown at its end, as ecs.key.label takes them, such as "Ctrl+D" or "{canvas.copy}"; the keys bound to its function if missing.
 ---@field tooltip? string Shown when the pointer rests on it, such as why it cannot be used now.
 ---@field enabled? boolean false shows it dimmed, and it runs nothing; true if missing.
 ---@field checked? boolean true: it is on, and shows a mark in place of its keys.
@@ -323,13 +323,14 @@ function Panel:openMenuAt(entries, x, y) end
 
 ---Shows the tool's tooltip below an anchor of the shown panel, as a popup's, or above it if there is no room below, in place of any other tooltip. The core
 ---draws it, as it draws its own: the text, wrapped, and the keys that do the same, dimmed below it. It takes no pointer events. It stays until it
----is hidden, another shows, or the panel closes, fails or is hidden; the plugin decides when it is due and when it goes.
+---is hidden, another shows, or the panel closes, fails or is hidden; the plugin decides when it is due and when it goes. Both may name functions in
+---braces, such as "{canvas.clear}", for the keys that run them now, as in ecs.key.text.
 ---@param x number The anchor's left edge, in the panel's surface pixels; it may lie anywhere in the panel's OS window.
 ---@param y number Its top.
 ---@param height number Its height.
 ---@param text? string The text.
 ---@param keys? string The keys that do the same, such as "Ctrl+S". A tooltip without text and keys is a misuse (ecs.check).
----@return boolean shown false if the panel is not shown.
+---@return boolean shown false if the panel is not shown, or no key runs what the keys name and there is no text.
 function Panel:showTooltip(x, y, height, text, keys) end
 
 ---Hides the tool's tooltip, if the panel or one of its popups showed it.
@@ -411,7 +412,7 @@ function Popup:openPopup(desc) end
 ---@param height number Its height.
 ---@param text? string The text.
 ---@param keys? string The keys that do the same.
----@return boolean shown false if the popup has closed or is not shown yet.
+---@return boolean shown false if the popup has closed or is not shown yet, or no key runs what the keys name and there is no text.
 function Popup:showTooltip(x, y, height, text, keys) end
 
 ---Hides the tool's tooltip, if this popup showed it. It also goes when the popup closes.
@@ -901,11 +902,20 @@ function ecs.key.setForTool(scope, key, functionName) end
 function ecs.key.functions() end
 
 ---Gives keys as the user's keyboard labels them, to show them (DESIGN 7.3): on a German keyboard, "Alt+W, /" is "Alt+W, -", the key at the place of a US
----keyboard's /. The core shows the keys of its menus, of a plugin's menu entries and of tooltips so itself. A panel that shows keys draws again when the
----keyboard layout changes.
----@param keys string A key combination as its binding has it, such as "Ctrl+E", or several with ", " between them. A part that is none, such as "Click", stays as it is.
+---keyboard's /. The core shows the keys of its menus, of a plugin's menu entries and of tooltips so itself. A panel that shows keys draws again when a key
+---or the keyboard layout changes.
+---@param keys string A key combination as its binding has it, such as "Ctrl+E"; a function in braces, such as "{canvas.clear}", for the key that runs it now, as in ecs.key.text; or several with ", " between them. A function that no key runs is left out, and a part that is neither, such as "Click", stays as it is.
 ---@return string label
 function ecs.key.label(keys) end
+
+---Puts the keys into a text that names functions in braces, to show it (DESIGN 7.3): "Press {canvas.clear} to empty it" is "Press Delete to empty it", with
+---the key that runs the function now, wherever the preset or the user moved it, as the user's keyboard labels it. Of several keys, it is the one that the
+---menus show for the panel whose callback runs, else one of another panel type's. {ecs.prefix} is the core prefix. A function that no key runs shows its
+---description, in quotes; in round brackets of its own, as in "Search ({ui.find})", it goes with them. Braces around anything else stay. The core does so
+---itself for tooltips and a preset's hint. A panel that shows keys draws again when a key or the keyboard layout changes.
+---@param text string
+---@return string filled The text with the keys.
+function ecs.key.text(text) end
 
 -- Events
 
@@ -1210,7 +1220,7 @@ function ecs.dialog.showMessage(title, message, buttons) end
 ---@field keys? ecs.Keys Keys for the whole tool.
 ---@field menus? string[] The menus of the title bar, in order, such as { "File", "Edit", "Panel", "Window" }: the plugins add their items to them with ecs.menu.add, and a menu without items is left out. { "File", "Panel", "Window" } if missing.
 ---@field listed? boolean false leaves the preset out of the list of presets.
----@field hint? string What to try first, such as keys to press; the title bar that OpenECS draws shows it after the tool's name.
+---@field hint? string What to try first; the title bar that OpenECS draws shows it after the tool's name. It names a function in braces for the key that runs it now, as in "{panels.open} opens another panel", and {ecs.prefix} for the core prefix.
 ---@field workspaces ecs.WorkspaceDesc[]
 
 ---A session, which OpenECS writes: a preset with the state it was saved in.

@@ -1699,6 +1699,19 @@ ECSPlugin ECSIPlugin_GetCalling(void)
     return PLUGINS_THREAD.callback != nullptr ? PLUGINS_THREAD.callback->plugin : nullptr;
 }
 
+ECSPanel ECSIPlugin_GetCallingPanel(void)
+{
+    // a function that a panel's callback calls, such as another plugin's service, may be a callback of its own inside it
+    const ECSICallback *callback = PLUGINS_THREAD.callback;
+
+    while (callback != nullptr && callback->panel == nullptr)
+    {
+        callback = callback->outer;
+    }
+
+    return callback != nullptr ? callback->panel : nullptr;
+}
+
 void ECSIPlugin_Enter(ECSICallback *callback, ECSPlugin plugin, ECSPanel panel, ECSICallbackType type)
 {
     SDL_assert(callback != nullptr);

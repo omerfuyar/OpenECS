@@ -152,7 +152,7 @@ return {
 - `menus` names the title bar's menus, in their order (6.11); the plugins fill them (4.7). Without it, they are File, Panel and Window.
 - OpenECS reads formats 1 to 5, and writes format 5. Format 2 adds `app.categories` and `app.mimeTypes`, format 3 adds `enabled` and `disabled`, format 4 adds `preset`, and format 5 adds `menus`. The presets of the standard plugins and the examples name the format that OpenECS writes, as people copy them.
 - A preset with `listed = false` is left out of the list of presets (13.7), as the launcher's own preset is.
-- A preset's `hint` tells a new user what to try first, such as the keys to press. The title bar that OpenECS draws (6.11) shows it after the tool's menus and buttons, in dim text; one that does not fit slides. With the system's title bar, it does not show. A session takes it from its preset, as it takes the preset's other fields (13.5).
+- A preset's `hint` tells a new user what to try first, such as the keys to press. It names a function in braces for its key, as in `"{panels.open} opens another panel"`, so it stays right when the user moves the key (7.3). The title bar that OpenECS draws (6.11) shows it after the tool's menus and buttons, in dim text; one that does not fit slides. With the system's title bar, it does not show. A session takes it from its preset, as it takes the preset's other fields (13.5).
 
 ### 13.3 Applying a session
 
@@ -254,7 +254,7 @@ When the command line names no preset and no session, OpenECS starts with the fi
   | Key              | From the preset                                                                                                |
   | ---------------- | -------------------------------------------------------------------------------------------------------------- |
   | `Name`           | `app.name`                                                                                                     |
-  | `Comment`        | `hint`, if it has one                                                                                          |
+  | `Comment`        | `hint`, if it has one that names no function in braces: only the running tool knows their keys (7.3)           |
   | `Icon`           | the full path of `app.icon`, if it has one                                                                     |
   | `Exec`           | the full path of the program, `--preset` with the preset's name, or its full path if a path named it, and `%F` |
   | `StartupWMClass` | `app.id`, so the launcher matches the tool's windows to its entry                                              |
@@ -262,7 +262,7 @@ When the command line names no preset and no session, OpenECS starts with the fi
   | `MimeType`       | `app.mimeTypes`, such as `{ "image/png" }`                                                                     |
 
 - A preset that its name finds is named by it, as in a session (13.4), so it stays found when the program moves; the entry names the program by its full path, which the next start writes again.
-- On Windows, `--install` writes a shortcut in the Start menu's programs, `<app name>.lnk`, without the characters a file name cannot hold. It runs the program with `--preset` as `Exec` does, starts in the program's folder, and has the hint as its description and `app.id` as its AppUserModelID. The program gives itself the same id when it starts, so the taskbar groups the tool's windows under the shortcut, as SDL's notifications use that id too.
+- On Windows, `--install` writes a shortcut in the Start menu's programs, `<app name>.lnk`, without the characters a file name cannot hold. It runs the program with `--preset` as `Exec` does, starts in the program's folder, and has the hint as its description, as `Comment` has it, and `app.id` as its AppUserModelID. The program gives itself the same id when it starts, so the taskbar groups the tool's windows under the shortcut, as SDL's notifications use that id too.
 - A PNG `app.icon` becomes the icon file `%LOCALAPPDATA%\OpenECS\icons\<app id>.ico`, which holds the PNG as it is, as shortcuts take no PNG; another kind of image leaves the tool without an icon.
 - For "Open with", it registers the class `OpenECS.<app id>` in the user's classes in the registry, whose command opens a file with the tool, and adds the class to the `OpenWithProgids` of each file extension whose content type in the registry is one of `app.mimeTypes`, such as `.jpg` and `.jpeg` for `image/jpeg`.
 - `--uninstall` removes the shortcut, the class, its places in "Open with" and the icon file.

@@ -1325,6 +1325,15 @@ static int ECSITest_TitleBar(lua_State *state)
     return 1;
 }
 
+/// @brief test.hint(): the preset's hint as the title bar shows it, with the keys of the functions that it names, or nil when it has none.
+static int ECSITest_Hint(lua_State *state)
+{
+    // the hint takes its keys when a frame is due
+    ECSIMenus_UpdateTitleBar();
+    lua_pushstring(state, ECSITitleBar_GetHint());
+    return 1;
+}
+
 /// @brief test.icon(): the size of the icon that the core gave the chosen OS window, width and height, or nil when it gave none.
 static int ECSITest_Icon(lua_State *state)
 {
@@ -1439,6 +1448,7 @@ static const luaL_Reg OPENECS_TEST_FUNCTIONS[] = {
     {"dialog", ECSITest_Dialog},
     {"window", ECSITest_Window},
     {"titleBar", ECSITest_TitleBar},
+    {"hint", ECSITest_Hint},
     {"icon", ECSITest_Icon},
     {"close", ECSITest_Close},
     {"screenshot", ECSITest_Screenshot},

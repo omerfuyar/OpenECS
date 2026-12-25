@@ -20,7 +20,6 @@ static struct
     bool read;                     // the layout was read
     u32 codes[SDL_SCANCODE_COUNT]; // the code that the events of the key at each place have, by its scancode
     ECSIKeyboardKey *keys;         // stb_ds array of the keys that type a character
-    char *label;                   // the last text that ECSIKeyboard_GetLabel gave
 
     // stb_ds hash map: what keys type in a test, in place of the layout's characters
     struct
@@ -173,44 +172,6 @@ void ECSIKeyboard_Write(const ECSIKey *key, SHUSlice retText)
                  (key->modifiers & ECSModifier_Alt) != 0 ? "Alt+" : "", (key->modifiers & ECSModifier_Super) != 0 ? "Super+" : "", name);
 }
 
-const char *ECSIKeyboard_GetLabel(const char *keys)
-{
-    SDL_assert(keys != nullptr);
-
-    char *label = SDL_strdup("");
-
-    for (const char *part = keys; part != nullptr && label != nullptr;)
-    {
-        const char *comma = SDL_strstr(part, ", ");
-        char *text = SDL_strndup(part, comma != nullptr ? (usz)(comma - part) : SDL_strlen(part));
-        char combination[128] = "";
-        ECSIKey key = {0};
-
-        if (text != nullptr && !ECSIKeyboard_Read(text, &key))
-        {
-            ECSIKeyboard_Write(&key, cs(combination, sizeof(combination)));
-        }
-
-        char *longer = nullptr;
-
-        if (text == nullptr || SDL_asprintf(&longer, "%s%s%s", label, combination[0] != '\0' ? combination : text, comma != nullptr ? ", " : "") < 0)
-        {
-            longer = nullptr;
-        }
-
-        SDL_free(text);
-        SDL_free(label);
-        label = longer;
-        part = comma != nullptr ? comma + 2 : nullptr;
-    }
-
-    SDL_free(KEYBOARD.label);
-    KEYBOARD.label = label;
-
-    // without memory for it, the keys as they were written still say which they are
-    return label != nullptr ? label : keys;
-}
-
 bool ECSIKeyboard_ReadLayout(void)
 {
     u32 codes[SDL_SCANCODE_COUNT] = {0};
@@ -267,6 +228,5 @@ void ECSIKeyboard_Terminate(void)
 {
     ECSIKeyboard_FreeKeys();
     hmfree(KEYBOARD.replaced);
-    SDL_free(KEYBOARD.label);
     SDL_zero(KEYBOARD);
 }

@@ -1468,6 +1468,12 @@ static int ECSIBindings_KeyLabel(lua_State *state)
     return 1;
 }
 
+static int ECSIBindings_KeyText(lua_State *state)
+{
+    lua_pushstring(state, ECSKey_GetText(ECSILua_CheckString(state, 1)));
+    return 1;
+}
+
 static const luaL_Reg OPENECS_BINDINGS_KEY[] = {
     {"bind", ECSIBindings_KeyBind},
     {"list", ECSIBindings_KeyList},
@@ -1475,6 +1481,7 @@ static const luaL_Reg OPENECS_BINDINGS_KEY[] = {
     {"setForTool", ECSIBindings_KeySetForTool},
     {"functions", ECSIBindings_KeyFunctions},
     {"label", ECSIBindings_KeyLabel},
+    {"text", ECSIBindings_KeyText},
     {nullptr, nullptr},
 };
 
