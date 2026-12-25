@@ -186,7 +186,7 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 
 1. Ask about unsaved work (4.5). The user may cancel.
 2. Save the session for the next start (13.4).
-3. Destroy the panels, then the objects of handles (10.6).
+3. Tell who asked for a file dialog that is still open that nothing was chosen (7.7). Destroy the panels, then the objects of handles (10.6).
 4. Stop the background work (3.3): running work finishes, waiting work is dropped, and their `done` functions run. Then the calls of offered functions that have not ended end with an error (10.12).
 5. Destroy the plugins in reverse load order: each plugin's `Destroy` function runs (9.4). Timers, events and the functions of other plugins still work then.
 6. Stop the Lua workers (3.4) and wait for their threads. Forget the handles that plugins made while they shut down, and free the services.

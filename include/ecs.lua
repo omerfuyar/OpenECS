@@ -1128,7 +1128,7 @@ ecs.dialog = {}
 
 ---Shows a file dialog. done gets the chosen paths, or nil if the user cancelled.
 ---@param desc ecs.DialogDesc The dialog's type, filters, start location and whether it takes many.
----@param done fun(files: string[]?) Gets the chosen paths, or nil if the user cancelled, on the main thread.
+---@param done fun(files: string[]?) Gets the chosen paths on the main thread, or nil if the user cancelled, the dialog failed, or the plugin's code stops while the dialog is open.
 ---@return true|nil ok true if the dialog is shown.
 ---@return string? message Why the dialog is not shown.
 function ecs.dialog.show(desc, done) end
