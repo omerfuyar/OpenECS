@@ -32,12 +32,11 @@ struct ECSINode
     ECSINode **children; // stb_ds array
 
     // group; its tab row's fields belong to the window
-    ECSPanel *panels;    // stb_ds array
-    usz shown;           // index of the panel shown
-    bool locked;         // its panels cannot be moved or closed, and it accepts no dropped panels
-    f32 tabScroll;       // how far the tab row is scrolled, in layout units
-    f32 tabsWidth;       // width of all its tabs together, measured in the last frame
-    ECSPanel scrolledTo; // the shown panel whose tab was last scrolled into view
+    ECSPanel *panels; // stb_ds array
+    usz shown;        // index of the panel shown
+    bool locked;      // its panels cannot be moved or closed, and it accepts no dropped panels
+    f32 tabScroll;    // how far the tab row is scrolled, in layout units
+    f32 tabsWidth;    // width of all its tabs together, measured in the last frame
 };
 
 /// @brief The layout of one OS window: the main window, or a pop-out window (DESIGN 6.1).
