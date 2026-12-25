@@ -1230,6 +1230,16 @@ OPENECS_EXPORT SHUWUR SHUResult ECSSession_ListPresets(ECSValue *retList);
 /// @lua ecs.app.openURL
 OPENECS_EXPORT SHUWUR SHUResult ECSApp_OpenURL(const char *url);
 
+/// @brief Gives the tool's name, as its preset gives it to users, such as "Paint": for a plugin that serves any tool and says which it runs in. Main thread only.
+/// @return The name. The core owns it until the tool ends.
+/// @lua none: the field ecs.app.name
+OPENECS_EXPORT const char *ECSApp_GetName(void);
+
+/// @brief Gives the tool's version, its preset's, such as "1.2.0". Main thread only.
+/// @return The version. The core owns it until the tool ends.
+/// @lua none: the field ecs.app.version
+OPENECS_EXPORT const char *ECSApp_GetVersion(void);
+
 /// @brief Tells whether OpenECS runs fresh, started with --fresh (DESIGN 13.6): its folder is an empty temporary one, removed at quit, so nothing of the user's is read
 /// and nothing the run keeps lasts. A plugin that keeps files of its own elsewhere, such as in a project, neither reads nor writes them in a fresh run.
 /// Main thread only.

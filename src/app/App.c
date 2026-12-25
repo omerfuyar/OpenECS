@@ -620,6 +620,12 @@ static bool ECSIApp_SetAside(const char *name, const char *version)
     return done;
 }
 
+/// @brief Gives the version of the tool, which its preset has to name.
+static const char *ECSIApp_GetVersion(void)
+{
+    return ECSValue_GetString(ECSValue_GetTableField(APP.preset.file, "version"), "0");
+}
+
 /// @brief Compares the version of the tool that wrote its last session with the version of the tool now (DESIGN 13.4). On a new version, the tool
 /// starts its layout from its preset, and asks once whether to keep the user's settings of the tool; the settings for every tool are kept. The last
 /// session, and the tool's settings that the user does not keep, are set aside with the old version in their names. Called before the settings are read.
@@ -635,7 +641,7 @@ static void ECSIApp_CheckVersion(void)
     ECSIPresetInfo info = {0};
     SHUResult result = ECSISession_ReadInfo(APP.lastSession, &info);
     const char *saved = ECSValue_GetString(ECSValue_GetTableField(info.file, "version"), "0");
-    const char *current = ECSValue_GetString(ECSValue_GetTableField(APP.preset.file, "version"), "0");
+    const char *current = ECSIApp_GetVersion();
 
     if (result || SDL_strcmp(saved, current) == 0)
     {
@@ -1167,6 +1173,20 @@ int ECSIApp_Clean(const ECSIArguments *arguments)
     ECSISanitizers_CheckLeaks();
     ECSIApp_QuitSDL();
     return removed ? 0 : 1;
+}
+
+const char *ECSApp_GetName(void)
+{
+    ECSILog_CheckMainThread("");
+
+    return APP.preset.appName;
+}
+
+const char *ECSApp_GetVersion(void)
+{
+    ECSILog_CheckMainThread("");
+
+    return ECSIApp_GetVersion();
 }
 
 bool ECSApp_IsFresh(void)

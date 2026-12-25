@@ -675,6 +675,8 @@ function ecs.workspace.switch(number) end
 -- App
 
 ---@class ecs.app
+---@field name string The tool's name, as its preset gives it to users, such as "Paint": for a plugin that serves any tool and says which it runs in.
+---@field version string The tool's version, its preset's, such as "1.2.0".
 ---@field menu fun() Opens the title bar's menus, the tool's menu: their first one, where Left and Right go to the others; or, when the title bar does not show them all, one menu with them as submenus near the focused panel. Keys can run it.
 ecs.app = {}
 

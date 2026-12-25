@@ -375,13 +375,14 @@ Every call from the core into Lua is a protected call. A caught error becomes an
 | `ecs.plugin`                  | the plugin's own name, version and folder        |
 | `ecs.plugins`                 | list, enable, disable and reload plugins (9.10)  |
 | `ecs.profile`                 | where the time went (3.5)                        |
-| `ecs.app`                     | the tool's menus (6.8), and quitting             |
+| `ecs.app`                     | the tool's name, version and menus, and quitting |
 | `ecs.clipboard`, `ecs.dialog` | clipboard and dialogs                            |
 | `ecs.path`                    | full paths and the tool's data folder (16)       |
 | `ecs.log`                     | `debug`, `info`, `warn` and `error`              |
 | `ecs.fail`, `ecs.check`       | a service's failure and a check of misuse (10.8) |
 
 - `ecs.plugin` holds the plugin's `name`, `version` and `folder`, and `register(desc)`, which describes the plugin's own life (9.4). The `folder` is the full path of the folder the plugin was loaded from, ending with a separator, so the plugin finds its own files, such as images. In C: `ECSPlugin_GetFolder(plugin)`.
+- `ecs.app` holds the tool's `name` and `version`, which its preset gives (13.1), so a plugin that serves any tool can say which one it runs in. In C: `ECSApp_GetName()` and `ECSApp_GetVersion()`.
 
 ### 11.4 Panels in Lua
 
