@@ -1082,6 +1082,22 @@ static int ECSIBindings_SessionListPresets(lua_State *state)
     return ECSIBindings_PushFilled(state, ECSSession_ListPresets);
 }
 
+static int ECSIBindings_SessionForgetPreset(lua_State *state)
+{
+    const char *nameOrPath = ECSILua_CheckString(state, 1);
+    SHUResult result = ECSSession_ForgetPreset(nameOrPath);
+
+    if (result)
+    {
+        lua_pushnil(state);
+        lua_pushfstring(state, "the preset '%s' is not forgotten (%s)", nameOrPath, result == SHUResult_ErrNotFound ? "it was not opened" : SHUResult_String(result));
+        return 2;
+    }
+
+    lua_pushboolean(state, true);
+    return 1;
+}
+
 #pragma region Plugins
 
 static int ECSIBindings_PluginsList(lua_State *state)
@@ -1158,6 +1174,7 @@ static const luaL_Reg OPENECS_BINDINGS_SESSION[] = {
     {"open", ECSIBindings_SessionOpen},
     {"openPreset", ECSIBindings_SessionOpenPreset},
     {"listPresets", ECSIBindings_SessionListPresets},
+    {"forgetPreset", ECSIBindings_SessionForgetPreset},
     {nullptr, nullptr},
 };
 

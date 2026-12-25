@@ -158,6 +158,7 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 |           | Menus       | The core's bindable functions, and the menus that offer them (6.8).                                                                                            |
 |           | Input       | SDL's input events, focus, pointer routing, key dispatch, the event of the prefix, text input.                                                                 |
 | app       | Session     | Reading presets and sessions, applying them, writing them.                                                                                                     |
+|           | Presets     | The list of presets, and which of them were opened, and when (13.7).                                                                                           |
 |           | Desktop     | The tools' entries in the system's application launcher (13.9).                                                                                                |
 |           | Workers     | Lua scripts on threads of their own, and the messages between them and the main thread (3.4).                                                                  |
 |           | Bindings    | The `ecs` module: the plugin interface for Lua plugins (11.3).                                                                                                 |

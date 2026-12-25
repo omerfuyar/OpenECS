@@ -2,6 +2,7 @@
 #include "app/Bindings.h"
 #include "app/Calls.h"
 #include "app/Desktop.h"
+#include "app/Presets.h"
 #include "app/Session.h"
 #include "app/Test.h"
 #include "app/Workers.h"
@@ -62,6 +63,9 @@
 #define OPENECS_TOOLS_FOLDER "tools/"
 #define OPENECS_DATA_FOLDER "data/"
 
+/// @brief The file in OpenECS's folder that holds the presets that were opened, and when (DESIGN 13.7).
+#define OPENECS_OPENED_FILE "opened.lua"
+
 /// @brief The user's settings file for one tool, in its folder; one of another version that the user sets aside is renamed settings-<version>.lua.
 #define OPENECS_TOOL_SETTINGS_FILE "settings"
 
@@ -78,11 +82,10 @@ static struct
     char *presetPath;
     char *sessionPath;       // nullptr when OpenECS starts from the preset
     char *joinedPreset;      // the preset that the session takes its menus, keys and settings from again (DESIGN 13.5), or nullptr
-    char *savedPreset;       // how a saved session names the preset: a name, or an absolute path; nullptr when the session does not know its preset
+    char *savedPreset;       // how a saved session names the preset: a name, or a full path; nullptr when the session does not know its preset
     char *lastSession;       // where the session is saved on quit, in the tool's folder, or nullptr if there is none
     char *folder;            // OpenECS's folder: the user's settings, presets and plugins, the log and the tools' folders; nullptr if there is none, as in a test
     char *presetsFolder;     // the user's presets, or nullptr if there is no folder for OpenECS
-    char *toolsFolder;       // the tools' folders, or nullptr if there is no folder for OpenECS
     char *toolFolder;        // the tool's folder: its settings, its last session and its data; nullptr if there is none
     bool test;               // true when the program runs a test: no user files, no last session, nothing saved
     bool headless;           // true without windows and panels, for --headless and --definitions: no log file and no last session either (DESIGN 13.6)
@@ -543,15 +546,14 @@ static bool ECSIApp_CheckLastSession(void)
     return !result;
 }
 
-/// @brief Finds OpenECS's folder, opens the log file in it and finds the folders of the user's presets and of the tools (DESIGN 16).
-/// A test has no folders of the user; its presets and tools fields name the folders that stand for them. A headless run, which may run beside the
-/// user's tool, leaves the log file to it.
+/// @brief Finds OpenECS's folder, opens the log file in it and finds the folder of the user's presets (DESIGN 16).
+/// A test has no folders of the user; its presets field names the one that stands for theirs. A headless run, which may run beside the user's tool,
+/// leaves the log file to it.
 static void ECSIApp_FindUserFolders(void)
 {
     if (APP.test)
     {
         APP.presetsFolder = ECSITest_GetPresetsFolder() == nullptr ? nullptr : SDL_strdup(ECSITest_GetPresetsFolder());
-        APP.toolsFolder = ECSITest_GetToolsFolder() == nullptr ? nullptr : SDL_strdup(ECSITest_GetToolsFolder());
         return;
     }
 
@@ -573,10 +575,25 @@ static void ECSIApp_FindUserFolders(void)
         APP.logFile = logPath;
     }
 
-    if (APP.folder != nullptr && (SDL_asprintf(&APP.presetsFolder, "%s%s", APP.folder, OPENECS_PRESETS_FOLDER) < 0 || SDL_asprintf(&APP.toolsFolder, "%s%s", APP.folder, OPENECS_TOOLS_FOLDER) < 0))
+    if (APP.folder != nullptr && SDL_asprintf(&APP.presetsFolder, "%s%s", APP.folder, OPENECS_PRESETS_FOLDER) < 0)
     {
         ECSIApp_ExitOnFailure(SHUResult_ErrAllocation, "finding OpenECS's folder", nullptr);
     }
+}
+
+/// @brief Starts the list of presets, with the file that holds those that were opened, or a test's own.
+static SHUResult ECSIApp_StartPresets(void)
+{
+    char *openedFile = nullptr;
+
+    if (APP.folder != nullptr && SDL_asprintf(&openedFile, "%s%s", APP.folder, OPENECS_OPENED_FILE) < 0)
+    {
+        return SHUResult_ErrAllocation;
+    }
+
+    SHUResult result = ECSIPresets_Initialize(APP.presetsFolder, openedFile, APP.test ? ECSITest_GetOpened() : nullptr);
+    SDL_free(openedFile);
+    return result;
 }
 
 /// @brief Finds the tool's folder, by its app id, once its identity is known: its last session, its settings and its data folder, which
@@ -605,7 +622,7 @@ static void ECSIApp_FindToolFolder(void)
     }
 
     APP.toolFolder = toolFolder;
-    APP.lastSession = ECSISession_GetLastPath(APP.toolsFolder, APP.preset.appID);
+    APP.lastSession = ECSISession_GetLastPath(APP.toolFolder);
 }
 
 /// @brief Renames a file of the tool's folder aside, with the version it belongs to in its name, such as settings-0.1.0.lua.
@@ -1046,8 +1063,9 @@ void ECSIApp_Start(const ECSIArguments *arguments)
 
     // the layout is reset from the preset, or from the session the command line or the test named
     const char *origin = session != nullptr ? session : APP.presetPath;
-    ECSISessionFolders folders = {.presets = APP.presetsFolder, .tools = APP.toolsFolder, .origin = origin, .preset = APP.savedPreset};
+    ECSISessionFolders folders = {.presets = APP.presetsFolder, .origin = origin, .preset = APP.savedPreset};
     ECSIApp_ExitOnFailure(ECSISession_Initialize(&folders, !APP.test && !APP.headless), "registering the session functions", nullptr);
+    ECSIApp_ExitOnFailure(ECSIApp_StartPresets(), "preparing the list of presets", nullptr);
     ECSIApp_ExitOnFailure(ECSIServices_RegisterCore("ecs.app.toggleLauncher", (ECSFunction)ECSIApp_ToggleLauncher, "void()", "Add to launcher"), "registering the core's functions", nullptr);
     ECSIApp_ExitOnFailure(ECSIMenus_SetLabelOf("ecs.app.toggleLauncher", ECSIApp_LauncherLabel), "registering the core's functions", nullptr);
     ECSIApp_RefreshLauncher();
@@ -1060,6 +1078,12 @@ void ECSIApp_Start(const ECSIArguments *arguments)
 
     ECSIApp_LoadPlugins(&APP.preset);
     ECSIApp_ExitOnFailure(ECSISession_Apply(sourcePath, &APP.preset), "building the layout", nullptr);
+
+    // the tool has started, so the launcher finds it again; a headless run, such as a script's, is no use of the user's
+    if (!APP.headless && APP.savedPreset != nullptr && ECSValue_GetBool(ECSValue_GetTableField(APP.preset.file, "listed"), true))
+    {
+        ECSIPresets_Note(APP.savedPreset);
+    }
 
     // misspelt names change nothing, so they are reported once everything is registered
     ECSISettings_ReportUndeclared();
@@ -1100,7 +1124,6 @@ int ECSIApp_Install(const ECSIArguments *arguments)
     SDL_free(APP.folder);
     SDL_free(APP.presetsFolder);
     SDL_free(APP.logFile);
-    SDL_free(APP.toolsFolder);
     ECSILua_Terminate();
     ECSISanitizers_CheckLeaks();
     ECSIApp_QuitSDL();
@@ -1159,9 +1182,12 @@ int ECSIApp_Clean(const ECSIArguments *arguments)
         }
     }
 
-    // the entries first, since the user's presets that name them are in the folder
+    // the entries first, since the user's presets, and the list of those that were opened, which name them are in the folder
     char *presets = nullptr;
-    SHUResult result = SDL_GetBasePath() == nullptr || SDL_asprintf(&presets, "%s%s", folder, OPENECS_PRESETS_FOLDER) < 0 ? SHUResult_ErrAllocation : ECSILua_Initialize();
+    char *opened = nullptr;
+    bool named = SDL_GetBasePath() != nullptr && SDL_asprintf(&presets, "%s%s", folder, OPENECS_PRESETS_FOLDER) >= 0 && SDL_asprintf(&opened, "%s%s", folder, OPENECS_OPENED_FILE) >= 0;
+    SHUResult result = named ? ECSILua_Initialize() : SHUResult_ErrAllocation;
+    result = result ? result : ECSIPresets_Initialize(presets, opened, nullptr);
     usz entries = result ? 0 : ECSIDesktop_RemoveAll(presets);
     bool removed = !result && ECSIPath_RemoveTree(folder);
 
@@ -1174,6 +1200,8 @@ int ECSIApp_Clean(const ECSIArguments *arguments)
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "OpenECS is not cleaned: '%s' is not removed (%s).", folder, result ? SHUResult_String(result) : "a file stays");
     }
 
+    ECSIPresets_Terminate();
+    SDL_free(opened);
     SDL_free(presets);
     SDL_free(folder);
 
@@ -1828,6 +1856,7 @@ ECSIRestart ECSIApp_Stop(void)
     ECSIRestart restart = {.option = ECSISession_GetNextOption(), .fresh = APP.fresh};
     restart.path = ECSISession_GetNext() == nullptr ? nullptr : SDL_strdup(ECSISession_GetNext());
     ECSISession_Terminate();
+    ECSIPresets_Terminate();
     ECSISession_FreeInfo(&APP.preset);
     SDL_free(APP.presetPath);
     SDL_free(APP.sessionPath);
@@ -1844,7 +1873,6 @@ ECSIRestart ECSIApp_Stop(void)
 
     SDL_free(APP.folder);
     SDL_free(APP.presetsFolder);
-    SDL_free(APP.toolsFolder);
     SDL_free(APP.toolFolder);
     SDL_free(APP.userPlugins);
     SDL_free(APP.logFile);

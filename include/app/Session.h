@@ -21,9 +21,8 @@ typedef struct ECSIPresetInfo
 typedef struct ECSISessionFolders
 {
     const char *presets; // the user's presets
-    const char *tools;   // the folder of the tools' folders, tools/ in OpenECS's folder, which hold each tool's last session
     const char *origin;  // the preset, or the session the command line named, that ecs.layout.reset builds the layout from
-    const char *preset;  // how a saved session names its preset: a name, or an absolute path; nullptr when the session does not know its preset
+    const char *preset;  // how a saved session names its preset: a name, or a full path; nullptr when the session does not know its preset
 } ECSISessionFolders;
 
 /// @brief Tells whether a preset is named by its path rather than by its name: a path has a folder or ends with .lua.
@@ -39,17 +38,16 @@ bool ECSISession_IsPresetPath(const char *nameOrPath);
 SHUWUR SHUResult ECSISession_FindPreset(char **retPath, const char *nameOrPath, const char *userFolder);
 
 /// @brief Names a preset as a saved session and a desktop entry name it (DESIGN 13.4): by its name, when ECSISession_FindPreset finds this file by it, so it is found when
-/// OpenECS moves, or else by its absolute path, so it is found from any folder.
+/// OpenECS moves, or else by its full path, so it is found from any folder.
 /// @param path The preset's path.
 /// @param userFolder The user's presets folder, ending with a separator, or nullptr.
 /// @return The name or the path, or nullptr if memory ran out. Free it with SDL_free.
 char *ECSISession_NamePreset(const char *path, const char *userFolder);
 
 /// @brief Finds a tool's last session file, session.lua in the tool's folder (DESIGN 16).
-/// @param toolsFolder The folder of the tools' folders, ending with a separator, or nullptr.
-/// @param appID The tool's app id.
-/// @return The path, or nullptr if there is no folder of tools. Free it with SDL_free.
-char *ECSISession_GetLastPath(const char *toolsFolder, const char *appID);
+/// @param toolFolder The tool's folder, ending with a separator, or nullptr.
+/// @return The path, or nullptr if there is no folder. Free it with SDL_free.
+char *ECSISession_GetLastPath(const char *toolFolder);
 
 /// @brief Reads a preset's identity and the plugins it needs.
 /// @param path Path of the preset.

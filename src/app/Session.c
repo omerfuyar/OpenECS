@@ -99,27 +99,12 @@ static struct
 {
     const ECSIPresetInfo *info; // the preset or session in use, which saved sessions are written from
     char *presets;              // the user's presets, or nullptr
-    char *tools;                // the folder of the tools' folders, which hold their last sessions, or nullptr
     char *origin;               // the preset, or the session the command line named, that ecs.layout.reset builds the layout from
     char *preset;               // how a saved session names its preset, or nullptr when the session does not know it
     bool canOpen;               // false during a test
     char *next;                 // the session or preset that OpenECS starts again from once it stops, or nullptr
     bool nextIsPreset;          // true when next is a preset
 } SESSION = {0};
-
-/// @brief A file of the list of presets, before it is read.
-typedef struct ECSISessionFile
-{
-    char *name; // without .lua, or the whole path of a preset that no name finds
-    char *path;
-} ECSISessionFile;
-
-/// @brief State while the tools' folders are searched for the presets that their last sessions name.
-typedef struct ECSISessionSearch
-{
-    ECSISessionFile **files;
-    SHUResult result;
-} ECSISessionSearch;
 
 /// @brief State while the workspaces of a file are built.
 typedef struct ECSISessionReader
@@ -618,46 +603,6 @@ static bool ECSISession_CanOpen(void)
     return SESSION.canOpen;
 }
 
-/// @brief Adds the .lua files of a folder to a list, unless the list has a file of the same name. A folder that does not exist adds nothing.
-static SHUResult ECSISession_FindFiles(ECSISessionFile **files, const char *folder)
-{
-    if (folder == nullptr)
-    {
-        return SHUResult_Ok;
-    }
-
-    int count = 0;
-    char **names = SDL_GlobDirectory(folder, "*.lua", 0, &count);
-    SHUResult result = SHUResult_Ok;
-
-    for (int i = 0; !result && i < count; i++)
-    {
-        ECSISessionFile file = {.name = SDL_strndup(names[i], SDL_strlen(names[i]) - 4)};
-        bool listed = false;
-
-        for (usz j = 0; file.name != nullptr && j < arrlenu(*files); j++)
-        {
-            listed = listed || SDL_strcmp((*files)[j].name, file.name) == 0;
-        }
-
-        if (file.name == nullptr || (!listed && SDL_asprintf(&file.path, "%s%s", folder, names[i]) < 0))
-        {
-            result = SHUResult_ErrAllocation;
-        }
-
-        if (result || listed)
-        {
-            SDL_free(file.name);
-            continue;
-        }
-
-        arrput(*files, file);
-    }
-
-    SDL_free(names);
-    return result;
-}
-
 /// @brief Finds the file of the preset that a session names: a name is looked up as --preset looks it up, and a path is relative to the session's folder, unless it is absolute.
 static SHUResult ECSISession_FindNamed(char **retPath, const char *session, const char *named, const char *presetsFolder)
 {
@@ -669,178 +614,12 @@ static SHUResult ECSISession_FindNamed(char **retPath, const char *session, cons
     return SDL_asprintf(retPath, "%.*s%s", ECSIPath_GetFolderLength(session, named), session, named) < 0 ? SHUResult_ErrAllocation : SHUResult_Ok;
 }
 
-/// @brief Gets the preset that a tool's last session came from.
-/// @param retPath The preset's full path, which the caller frees with SDL_free, or nullptr if the session names no preset, or one that is gone.
-static SHUResult ECSISession_GetUsedPreset(char **retPath, const char *session)
-{
-    *retPath = nullptr;
-    ECSValue *file = nullptr;
-    SHU_ReturnResult(ECSValue_Create(&file));
-
-    // the Lua module reports why a session cannot be read
-    char *found = nullptr;
-    const char *named = ECSILua_ReadData(session, file) ? nullptr : ECSValue_GetString(ECSValue_GetTableField(file, "preset"), nullptr);
-    SHUResult result = named == nullptr ? SHUResult_Ok : ECSISession_FindNamed(&found, session, named, SESSION.presets);
-
-    if (found != nullptr && SDL_GetPathInfo(found, nullptr))
-    {
-        *retPath = ECSIPath_GetFromOutside(found);
-        result = *retPath == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
-    }
-
-    SDL_free(found);
-    ECSValue_Destroy(&file);
-    return result;
-}
-
-/// @brief Tells whether a list of files has a file, by its full path.
-static bool ECSISession_HasFile(const ECSISessionFile *files, const char *path)
-{
-    bool has = false;
-
-    for (usz i = 0; !has && i < arrlenu(files); i++)
-    {
-        char *full = ECSIPath_GetFromOutside(files[i].path);
-        has = full != nullptr && SDL_strcmp(full, path) == 0;
-        SDL_free(full);
-    }
-
-    return has;
-}
-
-/// @brief Adds the preset of a tool's last session to the files, unless they have it. Called for each entry of the folder of the tools' folders.
-static SDL_EnumerationResult SDLCALL ECSISession_AddUsedPreset(void *userData, const char *folder, const char *name)
-{
-    ECSISessionSearch *search = userData;
-    char *session = ECSISession_GetLastPath(folder, name);
-    ECSISessionFile file = {0};
-    search->result = session == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
-
-    if (session != nullptr && SDL_GetPathInfo(session, nullptr))
-    {
-        search->result = ECSISession_GetUsedPreset(&file.path, session);
-    }
-
-    if (file.path != nullptr && !ECSISession_HasFile(*search->files, file.path))
-    {
-        file.name = SDL_strdup(file.path);
-        search->result = file.name == nullptr ? SHUResult_ErrAllocation : SHUResult_Ok;
-    }
-
-    if (file.name != nullptr)
-    {
-        arrput(*search->files, file);
-    }
-    else
-    {
-        SDL_free(file.path);
-    }
-
-    SDL_free(session);
-    return search->result ? SDL_ENUM_FAILURE : SDL_ENUM_CONTINUE;
-}
-
-/// @brief Adds the presets that the tools' last sessions name to a list, unless the list has them: those that --preset opened by their paths. A folder that does not exist adds nothing.
-static SHUResult ECSISession_FindUsedPresets(ECSISessionFile **files, const char *tools)
-{
-    ECSISessionSearch search = {.files = files};
-
-    if (tools != nullptr)
-    {
-        (void)SDL_EnumerateDirectory(tools, ECSISession_AddUsedPreset, &search);
-    }
-
-    return search.result;
-}
-
-static int ECSISession_CompareFiles(const void *first, const void *second)
-{
-    return SDL_strcmp(((const ECSISessionFile *)first)->name, ((const ECSISessionFile *)second)->name);
-}
-
-/// @brief Sets a field of a list entry to a text.
-static SHUResult ECSISession_SetStringField(ECSValue *entry, const char *name, const char *text)
+/// @brief Sets a field of a session to a text.
+static SHUResult ECSISession_SetStringField(ECSValue *session, const char *name, const char *text)
 {
     ECSValue *field = nullptr;
-    SHU_ReturnResult(ECSValue_SetTableField(entry, name, &field));
+    SHU_ReturnResult(ECSValue_SetTableField(session, name, &field));
     return ECSValue_SetString(field, text);
-}
-
-/// @brief Sets a field of a list entry to the time a file was written, in seconds since 1970. A missing file sets nothing.
-static SHUResult ECSISession_SetFileTimeField(ECSValue *entry, const char *name, const char *path)
-{
-    SDL_PathInfo info = {0};
-
-    if (path == nullptr || !SDL_GetPathInfo(path, &info))
-    {
-        return SHUResult_Ok;
-    }
-
-    ECSValue *field = nullptr;
-    SHU_ReturnResult(ECSValue_SetTableField(entry, name, &field));
-    ECSValue_SetInteger(field, info.modify_time / (SDL_Time)SDL_NS_PER_SECOND);
-    return SHUResult_Ok;
-}
-
-/// @brief Adds a preset to the list of presets: its name, path, appID and appName, and when its tool's last session was written; unless it says listed = false.
-static SHUResult ECSISession_AddPresetEntry(ECSValue *list, const ECSISessionFile *file, const ECSIPresetInfo *info)
-{
-    if (!ECSValue_GetBool(ECSValue_GetTableField(info->file, "listed"), true))
-    {
-        return SHUResult_Ok;
-    }
-
-    ECSValue *entry = nullptr;
-    SHU_ReturnResult(ECSValue_AddListItem(list, &entry));
-    ECSValue_SetTable(entry);
-    SHU_ReturnResult(ECSISession_SetStringField(entry, "name", file->name));
-    SHU_ReturnResult(ECSISession_SetStringField(entry, "path", file->path));
-    SHU_ReturnResult(ECSISession_SetStringField(entry, "appID", info->appID));
-    SHU_ReturnResult(ECSISession_SetStringField(entry, "appName", info->appName));
-    char *lastSession = ECSISession_GetLastPath(SESSION.tools, info->appID);
-    SHUResult result = ECSISession_SetFileTimeField(entry, "lastUsed", lastSession);
-    SDL_free(lastSession);
-    return result;
-}
-
-/// @brief Reads the presets' files, sorted by name, and adds an entry for each to the list. A file that cannot be read is reported and left out.
-static SHUResult ECSISession_FillList(ECSValue *retList, ECSISessionFile *files)
-{
-    SDL_qsort(files, arrlenu(files), sizeof(*files), ECSISession_CompareFiles);
-    ECSValue_SetTable(retList);
-    SHUResult result = SHUResult_Ok;
-
-    for (usz i = 0; !result && i < arrlenu(files); i++)
-    {
-        ECSIPresetInfo info = {0};
-        result = ECSISession_ReadInfo(files[i].path, &info);
-
-        // the Lua module reported why the file cannot be read
-        if (result && result != SHUResult_ErrAllocation)
-        {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "'%s' is left out of the list of presets.", files[i].path);
-            result = SHUResult_Ok;
-        }
-        else if (!result)
-        {
-            result = ECSISession_AddPresetEntry(retList, &files[i], &info);
-        }
-
-        ECSISession_FreeInfo(&info);
-    }
-
-    return result;
-}
-
-static void ECSISession_FreeFiles(ECSISessionFile **files)
-{
-    for (usz i = 0; i < arrlenu(*files); i++)
-    {
-        SDL_free((*files)[i].name);
-        SDL_free((*files)[i].path);
-    }
-
-    arrfree(*files);
 }
 
 /// @brief Opens a session or a preset in place of the current one, once the user has been asked about unsaved work.
@@ -1366,34 +1145,28 @@ char *ECSISession_NamePreset(const char *path, const char *userFolder)
     const char *file = slash == nullptr ? path : slash + 1;
     const char *ending = SDL_strrchr(file, '.');
     char *name = SDL_strndup(file, ending == nullptr ? SDL_strlen(file) : (usz)(ending - file));
-    char *absolute = ECSIPath_GetAbsolute(path);
+    char *full = ECSIPath_GetFromOutside(path);
     char *found = nullptr;
-    char *foundAbsolute = nullptr;
     char *foundFull = nullptr;
-    char *full = nullptr;
 
     // the name is the preset's when looking it up gives this very file, and not another preset of the same name
-    if (name != nullptr && absolute != nullptr && ECSISession_FindPreset(&found, name, userFolder) == SHUResult_Ok)
+    if (name != nullptr && full != nullptr && ECSISession_FindPreset(&found, name, userFolder) == SHUResult_Ok)
     {
-        foundAbsolute = ECSIPath_GetAbsolute(found);
+        foundFull = ECSIPath_GetFromOutside(found);
     }
 
-    bool same = foundAbsolute != nullptr && ECSPath_GetFull(&foundFull, foundAbsolute) == SHUResult_Ok && ECSPath_GetFull(&full, absolute) == SHUResult_Ok && SDL_strcmp(foundFull, full) == 0;
+    bool same = foundFull != nullptr && SDL_strcmp(foundFull, full) == 0;
     SDL_free(found);
-    SDL_free(foundAbsolute);
     SDL_free(foundFull);
-    SDL_free(full);
-    SDL_free(same ? absolute : name);
-    return same ? name : absolute;
+    SDL_free(same ? full : name);
+    return same ? name : full;
 }
 
-char *ECSISession_GetLastPath(const char *toolsFolder, const char *appID)
+char *ECSISession_GetLastPath(const char *toolFolder)
 {
-    SDL_assert(appID != nullptr);
-
     char *path = nullptr;
 
-    if (toolsFolder != nullptr && SDL_asprintf(&path, "%s%s/%s", toolsFolder, appID, OPENECS_LAST_SESSION_FILE) < 0)
+    if (toolFolder != nullptr && SDL_asprintf(&path, "%s%s", toolFolder, OPENECS_LAST_SESSION_FILE) < 0)
     {
         path = nullptr;
     }
@@ -1603,13 +1376,11 @@ SHUResult ECSISession_Initialize(const ECSISessionFolders *folders, bool canOpen
     SDL_assert(folders != nullptr);
 
     SESSION.presets = folders->presets == nullptr ? nullptr : SDL_strdup(folders->presets);
-    SESSION.tools = folders->tools == nullptr ? nullptr : SDL_strdup(folders->tools);
     SESSION.origin = SDL_strdup(folders->origin);
     SESSION.preset = folders->preset == nullptr ? nullptr : SDL_strdup(folders->preset);
     SESSION.canOpen = canOpen;
 
-    if ((folders->presets != nullptr && SESSION.presets == nullptr) || (folders->tools != nullptr && SESSION.tools == nullptr) ||
-        SESSION.origin == nullptr || (folders->preset != nullptr && SESSION.preset == nullptr))
+    if ((folders->presets != nullptr && SESSION.presets == nullptr) || SESSION.origin == nullptr || (folders->preset != nullptr && SESSION.preset == nullptr))
     {
         return SHUResult_ErrAllocation;
     }
@@ -1630,7 +1401,6 @@ const char *ECSISession_GetNextOption(void)
 void ECSISession_Terminate(void)
 {
     SDL_free(SESSION.presets);
-    SDL_free(SESSION.tools);
     SDL_free(SESSION.origin);
     SDL_free(SESSION.preset);
     SDL_free(SESSION.next);
@@ -1664,25 +1434,6 @@ SHUResult ECSSession_OpenPreset(const char *nameOrPath)
     SHU_ReturnResult(ECSISession_FindPreset(&path, nameOrPath, SESSION.presets));
     SHUResult result = ECSISession_OpenFile(path, true);
     SDL_free(path);
-    return result;
-}
-
-SHUResult ECSSession_ListPresets(ECSValue *retList)
-{
-    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
-    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
-
-    // the user's presets first, so they win over first-party presets of the same name; those that a name finds are not added again by their paths
-    ECSISessionFile *files = nullptr;
-    char *firstParty = nullptr;
-    SHUResult result = SDL_asprintf(&firstParty, "%spresets/", SDL_GetBasePath()) < 0 ? SHUResult_ErrAllocation : SHUResult_Ok;
-    result = result ? result : ECSISession_FindFiles(&files, SESSION.presets);
-    result = result ? result : ECSISession_FindFiles(&files, firstParty);
-    result = result ? result : ECSISession_FindUsedPresets(&files, SESSION.tools);
-    result = result ? result : ECSISession_FillList(retList, files);
-
-    ECSISession_FreeFiles(&files);
-    SDL_free(firstParty);
     return result;
 }
 

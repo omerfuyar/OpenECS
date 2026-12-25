@@ -1,5 +1,6 @@
 #include "app/Desktop.h"
 
+#include "app/Presets.h"
 #include "base/Paths.h"
 
 #include "SDL3/SDL.h"
@@ -718,20 +719,30 @@ SHUResult ECSIDesktop_Uninstall(const ECSIPresetInfo *info)
 }
 
 /// @brief Removes the entry of a preset's tool, if it has one; the data counts those removed.
-static SDL_EnumerationResult ECSIDesktop_RemovePreset(void *data, const char *folder, const char *name)
+static void ECSIDesktop_RemovePreset(const char *path, void *data)
 {
     usz *removed = data;
-    usz length = SDL_strlen(name);
-    char *path = nullptr;
     ECSIPresetInfo info = {0};
 
-    if (length > 4 && SDL_strcmp(name + length - 4, ".lua") == 0 && SDL_asprintf(&path, "%s%s", folder, name) >= 0 && ECSISession_ReadInfo(path, &info) == SHUResult_Ok &&
-        ECSIDesktop_IsInstalled(&info) && ECSIDesktop_Uninstall(&info) == SHUResult_Ok)
+    if (SDL_GetPathInfo(path, nullptr) && ECSISession_ReadInfo(path, &info) == SHUResult_Ok && ECSIDesktop_IsInstalled(&info) && ECSIDesktop_Uninstall(&info) == SHUResult_Ok)
     {
         (*removed)++;
     }
 
     ECSISession_FreeInfo(&info);
+}
+
+/// @brief Removes the entry of the tool of each preset in a folder.
+static SDL_EnumerationResult ECSIDesktop_RemoveFile(void *data, const char *folder, const char *name)
+{
+    usz length = SDL_strlen(name);
+    char *path = nullptr;
+
+    if (length > 4 && SDL_strcmp(name + length - 4, ".lua") == 0 && SDL_asprintf(&path, "%s%s", folder, name) >= 0)
+    {
+        ECSIDesktop_RemovePreset(path, data);
+    }
+
     SDL_free(path);
     return SDL_ENUM_CONTINUE;
 }
@@ -743,14 +754,15 @@ usz ECSIDesktop_RemoveAll(const char *userPresets)
 
     if (SDL_GetBasePath() != nullptr && SDL_asprintf(&firstParty, "%spresets/", SDL_GetBasePath()) >= 0)
     {
-        (void)SDL_EnumerateDirectory(firstParty, ECSIDesktop_RemovePreset, &removed);
+        (void)SDL_EnumerateDirectory(firstParty, ECSIDesktop_RemoveFile, &removed);
     }
 
     if (userPresets != nullptr && SDL_GetPathInfo(userPresets, nullptr))
     {
-        (void)SDL_EnumerateDirectory(userPresets, ECSIDesktop_RemovePreset, &removed);
+        (void)SDL_EnumerateDirectory(userPresets, ECSIDesktop_RemoveFile, &removed);
     }
 
+    ECSIPresets_ForEachPath(ECSIDesktop_RemovePreset, &removed);
     SDL_free(firstParty);
 
 #if defined(SDL_PLATFORM_WINDOWS)
