@@ -87,6 +87,7 @@ static struct
     char *folder;            // OpenECS's folder: the user's settings, presets and plugins, the log and the tools' folders; nullptr if there is none, as in a test
     char *presetsFolder;     // the user's presets, or nullptr if there is no folder for OpenECS
     char *toolFolder;        // the tool's folder: its settings, its last session and its data; nullptr if there is none
+    char *testHome;          // the test's own home, an empty folder that is removed at quit (DESIGN 17.5); nullptr if no test runs
     bool test;               // true when the program runs a test: no user files, no last session, nothing saved
     bool headless;           // true without windows and panels, for --headless and --definitions: no log file and no last session either (DESIGN 13.6)
     bool definitions;        // true when the program only writes definition files; it is headless
@@ -127,10 +128,16 @@ static void ECSIApp_ReadProfileSetting(void *data)
 }
 
 /// @brief Finds OpenECS's folder, which holds everything of the user's (DESIGN 16): $XDG_DATA_HOME/OpenECS/, or ~/.local/share/OpenECS/ if the variable
-/// is not set; on Windows, SDL's pref path, %APPDATA%\OpenECS\.
+/// is not set; on Windows, SDL's pref path, %APPDATA%\OpenECS\. A test's is in its own home.
 /// @return The folder, ending with a separator, or nullptr if neither the variable nor HOME is set. Free it with SDL_free.
 static char *ECSIApp_FindFolder(void)
 {
+    if (APP.testHome != nullptr)
+    {
+        char *own = nullptr;
+        return SDL_asprintf(&own, "%sdata/OpenECS/", APP.testHome) < 0 ? nullptr : own;
+    }
+
 #if defined(SDL_PLATFORM_WINDOWS)
     char *prefPath = SDL_GetPrefPath(nullptr, "OpenECS");
 
@@ -231,6 +238,17 @@ static void ECSIApp_QuitSDL(void)
 #endif
 }
 
+/// @brief Removes the test's home with what the test left in it.
+static void ECSIApp_RemoveTestHome(void)
+{
+    if (APP.testHome != nullptr)
+    {
+        (void)ECSIPath_RemoveTree(APP.testHome);
+        SDL_free(APP.testHome);
+        APP.testHome = nullptr;
+    }
+}
+
 /// @brief Stops the program if a start-up step failed. The dialog names the step, its file, the last error and where the log is.
 /// @param file The file the step reads, or nullptr.
 static void ECSIApp_ExitOnFailure(SHUResult result, const char *step, const char *file)
@@ -255,25 +273,37 @@ static void ECSIApp_ExitOnFailure(SHUResult result, const char *step, const char
 
     SDL_free(message);
 
+    ECSIApp_RemoveTestHome();
     ECSIApp_QuitSDL();
     exit((int)result);
 }
 
-/// @brief Points XDG_DATA_HOME at the test's own home, test-home/data/ in the program's folder, so what a plugin under test writes there, such as
-/// what fs moves to the trash or what it keeps in the tool's data folder, stays out of the user's folders (DESIGN 17.5). Windows has no XDG
-/// folders, so there it changes nothing. Called before any thread starts.
+/// @brief Makes the test's own home, an empty folder in test-home/ of the program's folder, and points XDG_DATA_HOME at data/ in it, so what a
+/// plugin under test writes there, such as what fs moves to the trash or what it keeps in the tool's data folder, stays out of the user's
+/// folders and out of the other tests' (DESIGN 17.5). Beside the program it is on the disk of a test's files, which the trash needs; where the
+/// program's folder cannot be written, it is among the system's temporary files. Called before any thread starts.
 static void ECSIApp_SetTestHome(void)
 {
-#if !defined(SDL_PLATFORM_WINDOWS)
-    char *folder = nullptr;
+    char *base = nullptr;
+    char *data = nullptr;
 
-    if (SDL_asprintf(&folder, "%stest-home/data", SDL_GetBasePath()) >= 0)
+    if (SDL_asprintf(&base, "%stest-home/", SDL_GetBasePath()) >= 0)
     {
-        (void)SDL_setenv_unsafe("XDG_DATA_HOME", folder, 1);
+        APP.testHome = ECSIPath_MakeTemporary(base, "");
     }
 
-    SDL_free(folder);
+    SDL_free(base);
+    APP.testHome = APP.testHome != nullptr ? APP.testHome : ECSIPath_MakeTemporary(nullptr, "OpenECS-test-");
+    ECSIApp_ExitOnFailure(APP.testHome == nullptr ? SHUResult_ErrFile : SHUResult_Ok, "making the test's home", nullptr);
+
+#if !defined(SDL_PLATFORM_WINDOWS)
+    if (SDL_asprintf(&data, "%sdata", APP.testHome) >= 0)
+    {
+        (void)SDL_setenv_unsafe("XDG_DATA_HOME", data, 1);
+    }
 #endif
+
+    SDL_free(data);
 }
 
 /// @brief Lists every plugin in some folders of plugins: each folder in them that holds a manifest.
@@ -558,7 +588,7 @@ static void ECSIApp_FindUserFolders(void)
     }
 
     // a fresh run never reads or writes the real folder: its folder starts empty, and goes at quit (DESIGN 13.6)
-    APP.folder = APP.fresh ? ECSIPath_MakeTemporary() : ECSIApp_FindFolder();
+    APP.folder = APP.fresh ? ECSIPath_MakeTemporary(nullptr, "OpenECS-fresh-") : ECSIApp_FindFolder();
 
     if (APP.fresh)
     {
@@ -1871,6 +1901,7 @@ ECSIRestart ECSIApp_Stop(void)
         (void)ECSIPath_RemoveTree(APP.folder);
     }
 
+    ECSIApp_RemoveTestHome();
     SDL_free(APP.folder);
     SDL_free(APP.presetsFolder);
     SDL_free(APP.toolFolder);

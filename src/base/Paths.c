@@ -234,6 +234,24 @@ static bool ECSIPath_IsLink(const char *path)
 #endif
 }
 
+/// @brief Removes a file, a link or an empty folder. Windows removes nothing that is marked read-only, such as git's objects, which other systems
+/// remove, so there the mark goes first.
+static bool ECSIPath_RemoveOne(const char *path)
+{
+#if defined(_WIN32)
+    wchar_t *wide = (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", path, SDL_strlen(path) + 1);
+    DWORD attributes = wide != nullptr ? GetFileAttributesW(wide) : INVALID_FILE_ATTRIBUTES;
+
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0)
+    {
+        (void)SetFileAttributesW(wide, attributes & ~(DWORD)FILE_ATTRIBUTE_READONLY);
+    }
+
+    SDL_free(wide);
+#endif
+    return SDL_RemovePath(path);
+}
+
 /// @brief Removes each file and folder in a folder, folders with what they hold; the data is whether all went so far.
 static SDL_EnumerationResult ECSIPath_RemoveEntry(void *data, const char *folder, const char *name)
 {
@@ -251,7 +269,7 @@ static SDL_EnumerationResult ECSIPath_RemoveEntry(void *data, const char *folder
     {
         *removed = ECSIPath_RemoveTree(path);
     }
-    else if (!SDL_RemovePath(path))
+    else if (!ECSIPath_RemoveOne(path))
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot remove '%s': %s", path, SDL_GetError());
         *removed = false;
@@ -261,9 +279,10 @@ static SDL_EnumerationResult ECSIPath_RemoveEntry(void *data, const char *folder
     return *removed ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
 }
 
-char *ECSIPath_MakeTemporary(void)
+char *ECSIPath_MakeTemporary(const char *base, const char *prefix)
 {
-    const char *base = SDL_getenv("TMPDIR");
+    ECSILog_Check(prefix != nullptr, nullptr);
+    base = base != nullptr && base[0] != '\0' ? base : SDL_getenv("TMPDIR");
     base = base != nullptr && base[0] != '\0' ? base : SDL_getenv("TEMP");
     base = base != nullptr && base[0] != '\0' ? base : SDL_getenv("TMP");
 #if defined(_WIN32)
@@ -279,7 +298,7 @@ char *ECSIPath_MakeTemporary(void)
     {
         char *folder = nullptr;
 
-        if (SDL_asprintf(&folder, "%s%sOpenECS-fresh-%08" SDL_PRIx32 "/", base, separator, SDL_rand_bits()) < 0)
+        if (SDL_asprintf(&folder, "%s%s%s%08" SDL_PRIx32 "/", base, separator, prefix, SDL_rand_bits()) < 0)
         {
             return nullptr;
         }
@@ -313,7 +332,7 @@ bool ECSIPath_RemoveTree(const char *folder)
         (void)SDL_EnumerateDirectory(folder, ECSIPath_RemoveEntry, &removed);
     }
 
-    if (removed && !SDL_RemovePath(folder))
+    if (removed && !ECSIPath_RemoveOne(folder))
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot remove '%s': %s", folder, SDL_GetError());
         removed = false;
