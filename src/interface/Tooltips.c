@@ -1,7 +1,7 @@
 #include "interface/Tooltips.h"
 
-#include "base/Keyboard.h"
 #include "base/Log.h"
+#include "interface/Keys.h"
 #include "interface/Look.h"
 #include "interface/PopupViews.h"
 #include "interface/Popups.h"
@@ -152,8 +152,8 @@ static void ECSITooltips_Closed(void *data)
     }
 }
 
-/// @brief Shows the tooltip below an anchor of a panel, in place of the one that shows.
-/// @return SHUResult_Ok, SHUResult_ErrNotFound if the panel is not shown, or SHUResult_ErrAllocation.
+/// @brief Shows the tooltip below an anchor of a panel, in place of the one that shows. The functions that its texts name in braces show as their keys.
+/// @return SHUResult_Ok, SHUResult_ErrNotFound if the panel is not shown, or if the keys, without a text, name only functions that no key runs, or SHUResult_ErrAllocation.
 static SHUResult ECSITooltips_Show(ECSPanel panel, ECSPopup from, f32 x, f32 y, f32 height, const char *text, const char *keys, bool core)
 {
     ECSITooltips_Hide();
@@ -161,13 +161,25 @@ static SHUResult ECSITooltips_Show(ECSPanel panel, ECSPopup from, f32 x, f32 y, 
     TOOLTIPS.fromID = from != nullptr ? from->id : 0;
     SDL_free(TOOLTIPS.text);
     SDL_free(TOOLTIPS.keys);
-    TOOLTIPS.text = text != nullptr ? SDL_strdup(text) : nullptr;
-    TOOLTIPS.keys = keys != nullptr ? SDL_strdup(ECSIKeyboard_GetLabel(keys)) : nullptr;
+    TOOLTIPS.text = text != nullptr ? ECSIKeys_FillText(text, panel) : nullptr;
+    TOOLTIPS.keys = keys != nullptr ? ECSIKeys_LabelOf(keys, panel) : nullptr;
     TOOLTIPS.core = core;
 
-    if ((text != nullptr && TOOLTIPS.text == nullptr) || (keys != nullptr && TOOLTIPS.keys == nullptr))
+    if (text != nullptr && TOOLTIPS.text == nullptr)
     {
         return SHUResult_ErrAllocation;
+    }
+
+    // a text that is only a function's name is empty when no key runs the function
+    if (TOOLTIPS.text != nullptr && TOOLTIPS.text[0] == '\0')
+    {
+        SDL_free(TOOLTIPS.text);
+        TOOLTIPS.text = nullptr;
+    }
+
+    if (TOOLTIPS.text == nullptr && TOOLTIPS.keys == nullptr)
+    {
+        return SHUResult_ErrNotFound;
     }
 
     ECSPopupDesc desc = {

@@ -1,6 +1,5 @@
 #include "interface/Menus.h"
 
-#include "base/Keyboard.h"
 #include "base/Log.h"
 #include "base/Timers.h"
 #include "interface/Cards.h"
@@ -1762,6 +1761,7 @@ void ECSIMenus_UpdateTitleBar(void)
     }
 
     ECSITitleBar_SetItems(MENUS.titleItems, arrlenu(MENUS.titleItems));
+    ECSITitleBar_UpdateHint(focus);
     ECSIMenus_MakeTooltip();
 }
 
@@ -2553,8 +2553,8 @@ static SHUResult ECSIMenus_CopyEntry(ECSIMenuEntry **retEntries, const ECSMenuEn
     // an entry that runs a function shows its label and keys, unless it gives its own, and is dimmed with why when it cannot run now
     const char *why = source->function != nullptr ? ECSIMenus_WhyNot(source->function, panel) : nullptr;
     const char *label = source->label != nullptr ? source->label : ECSIMenus_LabelOf(source->function, panel);
-    char *keys = source->keys != nullptr ? SDL_strdup(ECSIKeyboard_GetLabel(source->keys)) : source->function != nullptr && !source->heading ? ECSIMenus_KeysOf(source->function, panel)
-                                                                                                                                             : nullptr;
+    char *keys = source->keys != nullptr ? ECSIKeys_LabelOf(source->keys, panel) : source->function != nullptr && !source->heading ? ECSIMenus_KeysOf(source->function, panel)
+                                                                                                                                   : nullptr;
     const char *tooltip = source->tooltip != nullptr ? source->tooltip : why;
     ECSIMenuEntry *entry = ECSIMenus_Add(retEntries, label, keys, source->function);
     entry->heading = source->heading;

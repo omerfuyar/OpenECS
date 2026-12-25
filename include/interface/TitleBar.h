@@ -65,14 +65,18 @@ void ECSITitleBar_Apply(ECSIOSWindow *osWindow);
 /// @return The height in pixels; 0 when the system draws them.
 f32 ECSITitleBar_GetHeight(void);
 
-/// @brief Sets what the preset tells a new user, which the title bar shows after its parts at the left; nullptr or "" shows none.
+/// @brief Sets what the preset tells a new user, which the title bar shows after its parts at the left; nullptr or "" shows none. It may name functions in braces, whose keys show.
 void ECSITitleBar_SetHint(const char *hint);
+
+/// @brief Puts the keys that run the functions it names now into the hint; the OS windows draw again only when it changed.
+/// @param focus The focused panel, whose own keys come first, or nullptr.
+void ECSITitleBar_UpdateHint(ECSPanel focus);
 
 /// @brief Keeps the hint at its start, even when it does not fit, as a test needs; it does not slide from now on.
 void ECSITitleBar_HoldHint(void);
 
-/// @brief Gets the hint.
-/// @return The hint, or nullptr.
+/// @brief Gets the hint as the title bar shows it.
+/// @return The hint, valid until it changes, or nullptr.
 const char *ECSITitleBar_GetHint(void);
 
 /// @brief Finds how far the hint of an OS window slides now: a hint that does not fit in its room rests, slides to its end, rests and slides back, while the window has the system's focus;

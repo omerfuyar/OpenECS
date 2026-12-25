@@ -1,6 +1,7 @@
 #include "interface/TitleBar.h"
 
 #include "base/Timers.h"
+#include "interface/Keys.h"
 #include "interface/Look.h"
 
 #include "SDL3/SDL.h"
@@ -33,6 +34,7 @@ static struct
 {
     ECSITitleItem *items; // stb_ds array of the title bar's menus and buttons, with texts it owns
     char *hint;           // what the preset tells a new user, or nullptr
+    char *shownHint;      // the hint with the keys of the functions that it names, as the title bar shows it
     u64 hintSince;        // when the hint of the focused OS window began to slide, or 0 while no hint slides
     bool hintHeld;        // the hint never slides, as in a test
 
@@ -248,6 +250,7 @@ void ECSITitleBar_Terminate(void)
     ECSITitleBar_FreeItems();
     arrfree(TITLEBAR.items);
     SDL_free(TITLEBAR.hint);
+    SDL_free(TITLEBAR.shownHint);
     SDL_zero(TITLEBAR);
 }
 
@@ -278,6 +281,21 @@ void ECSITitleBar_SetHint(const char *hint)
     TITLEBAR.hint = hint == nullptr || hint[0] == '\0' ? nullptr : SDL_strdup(hint);
 }
 
+void ECSITitleBar_UpdateHint(ECSPanel focus)
+{
+    char *shown = TITLEBAR.hint != nullptr ? ECSIKeys_FillText(TITLEBAR.hint, focus) : nullptr;
+
+    if (SDL_strcmp(shown != nullptr ? shown : "", TITLEBAR.shownHint != nullptr ? TITLEBAR.shownHint : "") == 0)
+    {
+        SDL_free(shown);
+        return;
+    }
+
+    SDL_free(TITLEBAR.shownHint);
+    TITLEBAR.shownHint = shown;
+    ECSILayout_RequestFrame();
+}
+
 void ECSITitleBar_HoldHint(void)
 {
     TITLEBAR.hintHeld = true;
@@ -285,7 +303,7 @@ void ECSITitleBar_HoldHint(void)
 
 const char *ECSITitleBar_GetHint(void)
 {
-    return TITLEBAR.hint;
+    return TITLEBAR.shownHint;
 }
 
 f32 ECSITitleBar_SlideHint(ECSIOSWindow *osWindow, f32 overflow)
