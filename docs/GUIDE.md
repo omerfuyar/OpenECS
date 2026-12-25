@@ -92,7 +92,7 @@ A panel may hide the pointer while it turns a view with the mouse. The prefix gi
 
 ## 5. Settings
 
-Open Settings (`Alt+W`, `,`) to view or edit settings. At its top, choose what your changes are for: **Every tool** on your computer, or **This tool** alone. A setting with a value of this tool's own says **this tool** beside its name; its reset button takes that value away. The Keys panel (`Alt+W`, `K`) has the same choice.
+Open Settings (`Alt+W`, `,`) to view or edit settings. It shows a setting's name in words: **Font size**, under **Core**, is `ecs.fontSize`, which its tooltip says. At its top, choose what your changes are for: **Every tool** on your computer, or **This tool** alone. A setting with a value of this tool's own says **this tool** beside its name; its reset button takes that value away. The Keys panel (`Alt+W`, `K`) has the same choice.
 
 You can also edit the Lua files directly under your OpenECS folder (section 6): `settings.lua` applies to all tools, and `tools/<tool id>/settings.lua` overrides settings for that tool alone.
 
