@@ -537,13 +537,14 @@ static bool ECSIApp_CheckLastSession(void)
 }
 
 /// @brief Finds OpenECS's folder, opens the log file in it and finds the folders of the user's presets and of the tools (DESIGN 16).
-/// A test has no folders of the user; its presets field names the folder that stands for the user's presets. A headless run, which may run beside
-/// the user's tool, leaves the log file to it.
+/// A test has no folders of the user; its presets and tools fields name the folders that stand for them. A headless run, which may run beside the
+/// user's tool, leaves the log file to it.
 static void ECSIApp_FindUserFolders(void)
 {
     if (APP.test)
     {
         APP.presetsFolder = ECSITest_GetPresetsFolder() == nullptr ? nullptr : SDL_strdup(ECSITest_GetPresetsFolder());
+        APP.toolsFolder = ECSITest_GetToolsFolder() == nullptr ? nullptr : SDL_strdup(ECSITest_GetToolsFolder());
         return;
     }
 

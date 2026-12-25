@@ -54,7 +54,7 @@ Part of [OpenECS Design](../DESIGN.md). Principles and section map are in [DESIG
 ### 17.5 Tests
 
 - The examples are the tests (17.6). A test is a Lua file of an example whose name starts with `test`. Every build runs it with `OpenECS --test FILE`: a Debug build checks memory with the sanitizers, and a Release build runs at the speed users get.
-- The file returns a table: `preset`, the preset to start from (a name, or a path relative to the test file; `launcher` if left out), `files`, paths relative to the test file that are opened as if the command line named them (13.6), `presets`, a folder relative to the test file that stands for the user's presets (16), `session`, a session relative to the test file that the test starts from in place of its preset, as `--session` does (13.6), and `run`, a function that gets the `test` table.
+- The file returns a table: `preset`, the preset to start from (a name, or a path relative to the test file; `launcher` if left out), `files`, paths relative to the test file that are opened as if the command line named them (13.6), `presets`, a folder relative to the test file that stands for the user's presets (16), `tools`, one that stands for the tools' folders, whose last sessions the list of presets reads (13.7), `session`, a session relative to the test file that the test starts from in place of its preset, as `--session` does (13.6), and `run`, a function that gets the `test` table.
 - The examples teach plugin authors and check that the core and the standard plugins work, with one set of files. A feature of the core or of a standard plugin is checked by the test of the example that shows it.
 - Tests run from the build's copy of the examples, `bin/examples/`, so a test reads the build's copies of the plugin header, `ecs.lua` and the core's settings file.
 - A test starts from its preset, or its session, alone. It loads only the plugins its preset names, not those that the settings files name for every tool (12.3). It reads none of the user's settings, plugins or sessions, and writes no session and no log file. Its `XDG_DATA_HOME` is `test-home/data/` in the program's folder, so what a plugin under test writes there, such as what fs moves to the trash, or what it keeps in the tool's data folder (16), stays out of the user's folders. Windows has no such folders, so there a test's trash is the user's Recycle Bin. SDL's offscreen video driver, software renderer and dummy audio driver are the defaults, so a test needs no display and makes no sound. It sees no real gamepad, only the virtual ones it plugs in; the variables `SDL_VIDEO_DRIVER`, `SDL_RENDER_DRIVER` and `SDL_AUDIO_DRIVER` choose others, for example to watch a test.
@@ -324,7 +324,7 @@ The standard plugins are in OpenECS-std (17.7). Their design is in [OpenECS-std 
 
 **Keybinding.** A link between a key combination and a function, written in a keys table (7.2).
 
-**Launcher.** The tool that OpenECS shows when it starts without a preset. It lists the presets, and opens the tool of the one the user chooses.
+**Launcher.** The tool that OpenECS shows when it starts without a preset. It lists the tools by their presets, and opens the one that the user chooses.
 
 **Layout tree.** The splits, groups and panels inside one OS window.
 

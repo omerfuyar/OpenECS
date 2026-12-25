@@ -798,13 +798,14 @@ function ecs.session.openPreset(nameOrPath) end
 
 ---A preset in the list of presets.
 ---@class ecs.PresetEntry
----@field name string The file's name without .lua. For a preset, the name that ecs.session.openPreset takes.
+---@field name string The file's name without .lua, or the whole path of a preset that no name finds, as it is in another folder. ecs.session.openPreset takes both.
 ---@field path string The file's path.
 ---@field appID string The tool's app id.
 ---@field appName string The tool's name.
 ---@field lastUsed? integer When the tool's last session was written, in seconds since 1970. Missing if it has none.
 
----Lists the presets that a name finds: the user's presets, then the first-party presets. A name in both is listed once, from the user's presets.
+---Lists the presets that OpenECS knows: those that a name finds, the user's presets, then the first-party presets, and those in other folders that a
+---tool's last session came from. A name in both is listed once, from the user's presets.
 ---A file that cannot be read is reported and left out, and so is a preset with listed = false.
 ---@return ecs.PresetEntry[] presets Sorted by name.
 function ecs.session.listPresets() end
