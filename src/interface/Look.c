@@ -64,6 +64,8 @@ static struct
         char *key;
         f32 value;
     } *textWidths;
+
+    char *fontProblem; // why ecs.font last did not take a file, or nullptr
 } LOOK = {0};
 
 /// @brief Closes the core's font and its copies.
@@ -79,36 +81,50 @@ static void ECSILook_CloseFont(void)
     LOOK.look.font = nullptr;
 }
 
-/// @brief Opens the file that ecs.font names as the core's font, in place of the one before. When it is no font, the setting's default takes its place, with a warning, so a tool whose font is
-/// gone starts, and can be used (DESIGN 12.1).
+/// @brief The Check function of ecs.font: a file that is gone or is no font leaves the setting as it was, so a tool whose font is gone starts, and can be used (DESIGN 12.1).
+static bool ECSILook_CheckFont(const ECSValue *value, void *data, const char **retWhy)
+{
+    (void)data;
+    const char *file = ECSValue_GetString(value, "");
+    char *path = nullptr;
+    TTF_Font *font = ECSPath_GetFull(&path, file) ? nullptr : TTF_OpenFont(path, 1.0f);
+    bool taken = font != nullptr;
+
+    if (taken)
+    {
+        TTF_CloseFont(font);
+    }
+    else
+    {
+        SDL_free(LOOK.fontProblem);
+        LOOK.fontProblem = nullptr;
+        (void)SDL_asprintf(&LOOK.fontProblem, SDL_GetPathInfo(path, nullptr) ? "'%s' is no font" : "'%s' is not there", file);
+        *retWhy = LOOK.fontProblem;
+    }
+
+    SDL_free(path);
+    return taken;
+}
+
+/// @brief Opens the file that ecs.font names as the core's font, in place of the one before.
 /// @return Whether the core has a font; the reason is logged.
 static bool ECSILook_OpenFont(void)
 {
-    const ECSValue *files[] = {ECSSetting_Get("ecs.font"), ECSISettings_GetDefault("ecs.font")};
-    TTF_Font *font = nullptr;
+    const char *file = ECSValue_GetString(ECSSetting_Get("ecs.font"), "");
+    char *path = nullptr;
+    TTF_Font *font = ECSPath_GetFull(&path, file) ? nullptr : TTF_OpenFont(path, LOOK.look.fontSize);
+    SDL_free(path);
 
-    for (usz i = 0; font == nullptr && i < SDL_arraysize(files); i++)
+    if (font == nullptr)
     {
-        // a relative path starts at the executable's folder
-        const char *file = ECSValue_GetString(files[i], "");
-        char *path = nullptr;
-        font = ECSPath_GetFull(&path, file) ? nullptr : TTF_OpenFont(path, LOOK.look.fontSize);
-        SDL_free(path);
-
-        if (font == nullptr)
-        {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot open the font '%s' of the setting 'ecs.font': %s%s", file, SDL_GetError(), i == 0 ? "; the default font is used." : ".");
-        }
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot open the font '%s': %s", file, SDL_GetError());
+        return LOOK.look.font != nullptr;
     }
 
-    if (font != nullptr)
-    {
-        ECSILook_CloseFont();
-        LOOK.look.font = font;
-        LOOK.look.fontNumber++;
-    }
-
-    return LOOK.look.font != nullptr;
+    ECSILook_CloseFont();
+    LOOK.look.font = font;
+    LOOK.look.fontNumber++;
+    return true;
 }
 
 /// @brief Reads a colour setting. Its value in effect is always a colour, because colour settings take nothing else.
@@ -205,21 +221,23 @@ static SHUResult ECSILook_DeclareTheme(void)
 
 SHUResult ECSILook_Initialize(void)
 {
-    for (usz i = 0; i < SDL_arraysize(OPENECS_LOOK_SETTINGS); i++)
-    {
-        ECSSettingDesc desc = OPENECS_LOOK_SETTINGS[i];
-        desc.Changed = SDL_strcmp(desc.name, "ecs.font") == 0 ? ECSILook_FontChanged : ECSILook_Changed;
-        SHU_ReturnResult(ECSISettings_DeclareCore(&desc));
-    }
-
-    ECSILook_Read();
-
+    // ecs.font is checked when it is declared
     if (!TTF_Init())
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_ttf failed to start: %s", SDL_GetError());
         return SHUResult_ErrInternal;
     }
 
+    for (usz i = 0; i < SDL_arraysize(OPENECS_LOOK_SETTINGS); i++)
+    {
+        ECSSettingDesc desc = OPENECS_LOOK_SETTINGS[i];
+        bool isFont = SDL_strcmp(desc.name, "ecs.font") == 0;
+        desc.Check = isFont ? ECSILook_CheckFont : nullptr;
+        desc.Changed = isFont ? ECSILook_FontChanged : ECSILook_Changed;
+        SHU_ReturnResult(ECSISettings_DeclareCore(&desc), ECSILook_Terminate(););
+    }
+
+    ECSILook_Read();
     SHU_ReturnResult(ECSILook_OpenFont() ? SHUResult_Ok : SHUResult_ErrFile, ECSILook_Terminate(););
     SHU_ReturnResult(ECSILook_DeclareTheme(), ECSILook_Terminate(););
     return SHUResult_Ok;
@@ -235,6 +253,7 @@ void ECSILook_Terminate(void)
     }
 
     shfree(LOOK.textWidths);
+    SDL_free(LOOK.fontProblem);
     SDL_zero(LOOK);
 }
 

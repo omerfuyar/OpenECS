@@ -111,7 +111,7 @@ return {
 
 Precedence from highest to lowest: tool `settings.lua` > global `settings.lua` > preset defaults > core/plugin defaults. See [DESIGN.md](DESIGN.md) section 12 for details.
 
-Numbers have limits, such as `ecs.scale` from 0.5 to 4: the Settings window stops at them, and a number's tooltip names them. A value in a file that a setting cannot take is ignored, with a warning in the log.
+Numbers have limits, such as `ecs.scale` from 0.5 to 4: the Settings window stops at them, and a number's tooltip names them. A value that a setting cannot take, such as a font file that is gone, is not used: the setting stays as it was, and the Settings window says why under it. One in a file is reported in the log too.
 
 ## 6. File locations
 

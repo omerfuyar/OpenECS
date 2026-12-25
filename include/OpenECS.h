@@ -454,6 +454,14 @@ typedef enum ECSSettingType
 /// @param data The data given with the setting.
 typedef void (*ECSSettingChangedFunction)(void *data);
 
+/// @brief Tells whether a setting takes a value, such as whether a path names a font. The value has the setting's type, and is within its limits and one of its choices.
+/// It runs for each value that a settings file or a plugin gives the setting, maybe while the setting is declared, but not for the default. It declares and sets no setting.
+/// @param value The value. Valid only during the call.
+/// @param data The data given with the setting.
+/// @param retWhy Gets why the setting does not take it, such as "'notes.txt' is no font", which the settings window and the log show; a text that stays valid until the next call, or nullptr.
+/// @return true if the setting takes it.
+typedef bool (*ECSSettingCheckFunction)(const ECSValue *value, void *data, const char **retWhy);
+
 /// @brief Describes a setting. Passed to ECSSetting_Declare.
 typedef struct ECSSettingDesc
 {
@@ -474,8 +482,9 @@ typedef struct ECSSettingDesc
     f64 step; // integer and number settings: what the settings window changes the value by and rounds it to; 0 to change it by 1
 
     // optional, nullptr if unused
+    ECSSettingCheckFunction Check;
     ECSSettingChangedFunction Changed;
-    void *data; // passed to Changed
+    void *data; // passed to the functions
 } ECSSettingDesc;
 
 /// @brief Saves a plugin's own state when the session is saved.
@@ -992,7 +1001,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSSetting_List(ECSValue *retList);
 
 /// @brief Explains a setting: its value in effect, the layer it comes from, and what each layer says. Main thread only.
 /// @param name Name of the setting.
-/// @param retExplanation The value to set to a table: the setting's description as ECSSetting_Declare took it, with its full name (name, type, description, default, and choices for a choice setting), and where its value comes from: owner, value, layer, file (of that layer; missing for a plugin's default and for run), and layers, which holds the value of each layer that sets it: default, theme, preset, user, tool and run.
+/// @param retExplanation The value to set to a table: the setting's description as ECSSetting_Declare took it, with its full name (name, type, description, default, and choices for a choice setting), and where its value comes from: owner, value, layer, file (of that layer; missing for a plugin's default and for run), layers, which holds the value of each layer that sets it: default, theme, preset, user, tool and run, and refused, why the value of a layer above it is not in effect; missing when none is refused.
 /// @return SHUResult_Ok, SHUResult_ErrNotFound if no setting has the name, or SHUResult_ErrAllocation.
 /// @lua ecs.setting.explain
 OPENECS_EXPORT SHUWUR SHUResult ECSSetting_Explain(const char *name, ECSValue *retExplanation);

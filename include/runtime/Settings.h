@@ -48,9 +48,10 @@ void ECSISettings_ApplyTheme(void);
 /// @return The value, or fallback if no layer sets it.
 bool ECSISettings_PeekBool(const char *name, bool fallback);
 
-/// @brief Gets a setting's default, for what takes its place when the value in effect turns out to be of no use, such as the path of a font that is gone.
-/// @return The default, or nullptr if the setting is not declared. Valid while it is declared.
-const ECSValue *ECSISettings_GetDefault(const char *name);
+/// @brief Gets why ECSSetting_Set, ECSSetting_SetForTool or ECSSetting_SetForRun gave SHUResult_ErrBadData last: a text such as "it must be a number from 0.5 to 4", or the
+/// one that the setting's Check gave.
+/// @return The reason, or nullptr without memory. Valid until the next of those calls.
+const char *ECSISettings_GetRefusal(void);
 
 /// @brief Reads a colour written as "#RRGGBB" or "#RRGGBBAA".
 /// @param text The text.
@@ -81,8 +82,8 @@ void ECSISettings_Terminate(void);
 /// SHUResult_ErrBadData if the file gives none, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSISettings_DeclareCore(const ECSSettingDesc *desc);
 
-/// @brief Removes from a table of settings the values of the wrong type for a declared setting, which the settings ignore, so a session that keeps them
-/// does not keep them: it is written without them.
+/// @brief Removes from a table of settings the values that a declared setting never takes, as of another type or outside its limits, so a session is written without them. A
+/// value that only the setting's Check refuses stays, as its cause may be gone at the next start.
 /// @param settings A table of setting names and values.
 void ECSISettings_DropInvalid(ECSValue *settings);
 
