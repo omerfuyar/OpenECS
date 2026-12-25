@@ -49,10 +49,6 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 - **Shuild links again when an object is newer.** A module links only when a file of it compiled in this run, or its linked libraries are newer than it (`dependencies/shuild/shuild.h`, `needsLink`); so after a build into another folder with `-o`, the folder built before keeps an old program and old plugins until a file changes (DESIGN 17.2). Shuild would link when one of the module's objects is newer than its output.
 - **Tabs a shade apart from the background.** A tab row's tabs, which are not shown, would be a little lighter or darker than the room between panels, so they read as tabs (12.4's `tab` and `background`).
 
-The owner's ideas of 2026-12-03, from ONLR, not chosen or planned yet:
-
-- **The pointer's shape on a number's drag,** asked again: the item above, for a number field that drags, in ui.
-
 What follows comes from an audit of the documents against what the code does, each checked at the lines it names. "Doc" is the side the item recommends changing when it says so.
 
 - **files: the app for each kind of file.** The owner, on 2026-12-02: the user chooses which app opens each kind of file, in place of the system's default (OpenECS-std DESIGN 29).
