@@ -90,6 +90,13 @@ typedef struct ECSILuaSubscription
     int handle;   // registry reference of the handle, so it lives while the subscription does
 } ECSILuaSubscription;
 
+/// @brief A call of an offered function made from Lua, until it ends.
+typedef struct ECSILuaCall
+{
+    ECSPlugin plugin;
+    int function; // registry reference of the Lua function that gets its end
+} ECSILuaCall;
+
 static struct
 {
     ECSILuaPanelType **types;    // stb_ds array
@@ -1516,6 +1523,7 @@ static int ECSIBindings_ServiceRegister(lua_State *state)
 
         const char *signature = ECSILua_CheckStringField(state, -1, "sig");
         const char *description = ECSILua_OptStringField(state, -1, "doc", "");
+        bool outside = ECSILua_OptBoolField(state, -1, "outside", false);
 
         // the core adds the plugin's name, so a name that has it already is a mistake, as in C
         usz prefixLength = SDL_strlen(prefix);
@@ -1526,6 +1534,7 @@ static int ECSIBindings_ServiceRegister(lua_State *state)
 
         // a failed function stays on the stack; a registered one was taken
         lua_settop(state, registered ? lua_gettop(state) - 3 : lua_gettop(state) - 2);
+        registered = registered || !outside ? registered : ECSService_OfferOutside(plugin, lua_tostring(state, -1));
         result = registered ? registered : result;
         failed = registered ? lua_tostring(state, -1) : failed;
     }
@@ -1538,9 +1547,60 @@ static int ECSIBindings_ServiceRegister(lua_State *state)
     return 0;
 }
 
+/// @brief ecs.service.listOffered()
+static int ECSIBindings_ServiceListOffered(lua_State *state)
+{
+    return ECSIBindings_PushFilled(state, ECSService_ListOffered);
+}
+
+/// @brief Gives a call's end to the Lua function that waits for it.
+static void ECSIBindings_ServiceCalled(void *data, const ECSValue *result, const char *error)
+{
+    ECSILuaCall *call = data;
+    lua_State *state = ECSILua_GetState();
+    lua_rawgeti(state, LUA_REGISTRYINDEX, call->function);
+    luaL_unref(state, LUA_REGISTRYINDEX, call->function);
+    ECSILua_PushValue(state, result);
+    lua_pushstring(state, error);
+
+    if (ECSILua_Call(state, 2, 0))
+    {
+        ECSIBindings_ReportError(state, call->plugin);
+    }
+
+    SDL_free(call);
+}
+
+/// @brief ecs.service.callOffered(name, arguments, done)
+static int ECSIBindings_ServiceCallOffered(lua_State *state)
+{
+    const char *name = ECSILua_CheckString(state, 1);
+    ECSILua_CheckType(state, 3, LUA_TFUNCTION);
+
+    ECSValue *arguments = nullptr;
+    ECSILuaCall *call = SDL_malloc(sizeof(ECSILuaCall));
+    SHUResult result = call == nullptr ? SHUResult_ErrAllocation : ECSValue_Create(&arguments);
+    result = result ? result : ECSILua_GetValue(state, 2, arguments);
+
+    if (result)
+    {
+        SDL_free(call);
+        ECSValue_Destroy(&arguments);
+        ECSIServices_Raise(state, result, "'%s' cannot be called with these arguments", name);
+    }
+
+    lua_pushvalue(state, 3);
+    *call = (ECSILuaCall){.plugin = ECSIBindings_GetPlugin(state), .function = luaL_ref(state, LUA_REGISTRYINDEX)};
+    ECSService_CallOffered(call->plugin, name, arguments, ECSIBindings_ServiceCalled, call);
+    ECSValue_Destroy(&arguments);
+    return 0;
+}
+
 static const luaL_Reg OPENECS_BINDINGS_SERVICE[] = {
     {"register", ECSIBindings_ServiceRegister},
     {"get", ECSIBindings_ServiceGet},
+    {"listOffered", ECSIBindings_ServiceListOffered},
+    {"callOffered", ECSIBindings_ServiceCallOffered},
     {nullptr, nullptr},
 };
 

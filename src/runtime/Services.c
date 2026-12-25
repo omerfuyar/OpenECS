@@ -142,11 +142,21 @@ typedef struct ECSISignature
     ffi_type **types;          // stb_ds array of the parameters' libffi types
     usz outCount;
     bool fails;     // its last parameter is "out string error": the function can fail, and gives nothing else then (DESIGN 10.8)
+    bool tells;     // a callback's, whose last parameter is "string error": it tells that work ended, or why it failed (DESIGN 10.8)
     bool callbacks; // it takes a callback
     bool anchors;   // it gives C a handle, a string or a buffer, which Lua keeps alive until the function runs again
     ffi_cif cif;
     char *text; // the signature written the same way every time, such as "int(string, out float)"
 } ECSISignature;
+
+/// @brief How a call from outside the tool uses a function that is offered (DESIGN 10.12). It points into the function's signature.
+typedef struct ECSIOffer
+{
+    const ECSIParameter **arguments; // stb_ds array of what the call gives it
+    const ECSIParameter **results;   // stb_ds array of what the call gets, in the order in which Lua gets it
+    bool fails;                      // after the results comes why it failed, or nil
+    bool later;                      // it takes a done, which gives them once its work ends
+} ECSIOffer;
 
 /// @brief A registered function.
 typedef struct ECSIFunction
@@ -171,6 +181,7 @@ typedef struct ECSIFunction
     bool inert;           // a callback whose giver was removed: C may still call it, and nothing runs
     int lua;              // registry reference of the Lua function, or LUA_NOREF for a C function
     bool direct;          // a core function that runs no Lua, which Lua calls through the FFI, as a handle's method
+    ECSIOffer *offer;     // how a call from outside the tool uses it, or nullptr when it is not offered
     int anchors;          // registry reference of a table that keeps the strings and buffers a Lua function last gave C
     ECSValue *result;     // the value a Lua function last returned to C, or nullptr
     ffi_closure *closure; // the code that C calls for a Lua function, or nullptr
@@ -208,6 +219,16 @@ typedef struct ECSICallParameter
     struct ECSIFunction *callback; // the closure made for a Lua function argument, or nullptr
     int index;                     // where the argument is on the Lua stack; outputs have none
 } ECSICallParameter;
+
+/// @brief A call of a function that is offered outside the tool, until it ends (DESIGN 10.12).
+typedef struct ECSIOfferedCall
+{
+    u32 id;                       // which the function's done holds
+    const ECSIFunction *function; // nullptr when no function has the name
+    ECSPlugin plugin;             // the plugin that called, or nullptr for the core
+    ECSServiceDoneFunction Done;
+    void *data;
+} ECSIOfferedCall;
 
 static_assert(sizeof(usz) == sizeof(u64), "a buffer's size is described to libffi as 64 bits");
 
@@ -268,6 +289,9 @@ static struct
         ECSIHandleType *type;
     } coreTypes[3];             // the core's handle types that ECSIServices_CheckHandle met, by the address of their names, as they live until exit
     ECSIFunction **coreMethods; // stb_ds array of the core's functions that are only its handles' methods, which no name finds
+    ECSIOfferedCall *calls;     // stb_ds array of the calls of offered functions that have not ended
+    u32 lastCall;               // the id of the last call
+    bool callsEnded;            // the program exits, so no more calls start
 } SERVICES = {0};
 
 /// @brief File-level state of each thread.
@@ -493,6 +517,12 @@ static bool ECSISignature_ReadStruct(const char **cursor, ECSIParameter *retPara
     return retParameter->structType != nullptr;
 }
 
+/// @brief Tells whether a parameter is why something failed: a string named error, which is the last parameter (DESIGN 10.8).
+static bool ECSISignature_IsError(const ECSIParameter *parameter)
+{
+    return parameter->type == ECSIParameterType_String && parameter->name != nullptr && SDL_strcmp(parameter->name, "error") == 0;
+}
+
 /// @brief Reads the signature of a callback, "<signature>", after the word "fn". A callback's signature has no callbacks.
 static bool ECSISignature_ReadCallback(const char **cursor, ECSIParameter *retParameter)
 {
@@ -537,7 +567,9 @@ static bool ECSISignature_ReadCallback(const char **cursor, ECSIParameter *retPa
 
     for (usz i = 0; valid && i < arrlenu(retParameter->callback->parameters); i++)
     {
-        valid = retParameter->callback->parameters[i].type != ECSIParameterType_Callback;
+        const ECSIParameter *parameter = &retParameter->callback->parameters[i];
+        valid = parameter->type != ECSIParameterType_Callback;
+        retParameter->callback->tells = !parameter->out && ECSISignature_IsError(parameter);
     }
 
     SDL_free(inner);
@@ -733,7 +765,7 @@ static SHUResult ECSISignature_Parse(const char *text, ECSISignature *retSignatu
     for (usz i = 0; i < count; i++)
     {
         const ECSIParameter *parameter = &retSignature->parameters[i];
-        bool error = parameter->out && parameter->type == ECSIParameterType_String && parameter->name != nullptr && SDL_strcmp(parameter->name, "error") == 0;
+        bool error = parameter->out && ECSISignature_IsError(parameter);
 
         if (error && i + 1 != count)
         {
@@ -787,6 +819,13 @@ static void ECSIFunction_Free(ECSIFunction *function)
     if (function->closure != nullptr)
     {
         ffi_closure_free(function->closure);
+    }
+
+    if (function->offer != nullptr)
+    {
+        arrfree(function->offer->arguments);
+        arrfree(function->offer->results);
+        SDL_free(function->offer);
     }
 
     ECSValue_Destroy(&function->result);
@@ -1471,7 +1510,11 @@ static void ECSIServices_CheckArguments(lua_State *state, const ECSISignature *s
 {
     int index = 1;
 
-    for (usz i = 0; i < arrlenu(signature->parameters); i++)
+    // a callback that tells the end of work gets nil for why it failed when it worked, and nil for the rest when it failed, which C gets as zeros (DESIGN 10.8)
+    usz count = arrlenu(signature->parameters);
+    bool failed = signature->tells && lua_type(state, (int)(count - signature->outCount)) == LUA_TSTRING;
+
+    for (usz i = 0; i < count; i++)
     {
         ECSICallParameter *call = &parameters[i];
         *call = (ECSICallParameter){0};
@@ -1492,7 +1535,12 @@ static void ECSIServices_CheckArguments(lua_State *state, const ECSISignature *s
         else
         {
             call->index = index++;
-            ECSIServices_CheckArgument(state, call->index, signature->parameters[i], &call->slot);
+            bool optional = failed || (signature->tells && i + 1 == count);
+
+            if (!optional || !lua_isnoneornil(state, call->index))
+            {
+                ECSIServices_CheckArgument(state, call->index, signature->parameters[i], &call->slot);
+            }
         }
     }
 }
@@ -2371,6 +2419,47 @@ static void ECSIServices_DropHandlesGiven(lua_State *state, const ECSISignature 
     }
 }
 
+/// @brief Pushes the arguments that C passed to a Lua function.
+/// @param caller The plugin whose C code calls, which gives the callbacks it passes, or nullptr if it is not known.
+/// @param callbacks Index of the table of the callbacks that end with the call, or 0.
+/// @return How many it pushed.
+static int ECSIServices_PushArguments(lua_State *state, const ECSIFunction *function, ECSPlugin caller, void **arguments, int callbacks)
+{
+    const ECSISignature *signature = &function->signature;
+    usz count = arrlenu(signature->parameters);
+    int pushed = 0;
+
+    // work that failed gives only why, so Lua gets nil for the rest, as from a call that failed (DESIGN 10.8); a handle that C still gives comes as it is
+    bool failed = signature->tells && *(const char *const *)arguments[count - 1] != nullptr;
+
+    for (usz i = 0; i < count; i++)
+    {
+        ECSIParameter parameter = signature->parameters[i];
+
+        if (parameter.out)
+        {
+            continue;
+        }
+
+        if (parameter.type == ECSIParameterType_Callback)
+        {
+            ECSIServices_PushCallback(state, function, caller, parameter, arguments[i], callbacks);
+        }
+        else if (failed && i + 1 != count && parameter.type != ECSIParameterType_Handle)
+        {
+            lua_pushnil(state);
+        }
+        else
+        {
+            ECSIServices_PushArgument(state, parameter, arguments[i]);
+        }
+
+        pushed++;
+    }
+
+    return pushed;
+}
+
 /// @brief Calls a Lua function for C, with the arguments and the result as libffi gives them. Output parameters are read from the extra results.
 /// @param caller The plugin whose C code calls, which gives the callbacks it passes, or nullptr if it is not known.
 static void ECSIServices_RunLua(ECSIFunction *function, ECSPlugin caller, void *result, void **arguments)
@@ -2424,23 +2513,7 @@ static void ECSIServices_RunLua(ECSIFunction *function, ECSPlugin caller, void *
 
     int results = lua_gettop(state);
     lua_rawgeti(state, LUA_REGISTRYINDEX, function->lua);
-    int pushed = 0;
-
-    for (usz i = 0; i < count; i++)
-    {
-        ECSIParameter parameter = signature->parameters[i];
-
-        if (parameter.type == ECSIParameterType_Callback)
-        {
-            ECSIServices_PushCallback(state, function, caller, parameter, arguments[i], callbacks);
-            pushed++;
-        }
-        else if (!parameter.out)
-        {
-            ECSIServices_PushArgument(state, parameter, arguments[i]);
-            pushed++;
-        }
-    }
+    int pushed = ECSIServices_PushArguments(state, function, caller, arguments, callbacks);
 
     // the Lua function's time is its plugin's, not the C code's that called it
     ECSIProfileScope profile;
@@ -3772,6 +3845,12 @@ static void ECSIDefinition_AddLuaFunction(ECSIText *text, const ECSISignature *s
             ECSIText_Add(text, "%s%s: ", separator, ECSIDefinition_GetLuaName(signature->parameters[i], i, cs(name, sizeof(name))));
             ECSIDefinition_AddLuaType(text, signature->parameters[i]);
             separator = ", ";
+
+            // a callback that tells the end of work gets either what the work gave or why it failed (DESIGN 10.8)
+            if (signature->tells && text->length > 0 && text->data[text->length - 1] != '?')
+            {
+                ECSIText_Add(text, "?");
+            }
         }
     }
 
@@ -4114,7 +4193,6 @@ static void ECSIDefinition_AddLuaStruct(ECSIText *lua, const ECSIStructType *typ
     }
 }
 
-/// @brief Writes the Lua definitions of a plugin's functions and handle types, for editors.
 static int ECSIDefinition_CompareFunctions(const void *first, const void *second)
 {
     return SDL_strcmp((*(const ECSIFunction *const *)first)->name, (*(const ECSIFunction *const *)second)->name);
@@ -4138,6 +4216,7 @@ static const ECSIFunction **ECSIDefinition_GetFunctions(ECSPlugin provider)
     return functions;
 }
 
+/// @brief Writes the Lua definitions of a plugin's functions and handle types, for editors.
 static SHUResult ECSIDefinition_WriteLua(ECSPlugin provider, const char *folder)
 {
     const char *plugin = ECSIPlugin_GetName(provider);
@@ -4304,6 +4383,649 @@ static SHUResult ECSIDefinition_WriteC(ECSPlugin provider, const char *folder)
 }
 
 #pragma endregion Definitions
+
+#pragma region Offered Functions
+
+/// @brief Why some functions cannot be offered, for a message.
+#define OPENECS_OFFER_FUNCTIONS "the only function that it may take is a last keep fn<void(...)> done"
+#define OPENECS_OFFER_HANDLES "what is outside has no handles"
+
+/// @brief Gives the callback that a function calls once, when its work ends after it returned: its last parameter, before out string error if it has one.
+/// nullptr for a function whose work ends as it returns.
+static const ECSIParameter *ECSIOffers_GetDone(const ECSISignature *signature)
+{
+    usz count = arrlenu(signature->parameters) - (signature->fails ? 1 : 0);
+    const ECSIParameter *last = count > 0 ? &signature->parameters[count - 1] : nullptr;
+    return last != nullptr && last->type == ECSIParameterType_Callback ? last : nullptr;
+}
+
+/// @brief Finds why what a signature takes and gives cannot come from outside the tool, or go there (DESIGN 10.12).
+/// @param done The parameter that tells the end of the function's work, which is looked at apart, or nullptr.
+/// @return What is wrong, for a message, or nullptr.
+static const char *ECSIOffers_FindUnfitData(const ECSISignature *signature, const ECSIParameter *done)
+{
+    for (usz i = 0; i < arrlenu(signature->parameters); i++)
+    {
+        const ECSIParameter *parameter = &signature->parameters[i];
+
+        if (parameter == done)
+        {
+            continue;
+        }
+
+        if (parameter->type == ECSIParameterType_Callback)
+        {
+            return OPENECS_OFFER_FUNCTIONS;
+        }
+
+        if (parameter->type == ECSIParameterType_Handle)
+        {
+            return OPENECS_OFFER_HANDLES;
+        }
+
+        if (parameter->name == nullptr)
+        {
+            return "each of its parameters and outputs needs a name";
+        }
+
+        // the function's own result, which has no name, is called so
+        if (parameter->out && signature->result.type != ECSIParameterType_Void && SDL_strcmp(parameter->name, "result") == 0)
+        {
+            return "an output cannot be called result, as its own result is";
+        }
+    }
+
+    return signature->result.type == ECSIParameterType_Handle ? OPENECS_OFFER_HANDLES : nullptr;
+}
+
+/// @brief Finds why a function cannot be offered outside the tool (DESIGN 10.12).
+/// @return What is wrong, for a message, or nullptr when it can be offered.
+static const char *ECSIOffers_FindUnfit(const ECSISignature *signature)
+{
+    const ECSIParameter *done = ECSIOffers_GetDone(signature);
+    const char *unfit = ECSIOffers_FindUnfitData(signature, done);
+
+    if (unfit != nullptr || done == nullptr)
+    {
+        return unfit;
+    }
+
+    if (!done->keep || done->name == nullptr || SDL_strcmp(done->name, "done") != 0 || done->callback->result.type != ECSIParameterType_Void || done->callback->outCount > 0)
+    {
+        return OPENECS_OFFER_FUNCTIONS;
+    }
+
+    // done gives everything; only why the work did not start comes as the function returns
+    if (signature->result.type != ECSIParameterType_Void || signature->outCount > (signature->fails ? 1u : 0u))
+    {
+        return "its done gives what it gives, so it has no result or output of its own but out string error";
+    }
+
+    return ECSIOffers_FindUnfitData(done->callback, nullptr);
+}
+
+/// @brief Makes how calls from outside use a function that can be offered.
+/// @return It, or nullptr without memory.
+static ECSIOffer *ECSIOffers_Create(const ECSISignature *signature)
+{
+    ECSIOffer *offer = SDL_calloc(1, sizeof(ECSIOffer));
+
+    if (offer == nullptr)
+    {
+        return nullptr;
+    }
+
+    const ECSIParameter *done = ECSIOffers_GetDone(signature);
+    const ECSISignature *given = done != nullptr ? done->callback : signature;
+    offer->later = done != nullptr;
+
+    for (usz i = 0; i < arrlenu(signature->parameters); i++)
+    {
+        if (!signature->parameters[i].out && &signature->parameters[i] != done)
+        {
+            arrput(offer->arguments, &signature->parameters[i]);
+        }
+    }
+
+    if (given->result.type != ECSIParameterType_Void)
+    {
+        arrput(offer->results, &given->result);
+    }
+
+    for (usz i = 0; i < arrlenu(given->parameters); i++)
+    {
+        if (offer->later || given->parameters[i].out)
+        {
+            arrput(offer->results, &given->parameters[i]);
+        }
+    }
+
+    offer->fails = offer->later ? given->tells : given->fails;
+
+    if (offer->fails)
+    {
+        (void)arrpop(offer->results);
+    }
+
+    return offer;
+}
+
+/// @brief Gives the name of a result: a function's own, which its signature does not name, is "result".
+static const char *ECSIOffers_GetName(const ECSIParameter *result)
+{
+    return result->name != nullptr ? result->name : "result";
+}
+
+/// @brief Tells whether a call may leave an argument out, as a call from Lua may: a bool is false then, and a value nil, unless it names a Lua type without "?".
+static bool ECSIOffers_IsOptional(const ECSIParameter *parameter)
+{
+    usz length = parameter->luaType == nullptr ? 0 : SDL_strlen(parameter->luaType);
+    return parameter->type == ECSIParameterType_Bool || (parameter->type == ECSIParameterType_Value && (length == 0 || parameter->luaType[length - 1] == '?'));
+}
+
+/// @brief Sets a named text of a table; there is no field for a text that is missing or empty.
+static SHUResult ECSIOffers_SetText(ECSValue *table, const char *name, const char *text)
+{
+    ECSValue *field = nullptr;
+
+    if (text == nullptr || text[0] == '\0')
+    {
+        return SHUResult_Ok;
+    }
+
+    SHU_ReturnResult(ECSValue_SetTableField(table, name, &field));
+    return ECSValue_SetString(field, text);
+}
+
+/// @brief Writes a type into a table: its name, and for a struct its struct type and fields, each with its own type.
+static SHUResult ECSIOffers_DescribeType(ECSValue *table, ECSIParameterType type, const ECSIStructType *structType)
+{
+    SHU_ReturnResult(ECSIOffers_SetText(table, "type", OPENECS_PARAMETER_TYPE_NAMES[type]));
+
+    if (structType == nullptr)
+    {
+        return SHUResult_Ok;
+    }
+
+    ECSValue *fields = nullptr;
+    SHU_ReturnResult(ECSIOffers_SetText(table, "struct", structType->name));
+    SHU_ReturnResult(ECSValue_SetTableField(table, "fields", &fields));
+
+    for (usz i = 0; i < arrlenu(structType->fields); i++)
+    {
+        const ECSIStructField *field = &structType->fields[i];
+        ECSValue *entry = nullptr;
+        SHU_ReturnResult(ECSValue_AddListItem(fields, &entry));
+        SHU_ReturnResult(ECSIOffers_SetText(entry, "name", field->name));
+        SHU_ReturnResult(ECSIOffers_DescribeType(entry, field->type, field->structType));
+
+        if (field->count > 0)
+        {
+            ECSValue *count = nullptr;
+            SHU_ReturnResult(ECSValue_SetTableField(entry, "count", &count));
+            ECSValue_SetInteger(count, (i64)field->count);
+        }
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief Sets a named list of a table, which describes arguments or results.
+static SHUResult ECSIOffers_Describe(ECSValue *table, const char *name, const ECSIParameter **parameters, bool arguments)
+{
+    ECSValue *list = nullptr;
+    SHU_ReturnResult(ECSValue_SetTableField(table, name, &list));
+    ECSValue_SetTable(list);
+
+    for (usz i = 0; i < arrlenu(parameters); i++)
+    {
+        const ECSIParameter *parameter = parameters[i];
+        ECSValue *entry = nullptr;
+        SHU_ReturnResult(ECSValue_AddListItem(list, &entry));
+        SHU_ReturnResult(ECSIOffers_SetText(entry, "name", ECSIOffers_GetName(parameter)));
+        SHU_ReturnResult(ECSIOffers_DescribeType(entry, parameter->type, parameter->structType));
+        SHU_ReturnResult(ECSIOffers_SetText(entry, "luaType", parameter->luaType));
+        SHU_ReturnResult(ECSIOffers_SetText(entry, "description", parameter->documentation));
+
+        if (arguments && ECSIOffers_IsOptional(parameter))
+        {
+            ECSValue *optional = nullptr;
+            SHU_ReturnResult(ECSValue_SetTableField(entry, "optional", &optional));
+            ECSValue_SetBool(optional, true);
+        }
+    }
+
+    return SHUResult_Ok;
+}
+
+/// @brief Writes a type as errors name it: a struct by its own name.
+static const char *ECSIOffers_GetTypeName(const ECSIParameter *parameter)
+{
+    return parameter->structType != nullptr ? parameter->structType->name : OPENECS_PARAMETER_TYPE_NAMES[parameter->type];
+}
+
+/// @brief Tells whether a value has a parameter's type; a struct's fields are checked as the struct is read.
+static bool ECSIOffers_Fits(const ECSIParameter *parameter, const ECSValue *value)
+{
+    ECSValueType type = ECSValue_GetType(value);
+    i64 integer = ECSValue_GetInteger(value, 0);
+    ECSColor color = 0;
+
+    switch (parameter->type)
+    {
+    case ECSIParameterType_Bool:
+        return type == ECSValueType_Bool;
+    case ECSIParameterType_Int:
+        return ECSIValue_IsInteger(value) && integer >= SDL_MIN_SINT32 && integer <= SDL_MAX_SINT32;
+    case ECSIParameterType_Int64:
+        return ECSIValue_IsInteger(value);
+    case ECSIParameterType_Float:
+    case ECSIParameterType_Double:
+        return type == ECSValueType_Integer || type == ECSValueType_Number;
+    case ECSIParameterType_Color:
+        return ECSColor_Parse(ECSValue_GetString(value, ""), &color);
+    case ECSIParameterType_String:
+        return type == ECSValueType_String;
+    case ECSIParameterType_Buffer:
+        return type == ECSValueType_String || type == ECSValueType_Buffer;
+    case ECSIParameterType_Struct:
+        return type == ECSValueType_Table;
+    default:
+        return true;
+    }
+}
+
+/// @brief Reads a struct at an index of the Lua stack into memory of its own.
+/// @param retField Gets the field that is missing or of another type; nullptr without memory.
+/// @return The memory, to free with SDL_free, or nullptr.
+static void *ECSIOffers_ReadStruct(lua_State *state, int index, const ECSIStructType *type, const char **retField)
+{
+    *retField = nullptr;
+    void *memory = SDL_calloc(1, type->size);
+
+    if (memory != nullptr && !ECSIStructs_Read(state, index, type, memory, retField))
+    {
+        SDL_free(memory);
+        return nullptr;
+    }
+
+    return memory;
+}
+
+/// @brief Checks that a call gives its arguments one way, and none that its function does not take.
+/// @param retWhy Why it does not, to free with SDL_free; nullptr without memory.
+static bool ECSIOffers_CheckNames(const ECSIFunction *function, const ECSValue *arguments, char **retWhy)
+{
+    ECSValueType type = ECSValue_GetType(arguments);
+    usz listed = ECSValue_GetListCount(arguments);
+    usz named = ECSValue_GetTableFieldCount(arguments);
+    usz count = arrlenu(function->offer->arguments);
+
+    if ((type != ECSValueType_Nil && type != ECSValueType_Table) || (listed > 0 && named > 0))
+    {
+        (void)SDL_asprintf(retWhy, "the arguments of '%s' are a list in their order, or a table by their names", function->name);
+        return false;
+    }
+
+    // what it takes, such as "string path, int count"
+    ECSIText takes = {0};
+    ECSIText_Add(&takes, "%s", count == 0 ? "nothing" : "");
+
+    for (usz i = 0; i < count; i++)
+    {
+        ECSIText_Add(&takes, "%s%s %s", i == 0 ? "" : ", ", ECSIOffers_GetTypeName(function->offer->arguments[i]), function->offer->arguments[i]->name);
+    }
+
+    bool valid = listed <= count;
+
+    if (!valid)
+    {
+        (void)SDL_asprintf(retWhy, "'%s' takes %s, not %zu arguments", function->name, takes.failed ? "" : takes.data, (size_t)listed);
+    }
+
+    for (usz i = 0; valid && i < named; i++)
+    {
+        const char *name = nullptr;
+        (void)ECSValue_GetTableFieldAt(arguments, i, &name);
+        valid = false;
+
+        for (usz j = 0; j < count && !valid; j++)
+        {
+            valid = SDL_strcmp(function->offer->arguments[j]->name, name) == 0;
+        }
+
+        if (!valid)
+        {
+            (void)SDL_asprintf(retWhy, "'%s' takes %s, not '%s'", function->name, takes.failed ? "" : takes.data, name);
+        }
+    }
+
+    SDL_free(takes.data);
+    return valid;
+}
+
+/// @brief Pushes an argument as its function takes it: one that is left out is false for a bool and nil for a value, and a table becomes a struct.
+/// @param retWhy Why it cannot be passed, to free with SDL_free; nullptr without memory. Nothing is pushed then.
+static bool ECSIOffers_PushArgument(lua_State *state, const ECSIFunction *function, const ECSIParameter *parameter, const ECSValue *argument, char **retWhy)
+{
+    const char *type = ECSIOffers_GetTypeName(parameter);
+
+    if (ECSValue_GetType(argument) == ECSValueType_Nil && !ECSIOffers_IsOptional(parameter))
+    {
+        (void)SDL_asprintf(retWhy, "'%s' needs the argument '%s', of the type %s", function->name, parameter->name, type);
+        return false;
+    }
+
+    if (ECSValue_GetType(argument) == ECSValueType_Nil && parameter->type == ECSIParameterType_Bool)
+    {
+        lua_pushboolean(state, false);
+        return true;
+    }
+
+    if (ECSValue_GetType(argument) != ECSValueType_Nil && !ECSIOffers_Fits(parameter, argument))
+    {
+        (void)SDL_asprintf(retWhy, "the argument '%s' of '%s' is not of the type %s", parameter->name, function->name, type);
+        return false;
+    }
+
+    ECSILua_PushValue(state, argument);
+
+    if (parameter->type != ECSIParameterType_Struct)
+    {
+        return true;
+    }
+
+    const char *field = nullptr;
+    void *memory = ECSIOffers_ReadStruct(state, -1, parameter->structType, &field);
+    lua_pop(state, 1);
+
+    if (memory != nullptr)
+    {
+        ECSIStructs_Push(state, parameter->structType, memory);
+        SDL_free(memory);
+        return true;
+    }
+
+    if (field != nullptr)
+    {
+        (void)SDL_asprintf(retWhy, "the argument '%s' of '%s' is not of the type %s: its field '%s' is missing or of another type", parameter->name, function->name, type, field);
+    }
+
+    return false;
+}
+
+/// @brief Reads a result from the Lua stack. As in a call from C, any Lua value is a bool; a text may be missing, which is nil.
+/// @return false if it is not of its type.
+static bool ECSIOffers_ReadResult(lua_State *state, int index, const ECSIParameter *parameter, ECSValue *retValue)
+{
+    i64 integer = 0;
+    const char *field = nullptr;
+
+    switch (parameter->type)
+    {
+    case ECSIParameterType_Bool:
+        ECSValue_SetBool(retValue, lua_toboolean(state, index) != 0);
+        return true;
+    case ECSIParameterType_Int64:
+        if (!ECSILua_ToInt64(state, index, &integer))
+        {
+            return false;
+        }
+
+        ECSValue_SetInteger(retValue, integer);
+        return true;
+    case ECSIParameterType_Struct:
+    {
+        void *memory = ECSIOffers_ReadStruct(state, index, parameter->structType, &field);
+
+        if (memory == nullptr)
+        {
+            return false;
+        }
+
+        ECSIStructs_PushFields(state, parameter->structType, memory);
+        SDL_free(memory);
+        SHUResult result = ECSILua_GetValue(state, -1, retValue);
+        lua_pop(state, 1);
+        return result == SHUResult_Ok;
+    }
+    default:
+        return ECSILua_GetValue(state, index, retValue) == SHUResult_Ok &&
+               (ECSIOffers_Fits(parameter, retValue) || (parameter->type == ECSIParameterType_String && ECSValue_GetType(retValue) == ECSValueType_Nil));
+    }
+}
+
+/// @brief Reads what a function gave from the Lua stack: nil for nothing, the value itself for one, and a table by their names for more.
+/// @param first Index of the first result on the stack.
+/// @param retWhy Why it cannot be read, to free with SDL_free; nullptr without memory.
+static bool ECSIOffers_ReadResults(lua_State *state, int first, const ECSIFunction *function, ECSValue *retResult, char **retWhy)
+{
+    const ECSIParameter **results = function->offer->results;
+
+    for (usz i = 0; i < arrlenu(results); i++)
+    {
+        ECSValue *value = retResult;
+
+        if (arrlenu(results) > 1 && ECSValue_SetTableField(retResult, ECSIOffers_GetName(results[i]), &value))
+        {
+            return false;
+        }
+
+        if (!ECSIOffers_ReadResult(state, first + (int)i, results[i], value))
+        {
+            (void)SDL_asprintf(retWhy, "what '%s' gave as '%s' is not of the type %s", function->name, ECSIOffers_GetName(results[i]), ECSIOffers_GetTypeName(results[i]));
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/// @brief Finds a call that has not ended.
+/// @param retCall The call.
+/// @return Its position in the array of calls, or the array's length once it has ended.
+static usz ECSIOffers_Find(u32 id, ECSIOfferedCall *retCall)
+{
+    usz index = 0;
+
+    while (index < arrlenu(SERVICES.calls) && SERVICES.calls[index].id != id)
+    {
+        index++;
+    }
+
+    *retCall = index < arrlenu(SERVICES.calls) ? SERVICES.calls[index] : (ECSIOfferedCall){0};
+    return index;
+}
+
+/// @brief Ends a call: gives what its function gave, or why it gave nothing, to who called. It does nothing once the call has ended.
+/// @param result What the function gave, or nullptr when the call failed.
+/// @param why Why it failed, which is freed; nullptr when there was no memory for it.
+static void ECSIOffers_End(u32 id, const ECSValue *result, char *why)
+{
+    ECSIOfferedCall call;
+    usz index = ECSIOffers_Find(id, &call);
+
+    if (index < arrlenu(SERVICES.calls))
+    {
+        arrdel(SERVICES.calls, index);
+
+        const char *error = why != nullptr ? why : "out of memory";
+        bool stays = call.plugin == nullptr || ECSIPlugin_TakesWork(call.plugin);
+        ECSICallback callback;
+        ECSIPlugin_Enter(&callback, call.plugin, nullptr, stays ? ECSICallbackType_Plugin : ECSICallbackType_Quiet);
+        call.Done(call.data, result, result != nullptr ? nullptr : error);
+        (void)ECSIPlugin_Leave(&callback);
+    }
+
+    SDL_free(why);
+}
+
+/// @brief Ends a call with what its function, or its done, gave on the Lua stack: the results, and after them why it failed, if it can fail.
+/// @param first Index of the first result on the stack.
+/// @return false if a result is not of its type; the call failed then.
+static bool ECSIOffers_EndWithResults(lua_State *state, const ECSIOfferedCall *call, int first)
+{
+    const ECSIOffer *offer = call->function->offer;
+    int last = first + (int)arrlenu(offer->results);
+
+    if (offer->fails && lua_type(state, last) == LUA_TSTRING)
+    {
+        ECSIOffers_End(call->id, nullptr, SDL_strdup(lua_tostring(state, last)));
+        return true;
+    }
+
+    ECSValue *result = nullptr;
+    char *why = nullptr;
+    bool given = ECSValue_Create(&result) == SHUResult_Ok && ECSIOffers_ReadResults(state, first, call->function, result, &why);
+    ECSIOffers_End(call->id, given ? result : nullptr, why);
+    ECSValue_Destroy(&result);
+    return given;
+}
+
+/// @brief The done that an offered function gets, a Lua function whose upvalue is the call's id: it ends the call. Called again, it does nothing.
+static int ECSIOffers_Done(lua_State *state)
+{
+    ECSIOfferedCall call;
+
+    if (ECSIOffers_Find((u32)lua_tonumber(state, lua_upvalueindex(1)), &call) < arrlenu(SERVICES.calls) && !ECSIOffers_EndWithResults(state, &call, 1))
+    {
+        ECSILua_Misuse(state, "the done of '%s' got other values than its signature %s says", call.function->name, call.function->signature.text);
+    }
+
+    return 0;
+}
+
+/// @brief Pushes an offered function with the arguments of a call, and its done.
+/// @param retWhy Why the arguments are wrong, to free with SDL_free; nullptr without memory.
+static bool ECSIOffers_PushCall(lua_State *state, const ECSIOfferedCall *call, const ECSValue *arguments, char **retWhy)
+{
+    const ECSIFunction *function = call->function;
+    bool listed = ECSValue_GetListCount(arguments) > 0;
+
+    if (!ECSIOffers_CheckNames(function, arguments, retWhy))
+    {
+        return false;
+    }
+
+    // a Lua function runs as it is, so its error ends the call; the closure that C calls would report the error and give zeros
+    if (function->lua != LUA_NOREF)
+    {
+        lua_rawgeti(state, LUA_REGISTRYINDEX, function->lua);
+    }
+    else
+    {
+        lua_pushlightuserdata(state, (void *)function);
+        lua_pushlightuserdata(state, call->plugin);
+        lua_pushcclosure(state, ECSIServices_CallC, 2);
+    }
+
+    for (usz i = 0; i < arrlenu(function->offer->arguments); i++)
+    {
+        const ECSIParameter *parameter = function->offer->arguments[i];
+        const ECSValue *argument = listed ? ECSValue_GetListItem(arguments, i) : ECSValue_GetTableField(arguments, parameter->name);
+
+        if (!ECSIOffers_PushArgument(state, function, parameter, argument, retWhy))
+        {
+            return false;
+        }
+    }
+
+    if (function->offer->later)
+    {
+        lua_pushnumber(state, (lua_Number)call->id);
+        lua_pushcclosure(state, ECSIOffers_Done, 1);
+    }
+
+    return true;
+}
+
+/// @brief Runs the function of a call. The call ends with it, unless the function's done ends it later.
+static void ECSIOffers_Run(const ECSIOfferedCall *call, const ECSValue *arguments)
+{
+    const ECSIFunction *function = call->function;
+    const ECSIOffer *offer = function->offer;
+    lua_State *state = ECSILua_GetState();
+    int top = lua_gettop(state);
+    char *why = nullptr;
+
+    if (!ECSIOffers_PushCall(state, call, arguments, &why))
+    {
+        lua_settop(state, top);
+        ECSIOffers_End(call->id, nullptr, why);
+        return;
+    }
+
+    // what is wrong with the arguments is not the plugin's fault, so a misuse only ends the call (DESIGN 14.2)
+    ECSICallback callback;
+    ECSIPlugin_Enter(&callback, function->plugin, nullptr, ECSICallbackType_Outside);
+    int count = (int)arrlenu(offer->arguments) + (offer->later ? 1 : 0);
+    int results = (function->signature.result.type != ECSIParameterType_Void ? 1 : 0) + (int)function->signature.outCount;
+    bool raised = ECSILua_Call(state, count, results) != SHUResult_Ok;
+
+    if (raised)
+    {
+        ECSIPlugin_ReportError(function->plugin, lua_tostring(state, -1));
+    }
+
+    bool misused = ECSIPlugin_Leave(&callback);
+
+    if (misused)
+    {
+        ECSIOffers_End(call->id, nullptr, SDL_strdup(ECSIPlugin_GetLastMisuse()));
+    }
+    else if (raised)
+    {
+        // the log has the stack trace, which starts at the message's second line
+        const char *message = lua_tostring(state, -1);
+        const char *end = SDL_strchr(message, '\n');
+        ECSIOffers_End(call->id, nullptr, SDL_strndup(message, end == nullptr ? SDL_strlen(message) : (usz)(end - message)));
+    }
+    else if (!offer->later)
+    {
+        (void)ECSIOffers_EndWithResults(state, call, top + 1);
+    }
+    else if (function->signature.fails && lua_type(state, -1) == LUA_TSTRING)
+    {
+        // the work did not start, so its done never comes
+        ECSIOffers_End(call->id, nullptr, SDL_strdup(lua_tostring(state, -1)));
+    }
+
+    lua_settop(state, top);
+}
+
+/// @brief Lists the calls that go with a plugin.
+/// @param made The calls that the plugin made, or else those of its functions; nullptr for the plugin is every call.
+/// @return Their ids, an stb_ds array; free it with arrfree.
+static u32 *ECSIOffers_ListCalls(ECSPlugin plugin, bool made)
+{
+    u32 *ids = nullptr;
+
+    for (usz i = 0; i < arrlenu(SERVICES.calls); i++)
+    {
+        const ECSIOfferedCall *call = &SERVICES.calls[i];
+
+        if (plugin == nullptr || (made ? call->plugin : call->function->plugin) == plugin)
+        {
+            arrput(ids, call->id);
+        }
+    }
+
+    return ids;
+}
+
+/// @brief Ends calls that got no result. What gets an end may end others of them, or make new calls.
+/// @param ids Their ids, an stb_ds array, which is freed.
+static void ECSIOffers_EndCalls(u32 *ids, const char *why)
+{
+    for (usz i = 0; i < arrlenu(ids); i++)
+    {
+        ECSIOffers_End(ids[i], nullptr, SDL_strdup(why));
+    }
+
+    arrfree(ids);
+}
+
+#pragma endregion Offered Functions
 
 #pragma endregion Source Only
 
@@ -4697,6 +5419,7 @@ void ECSIServices_Terminate(void)
     hmfree(SERVICES.kept);
     hmfree(SERVICES.luaCallers);
     arrfree(SERVICES.drawn);
+    arrfree(SERVICES.calls);
     ECSILua_SetValueFunctions(nullptr, nullptr, nullptr);
     SDL_zero(SERVICES);
 }
@@ -4789,6 +5512,8 @@ void ECSIServices_RemovePlugin(ECSPlugin plugin)
         }
     }
 
+    u32 *calls = ECSIOffers_ListCalls(plugin, false);
+
     // backwards, because shdel moves the last function into the hole
     for (usz i = shlenu(SERVICES.functions); i > 0; i--)
     {
@@ -4800,6 +5525,15 @@ void ECSIServices_RemovePlugin(ECSPlugin plugin)
             ECSIFunction_Free(function);
         }
     }
+
+    // who waits for its offered functions gets an end; the functions are gone already, so none can be called again
+    ECSIOffers_EndCalls(calls, "the plugin of the function was disabled");
+}
+
+void ECSIServices_EndCalls(ECSPlugin plugin)
+{
+    SERVICES.callsEnded = SERVICES.callsEnded || plugin == nullptr;
+    ECSIOffers_EndCalls(ECSIOffers_ListCalls(plugin, true), plugin == nullptr ? "the program exits" : "the plugin that called is disabled");
 }
 
 SHUResult ECSIServices_PushFunction(ECSPlugin plugin, const char *name, const char *signature)
@@ -4865,6 +5599,105 @@ SHUResult ECSService_RegisterFunction(ECSPlugin plugin, const char *name, ECSFun
     }
 
     return SHUResult_Ok;
+}
+
+SHUResult ECSService_OfferOutside(ECSPlugin plugin, const char *name)
+{
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
+
+    char *fullName = nullptr;
+    SHU_ReturnResult(ECSIPlugin_MakeFullName(plugin, name, &fullName));
+    ECSIFunction *function = ECSIServices_FindFunction(fullName);
+    SDL_free(fullName);
+
+    if (function == nullptr)
+    {
+        (void)ECS_Check(nullptr, false, "Plugin '%s' has no function '%s' to offer; it is registered first.", ECSIPlugin_GetName(plugin), name);
+        return SHUResult_ErrAssertion;
+    }
+
+    const char *unfit = ECSIOffers_FindUnfit(&function->signature);
+
+    if (unfit != nullptr)
+    {
+        (void)ECS_Check(nullptr, false, "'%s' cannot be offered outside the tool with the signature %s: %s.", function->name, function->signature.text, unfit);
+        return SHUResult_ErrAssertion;
+    }
+
+    function->offer = function->offer != nullptr ? function->offer : ECSIOffers_Create(&function->signature);
+    return function->offer != nullptr ? SHUResult_Ok : SHUResult_ErrAllocation;
+}
+
+SHUResult ECSService_ListOffered(ECSValue *retList)
+{
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
+
+    const ECSIFunction **functions = nullptr;
+    SHUResult result = SHUResult_Ok;
+    ECSValue_SetTable(retList);
+
+    for (usz i = 0; i < shlenu(SERVICES.functions); i++)
+    {
+        if (SERVICES.functions[i].value->offer != nullptr)
+        {
+            arrput(functions, SERVICES.functions[i].value);
+        }
+    }
+
+    SDL_qsort(functions, arrlenu(functions), sizeof(const ECSIFunction *), ECSIDefinition_CompareFunctions);
+
+    for (usz i = 0; !result && i < arrlenu(functions); i++)
+    {
+        const ECSIFunction *function = functions[i];
+        ECSValue *entry = nullptr;
+        result = ECSValue_AddListItem(retList, &entry);
+        result = result ? result : ECSIOffers_SetText(entry, "name", function->name);
+        result = result ? result : ECSIOffers_SetText(entry, "description", function->description);
+        result = result ? result : ECSIOffers_Describe(entry, "parameters", function->offer->arguments, true);
+        result = result ? result : ECSIOffers_Describe(entry, "results", function->offer->results, false);
+    }
+
+    arrfree(functions);
+    return result;
+}
+
+void ECSIServices_CallOffered(ECSPlugin plugin, const char *name, const ECSValue *arguments, ECSServiceDoneFunction Done, void *data)
+{
+    SDL_assert(name != nullptr);
+    SDL_assert(Done != nullptr);
+
+    const ECSIOfferedCall call = {.id = ++SERVICES.lastCall, .function = ECSIServices_FindFunction(name), .plugin = plugin, .Done = Done, .data = data};
+    arrput(SERVICES.calls, call);
+    char *why = nullptr;
+
+    // the calls of a plugin that is being disabled have ended before its Destroy, so no more of them wait
+    if (SERVICES.callsEnded || (plugin != nullptr && !ECSIPlugin_TakesWork(plugin)))
+    {
+        (void)SDL_asprintf(&why, "'%s' is not called any more: %s", name, SERVICES.callsEnded ? "the program exits" : "the plugin that calls is disabled");
+        ECSIOffers_End(call.id, nullptr, why);
+    }
+    else if (call.function == nullptr || call.function->offer == nullptr)
+    {
+        (void)SDL_asprintf(&why, "no function '%s' is offered outside the tool", name);
+        ECSIOffers_End(call.id, nullptr, why);
+    }
+    else
+    {
+        ECSIOffers_Run(&call, arguments);
+    }
+}
+
+void ECSService_CallOffered(ECSPlugin plugin, const char *name, const ECSValue *arguments, ECSServiceDoneFunction Done, void *data)
+{
+    ECSILog_CheckMainThread();
+    ECSILog_Check(plugin != nullptr);
+    ECSILog_Check(name != nullptr);
+    ECSILog_Check(Done != nullptr);
+
+    ECSIServices_CallOffered(plugin, name, arguments, Done, data);
 }
 
 SHUResult ECSIServices_RegisterLua(ECSPlugin plugin, const char *name, const char *signature, const char *description)

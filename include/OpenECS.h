@@ -81,6 +81,12 @@ typedef struct ECSIValue ECSValue;
 /// @param value What the event carries; nil if it carries nothing. Valid only during the call.
 typedef void (*ECSEventFunction)(void *data, const char *name, const ECSValue *value);
 
+/// @brief What a call of an offered function ends with (ECSService_CallOffered). It runs once for each call, so it frees what data holds.
+/// @param data The data given with the call.
+/// @param result What the function gave: nil for nothing, the value itself for one, and a table by their names for more, where the function's own result is named result. nullptr when the call failed. Valid only during the call.
+/// @param error Why the call failed, or nullptr. Valid only during the call.
+typedef void (*ECSServiceDoneFunction)(void *data, const ECSValue *result, const char *error);
+
 /// @brief Destroys the object of a handle when Lua no longer uses the handle.
 /// @param object The object.
 typedef void (*ECSHandleDestroyFunction)(void *object);
@@ -932,6 +938,29 @@ OPENECS_EXPORT SHUWUR SHUResult ECSService_GetFunction(ECSPlugin plugin, ECSFunc
 /// @param callback The callback, or nullptr. It is invalid afterwards. Callbacks that are not released are freed when the program exits.
 /// @lua none: Lua's garbage collector frees the callbacks that Lua keeps
 OPENECS_EXPORT void ECSService_ReleaseCallback(ECSFunction callback);
+
+/// @brief Offers a registered function of the plugin outside the tool, such as to a script, whose arguments the plugin does not choose: the function checks what they mean, and says why it fails. ECSService_ListOffered lists it, and ECSService_CallOffered calls it. Main thread only.
+/// What it takes and gives is data with names: no parameter or output is a handle or a function, but for one. A function whose work ends after it returns takes a last parameter keep fn<void(...)> done, before out string error if it has one, and calls it once with all that it gives: the parameters of done are data with names, and a last string error says why it failed.
+/// @param plugin The plugin that registered the function.
+/// @param name The function's local name, such as "addTask".
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the plugin has no such function or its signature takes or gives something else, or SHUResult_ErrAllocation.
+/// @lua ecs.service.register, with the field outside
+OPENECS_EXPORT SHUWUR SHUResult ECSService_OfferOutside(ECSPlugin plugin, const char *name);
+
+/// @brief Lists the functions that are offered outside the tool, sorted by name. Main thread only.
+/// @param retList The value to set to a list of tables: name, description, and parameters and results, each a list of tables: name, type, as a signature writes it, description, luaType (of a value), optional (true for an argument that may be left out), and for a struct its struct type, struct, and its fields, listed as parameters are, with count for a list of a fixed length. A field that says nothing is missing.
+/// @return SHUResult_Ok, or SHUResult_ErrAllocation.
+/// @lua ecs.service.listOffered
+OPENECS_EXPORT SHUWUR SHUResult ECSService_ListOffered(ECSValue *retList);
+
+/// @brief Calls a function that is offered outside the tool, for a plugin that lets something outside use them, such as a server. The plugin needs no dependency on the function's plugin. The arguments are checked first, and a call that misuses the function fails, while its plugin goes on. Main thread only.
+/// @param plugin The plugin that calls.
+/// @param name Name of the function, such as "todo.addTask".
+/// @param arguments A list of the arguments in their order, or a table by their names; nullptr for none. A missing bool is false, and a missing value nil.
+/// @param Done Called once with what the function gives, or why the call failed; maybe before this function returns. It is called too when the plugin is disabled or the program exits first.
+/// @param data Passed to Done.
+/// @lua ecs.service.callOffered
+OPENECS_EXPORT void ECSService_CallOffered(ECSPlugin plugin, const char *name, const ECSValue *arguments, ECSServiceDoneFunction Done, void *data);
 
 /// @brief Sets a setting for every tool, in the user's settings file, and writes the file. A setting that the user's file for this tool has is set there, as that file wins, so the new value is always in effect. A file that could not be read is not written: the change lasts until the program exits. Main thread only.
 /// @param name Name of the setting.
