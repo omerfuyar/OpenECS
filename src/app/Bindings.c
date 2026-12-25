@@ -3389,6 +3389,12 @@ static void ECSIBindings_PushEcs(lua_State *state, ECSPlugin plugin)
     ECSIBindings_AddTable(state, plugin, "handle", OPENECS_BINDINGS_HANDLE);
     ECSIBindings_AddTable(state, plugin, "struct", OPENECS_BINDINGS_STRUCT);
     ECSIBindings_AddTable(state, plugin, "app", OPENECS_BINDINGS_APP);
+    lua_getfield(state, -1, "app");
+    lua_pushstring(state, ECSApp_GetName());
+    lua_setfield(state, -2, "name");
+    lua_pushstring(state, ECSApp_GetVersion());
+    lua_setfield(state, -2, "version");
+    lua_pop(state, 1);
     ECSIWorkers_PushTable(state, plugin);
     lua_setfield(state, -2, "worker");
 

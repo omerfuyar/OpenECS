@@ -30,6 +30,8 @@ A script can use a tool without its windows:
 - `OpenECS --preset PRESET --call FUNCTION ARGUMENT...` runs one and prints its result, such as `--call todo.add "Buy milk"`. Write a table as in a preset, `'{ done = true }'`, and a path from the folder that you are in. The exit status is 0 if it worked, 1 if it failed, and 2 if the command itself is wrong; the terminal says why.
 - `OpenECS --preset PRESET --headless` runs the tool's plugins without panels, until the tool quits by itself or you press **Ctrl+C** in the terminal. What it does then is the tool's own, such as writing to the terminal what it found in the files that the command names.
 
+An AI agent, such as Claude Code, can use a tool whose preset names the `mcp` plugin: it calls the functions that `--services` lists. Give the agent's program the command `OpenECS --preset PRESET --call mcp.serve`, which it starts by itself; for Claude Code, that is `claude mcp add NAME -- OpenECS --preset PRESET --call mcp.serve`.
+
 After a version upgrade, a tool resets to its preset's default layout on first launch and asks whether to keep your previous tool settings (declined settings are archived as `settings-<version>.lua`). Global user settings are always kept.
 
 Use **Window > Add to launcher** (or **Remove from launcher**) in the title bar to manage the OS application menu entry. Moving or unpacking OpenECS in a new folder updates that entry automatically the next time the tool starts.
