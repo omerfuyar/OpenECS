@@ -261,9 +261,10 @@ static SDL_EnumerationResult ECSIPath_RemoveEntry(void *data, const char *folder
     return *removed ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
 }
 
-char *ECSIPath_MakeTemporary(void)
+char *ECSIPath_MakeTemporary(const char *base, const char *prefix)
 {
-    const char *base = SDL_getenv("TMPDIR");
+    ECSILog_Check(prefix != nullptr, nullptr);
+    base = base != nullptr && base[0] != '\0' ? base : SDL_getenv("TMPDIR");
     base = base != nullptr && base[0] != '\0' ? base : SDL_getenv("TEMP");
     base = base != nullptr && base[0] != '\0' ? base : SDL_getenv("TMP");
 #if defined(_WIN32)
@@ -279,7 +280,7 @@ char *ECSIPath_MakeTemporary(void)
     {
         char *folder = nullptr;
 
-        if (SDL_asprintf(&folder, "%s%sOpenECS-fresh-%08" SDL_PRIx32 "/", base, separator, SDL_rand_bits()) < 0)
+        if (SDL_asprintf(&folder, "%s%s%s%08" SDL_PRIx32 "/", base, separator, prefix, SDL_rand_bits()) < 0)
         {
             return nullptr;
         }
