@@ -21,6 +21,10 @@ char **ECSITest_GetFiles(usz *retCount);
 /// @return The folder, ending with a separator, or nullptr if the test names none. Valid until ECSITest_Terminate.
 const char *ECSITest_GetPresetsFolder(void);
 
+/// @brief Gets the folder that the test's tools field names, which stands for the folder of the tools' folders, whose last sessions the list of presets reads.
+/// @return The folder, ending with a separator, or nullptr if the test names none. Valid until ECSITest_Terminate.
+const char *ECSITest_GetToolsFolder(void);
+
 /// @brief Gets the session that the test's session field names, which the test starts from in place of its preset, as --session does.
 /// @return The path, or nullptr if the test names none. Valid until ECSITest_Terminate.
 const char *ECSITest_GetSession(void);

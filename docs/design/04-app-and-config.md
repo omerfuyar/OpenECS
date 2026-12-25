@@ -228,17 +228,18 @@ OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-n|--headless]
 ### 13.7 The list of presets
 
 - `ECSSession_ListPresets(&list)`, and in Lua `ecs.session.listPresets()`, list the presets that `--preset` finds by name (13.6). A name in both folders is listed once, from the user's presets.
+- A preset in another folder, which `--preset` opened by its path, is in the list too once its tool has a last session, in its folder of `tools/` (16): the session names the preset by its path (13.4). So the launcher shows a tool wherever its preset is. A session whose preset is gone adds nothing, and one that cannot be read is reported.
 - The list is sorted by name. Each entry is a table:
 
   | Field              | Holds                                                                                    |
   | ------------------ | ---------------------------------------------------------------------------------------- |
-  | `name`             | The file's name without `.lua`, the name that `--preset` takes.                          |
+  | `name`             | What `--preset` takes: the file's name without `.lua`, or its path if no name finds it.   |
   | `path`             | The file's path.                                                                         |
   | `appID`, `appName` | The tool's identity (13.2).                                                              |
   | `lastUsed`         | When the tool's last session was written, in seconds since 1970. Missing if it has none. |
 
 - A file that cannot be read is reported and left out, and so is a preset with `listed = false`.
-- A test lists the first-party presets and those of the folder that its `presets` field names (17.5). Its tools have no folders, so no entry has `lastUsed`.
+- A test lists the first-party presets, those of the folder that its `presets` field names, and those that the sessions in the folder of its `tools` field name (17.5). Without `tools`, no entry has `lastUsed`.
 
 ### 13.8 The launcher
 
