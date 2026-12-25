@@ -821,7 +821,51 @@ static void ECSIInput_RunPrefixKey(SDL_Keycode key, u32 modifiers)
     ECSIInput_EndPrefix(key != SDLK_ESCAPE ? text : nullptr, "No function has that key.");
 }
 
-/// @brief Handles the close button of an OS window. A pop-out window closes its panels, after asking about unsaved work; Cancel keeps it. Closing the main window quits.
+/// @brief Asks the user whether a pop-out window closes although it holds locked groups, whose panels the user cannot close one by one (DESIGN 6.4).
+/// @param panels The panels of the window, those of a group together.
+/// @return true if no group is locked, or if the user answers that they close; false when the question cannot show.
+static bool ECSIInput_ConfirmLocked(const ECSPanel *panels, usz count)
+{
+    const ECSINode *last = nullptr;
+    char *groups = nullptr; // the titles of each locked group's panels, one group a line
+    usz locked = 0;
+
+    for (usz i = 0; i < count; i++)
+    {
+        const ECSINode *group = ECSILayout_GroupOf(panels[i]);
+
+        if (!group->locked)
+        {
+            continue;
+        }
+
+        char *next = nullptr;
+        SDL_asprintf(&next, "%s%s%s", groups == nullptr ? "" : groups, group == last ? ", " : locked == 0 ? ""
+                                                                                                          : "\n- ",
+                     panels[i]->title);
+        SDL_free(groups);
+        groups = next;
+        locked += group == last ? 0 : 1;
+        last = group;
+    }
+
+    if (locked == 0)
+    {
+        return true;
+    }
+
+    const char *const buttons[] = {"Unlock and close", "Cancel"};
+    char *message = nullptr;
+    SDL_asprintf(&message, locked == 1 ? "It holds a locked group: %s." : "It holds locked groups:\n- %s", groups == nullptr ? "" : groups);
+    SDL_free(groups);
+
+    usz answer = 1;
+    bool answered = ECSDialog_ShowMessage("Close this window?", message == nullptr ? "It holds a locked group." : message, buttons, SDL_arraysize(buttons), &answer) == SHUResult_Ok;
+    SDL_free(message);
+    return answered && answer == 0;
+}
+
+/// @brief Handles the close button of an OS window. A pop-out window closes its panels, after asking about locked groups and unsaved work; Cancel keeps it. Closing the main window quits.
 /// @return false if the program quits.
 static bool ECSIInput_CloseWindow(SDL_WindowID windowID)
 {
@@ -835,7 +879,7 @@ static bool ECSIInput_CloseWindow(SDL_WindowID windowID)
     const ECSIRoot *root = ECSIWindow_RootOf(osWindow);
     ECSPanel *panels = root == nullptr ? nullptr : ECSILayout_GetRootPanels(root);
 
-    if (ECSIPanels_ConfirmClose(panels, arrlenu(panels), false))
+    if (ECSIInput_ConfirmLocked(panels, arrlenu(panels)) && ECSIPanels_ConfirmClose(panels, arrlenu(panels), false))
     {
         for (usz i = 0; i < arrlenu(panels); i++)
         {
