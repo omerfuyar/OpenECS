@@ -3,6 +3,9 @@
 
 #include "SDL3/SDL.h"
 
+// starts main on Windows with the arguments in UTF-8, where the system gives them in its code page, which lacks most letters
+#include "SDL3/SDL_main.h"
+
 #include <stdio.h>
 
 #if defined(SDL_PLATFORM_WINDOWS)
@@ -18,22 +21,24 @@
 #define OPENECS_DEFAULT_PRESET "launcher"
 
 /// @brief What --help prints, with the colours of its headings (H), options (O) and values (V), and the code that ends a colour (R).
-#define OPENECS_USAGE(H, O, V, R)                                                                                                        \
-    "Starts OpenECS with a preset or session, or the launcher if none is given.\n"                                                       \
-    "Each " V "FILE" R " is passed to the preset's open function.\n"                                                                     \
-    "\n" H "Usage:" R " OpenECS [" O "OPTION" R "...] [" V "FILE" R "...]\n"                                                             \
-    "\n" H "Options:\n" R                                                                                                                \
-    "  " O "-p" R ", " O "--preset" R " " V "NAME" R "|" V "FILE" R "  Start from a preset name or file path. (default 'launcher')\n"    \
-    "  " O "-s" R ", " O "--session" R " " V "FILE" R "      Open a saved tool session.\n"                                               \
-    "  " O "-f" R ", " O "--fresh" R "             Start fresh with an empty temporary data folder, deleted on exit.\n"                  \
-    "  " O "-n" R ", " O "--headless" R "          Run without windows: the tool's services work, its panels are not made.\n"            \
-    "  " O "-t" R ", " O "--test" R " " V "FILE" R "         Run a test script and exit.\n"                                              \
-    "  " O "-d" R ", " O "--definitions" R " " V "DIR" R "   Write plugin interface and definition files into " V "DIR" R " and exit.\n" \
-    "  " O "-i" R ", " O "--install" R "           Add the preset's tool to the system's launcher and exit.\n"                           \
-    "  " O "-u" R ", " O "--uninstall" R "         Remove the preset's tool from the system's launcher and exit.\n"                      \
-    "  " O "-c" R ", " O "--clean" R "             Remove all OpenECS user data on this computer (after confirming) and exit.\n"         \
-    "  " O "-y" R ", " O "--yes" R "               Skip confirmation prompt for --clean.\n"                                              \
-    "  " O "-v" R ", " O "--version" R "           Show version and exit.\n"                                                             \
+#define OPENECS_USAGE(H, O, V, R)                                                                                                          \
+    "Starts OpenECS with a preset or session, or the launcher if none is given.\n"                                                         \
+    "Each " V "FILE" R " is passed to the preset's open function.\n"                                                                       \
+    "\n" H "Usage:" R " OpenECS [" O "OPTION" R "...] [" V "FILE" R "...] [" O "--call" R " " V "FUNCTION" R " [" V "ARGUMENT" R "...]]\n" \
+    "\n" H "Options:\n" R                                                                                                                  \
+    "  " O "-p" R ", " O "--preset" R " " V "NAME" R "|" V "FILE" R "  Start from a preset name or file path. (default 'launcher')\n"      \
+    "  " O "-s" R ", " O "--session" R " " V "FILE" R "      Open a saved tool session.\n"                                                 \
+    "  " O "-f" R ", " O "--fresh" R "             Start fresh with an empty temporary data folder, deleted on exit.\n"                    \
+    "  " O "-n" R ", " O "--headless" R "          Run without windows: the tool's services work, its panels are not made.\n"              \
+    "  " O "-x" R ", " O "--call" R " " V "FUNCTION" R "     Call a function of the tool with the ARGUMENTs, print its result and exit.\n" \
+    "  " O "-l" R ", " O "--services" R "          List the functions that --call can call, and exit.\n"                                   \
+    "  " O "-t" R ", " O "--test" R " " V "FILE" R "         Run a test script and exit.\n"                                                \
+    "  " O "-d" R ", " O "--definitions" R " " V "DIR" R "   Write plugin interface and definition files into " V "DIR" R " and exit.\n"   \
+    "  " O "-i" R ", " O "--install" R "           Add the preset's tool to the system's launcher and exit.\n"                             \
+    "  " O "-u" R ", " O "--uninstall" R "         Remove the preset's tool from the system's launcher and exit.\n"                        \
+    "  " O "-c" R ", " O "--clean" R "             Remove all OpenECS user data on this computer (after confirming) and exit.\n"           \
+    "  " O "-y" R ", " O "--yes" R "               Skip confirmation prompt for --clean.\n"                                                \
+    "  " O "-v" R ", " O "--version" R "           Show version and exit.\n"                                                               \
     "  " O "-h" R ", " O "--help" R "              Show this help message and exit.\n"
 
 /// @brief One option of the command line.
@@ -50,6 +55,8 @@ static const ECSIOption OPENECS_OPTIONS[] = {
     {"-s", "--session", true},
     {"-f", "--fresh", false},
     {"-n", "--headless", false},
+    {"-x", "--call", true},
+    {"-l", "--services", false},
     {"-t", "--test", true},
     {"-d", "--definitions", true},
     {"-i", "--install", false},
@@ -66,6 +73,8 @@ typedef enum ECSIOptionIndex
     ECSIOptionIndex_Session,
     ECSIOptionIndex_Fresh,
     ECSIOptionIndex_Headless,
+    ECSIOptionIndex_Call,
+    ECSIOptionIndex_Services,
     ECSIOptionIndex_Test,
     ECSIOptionIndex_Definitions,
     ECSIOptionIndex_Install,
@@ -148,6 +157,15 @@ static bool ECSIMain_ReadArguments(int argc, char **argv, ECSIArguments *retArgu
             break;
         case ECSIOptionIndex_Headless:
             retArguments->headless = true;
+            break;
+        case ECSIOptionIndex_Call:
+            // all that follows is the function's, also what starts with a dash
+            retArguments->call = value;
+            retArguments->callArguments = argv + i + 1;
+            retArguments->callArgumentCount = (usz)(argc - i - 1);
+            return true;
+        case ECSIOptionIndex_Services:
+            retArguments->services = true;
             break;
         case ECSIOptionIndex_Test:
             retArguments->test = value;

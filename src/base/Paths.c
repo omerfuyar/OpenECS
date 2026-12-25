@@ -192,6 +192,22 @@ char *ECSIPath_GetAbsolute(const char *path)
     return full;
 }
 
+char *ECSIPath_GetFromOutside(const char *path)
+{
+    SDL_assert(path != nullptr);
+
+    char *absolute = ECSIPath_GetAbsolute(path);
+    char *full = nullptr;
+
+    if (absolute == nullptr || ECSPath_GetFull(&full, absolute))
+    {
+        full = nullptr;
+    }
+
+    SDL_free(absolute);
+    return full;
+}
+
 SHUResult ECSIPath_SetData(const char *folder)
 {
     ECSIPath_Terminate();

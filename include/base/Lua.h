@@ -237,6 +237,17 @@ bool ECSILua_LoadModule(lua_State *state, const char *owner, const char *folder,
 /// @return SHUResult_Ok, SHUResult_ErrFile if it cannot be read, SHUResult_ErrBadData if it fails, does not return a table or nests tables too deeply, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSILua_ReadData(const char *path, ECSValue *retValue);
 
+/// @brief Reads data from a text, an expression as a data file returns it, such as "{ done = true }", with what a data file may use.
+/// @param text The expression.
+/// @param retValue The value to set.
+/// @param retWhy Why it is no data, to free with SDL_free; nullptr when it is, or when there is no memory.
+/// @return true if the value is set.
+bool ECSILua_ReadText(const char *text, ECSValue *retValue, char **retWhy);
+
+/// @brief Writes a value as data on one line, such as "{ done = true }", which ECSILua_ReadText reads. A handle is left out, as in a file.
+/// @return The text, to free with SDL_free, or nullptr if there is no memory.
+char *ECSILua_WriteText(const ECSValue *value);
+
 /// @brief Writes a value as a data file that returns it. The file is written to a temporary file first, then renamed over the old one, so it is never left half-written. Missing folders are created.
 /// @param path Path of the file.
 /// @param value The value to write.

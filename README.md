@@ -36,13 +36,15 @@ Download the archive for your system from [Releases](https://github.com/omerfuya
 Starts OpenECS with a preset or session, or the launcher if none is given.
 Each FILE is passed to the preset's open function.
 
-Usage: OpenECS [OPTION...] [FILE...]
+Usage: OpenECS [OPTION...] [FILE...] [--call FUNCTION [ARGUMENT...]]
 
 Options:
   -p, --preset NAME|FILE  Start from a preset name or file path. (default 'launcher')
   -s, --session FILE      Open a saved tool session.
   -f, --fresh             Start fresh with an empty temporary data folder, deleted on exit.
   -n, --headless          Run without windows: the tool's services work, its panels are not made.
+  -x, --call FUNCTION     Call a function of the tool with the ARGUMENTs, print its result and exit.
+  -l, --services          List the functions that --call can call, and exit.
   -t, --test FILE         Run a test script and exit.
   -d, --definitions DIR   Write plugin interface and definition files into DIR and exit.
   -i, --install           Add the preset's tool to the system's launcher and exit.

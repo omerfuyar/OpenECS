@@ -24,7 +24,11 @@ A tool built with OpenECS (such as ONLR, a paint program, or a log viewer) is Op
 
 With `ecs.keepSession` enabled, a tool saves its panel arrangement (**session**) on quit and restores it next time. Run `OpenECS --fresh` to start with a clean temporary session and default settings, discarding everything on exit. Sessions preserve workspace and panel layout; menus, keys, and setting declarations still come from the preset so updates appear automatically. Document-based tools may also keep a separate session per open document. Run `OpenECS --help` for all options.
 
-A script can use a tool without its windows: `OpenECS --preset PRESET --headless` runs the tool's plugins without panels, until the tool quits by itself or you press **Ctrl+C** in the terminal. What it does then is the tool's own, such as writing to the terminal what it found in the files that the command names.
+A script can use a tool without its windows:
+
+- `OpenECS --preset PRESET --services` lists the functions that the tool offers to scripts, and what each takes.
+- `OpenECS --preset PRESET --call FUNCTION ARGUMENT...` runs one and prints its result, such as `--call todo.add "Buy milk"`. Write a table as in a preset, `'{ done = true }'`, and a path from the folder that you are in. The exit status is 0 if it worked, 1 if it failed, and 2 if the command itself is wrong; the terminal says why.
+- `OpenECS --preset PRESET --headless` runs the tool's plugins without panels, until the tool quits by itself or you press **Ctrl+C** in the terminal. What it does then is the tool's own, such as writing to the terminal what it found in the files that the command names.
 
 After a version upgrade, a tool resets to its preset's default layout on first launch and asks whether to keep your previous tool settings (declined settings are archived as `settings-<version>.lua`). Global user settings are always kept.
 

@@ -159,6 +159,7 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 |           | Workers     | Lua scripts on threads of their own, and the messages between them and the main thread (3.4).                                                                  |
 |           | Bindings    | The `ecs` module: the plugin interface for Lua plugins (11.3).                                                                                                 |
 |           | Test        | Runs a test (17.5).                                                                                                                                            |
+|           | Calls       | Calls the offered function that the command line names, and lists the offered ones (13.6).                                                                     |
 |           | App         | Start-up, the main loop and shutdown (2.3, 3.1, 2.4).                                                                                                          |
 
 ### 2.2 The boundary
@@ -180,7 +181,7 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 8. Restore plugin state, then build the layout and panels, from the preset or, with `ecs.keepSession`, from this tool's last session (13.4). A headless run has no layout (13.6).
 9. Report the settings and keys whose names nothing registered (7.8, 12.1).
 10. Pass the files of the command line to the `open` function (13.6).
-11. Enter the main loop.
+11. Enter the main loop. The call that the command line asks for is made at the end of its first pass, once the events of the start are delivered (13.6).
 
 ### 2.4 Shutdown
 
