@@ -151,8 +151,10 @@ static ECSIDrop ECSIPointer_FindTabGap(const ECSIOSWindow *osWindow, ECSINode *g
         }
     }
 
+    // a gap beside a tab that its row cuts shows at the row's edge
     f32 width = ECSILook_Px(OPENECS_TAB_GAP_WIDTH);
-    *retRect = (SDL_FRect){gapX - width / 2.0f, group->y, width, ECSILayout_GetTabRowHeight()};
+    f32 left = SDL_clamp(gapX - width / 2.0f, group->x, SDL_max(group->x, group->x + group->width - width));
+    *retRect = (SDL_FRect){left, group->y, width, ECSILayout_GetTabRowHeight()};
     return drop;
 }
 

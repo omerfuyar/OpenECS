@@ -40,7 +40,7 @@ Use **Window > Add to launcher** (or **Remove from launcher**) in the title bar 
 - Drag a tab or grip onto the center of another panel to tab them together, near an edge to split, or outside the window to pop it out into its own OS window. Drop targets highlight while dragging.
 - Drag dividers between panels to resize them. Where dividers cross, you can resize both axes at once. Nearby dividers and equal-ratio splits snap into alignment and show labels such as `1/2` or `2/3`.
 - Open a **Spacer** panel (`Alt+W`, then `.`) to keep an empty slot in the layout. Opening another panel while a Spacer is focused places it in that slot.
-- Scroll the mouse wheel over a tab row to cycle tabs. Middle-click a tab or click its close icon to close a panel.
+- Scroll the mouse wheel over a tab row to cycle tabs. A row fades at an edge where it hides more tabs. Middle-click a tab or click its close icon to close a panel.
 - Hold **Shift** while you turn the mouse wheel to scroll sideways, in any panel that scrolls sideways, such as a node graph.
 - Right-click any tab, grip, or empty tab-row space for the panel menu: close, close group, maximize, pop out, lock, switch tabs, move to another workspace, or panel-specific actions. Disabled items explain why in their tooltip.
 - Any menu can be filtered by typing: matches from submenus also appear with their parent path shown dimmed. Use **Up**/**Down** and **Enter** (or click) to run an item, **Backspace**/**Ctrl+Backspace** to delete characters or words, and **Escape** to clear the filter or close the menu.

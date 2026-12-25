@@ -125,7 +125,6 @@ Recommendations from reviews of the code (updated 2026-12-23 at `d72765c` / `std
 
 ### Core: interface
 
-- **P3 · Design · A tab row shows no sign of the tabs that do not fit.** With eight tabs in a panel of 500 units, one is cut and two are out of sight; the wheel and the menu's Tabs reach them, which nothing says. ui's tabs are cut the same way: a Git panel 280 units wide shows an H for History, and no Branches (seen). Either the row fades at the edge that hides tabs (recommended), or a button there lists them. Size: S.
 - **P3 · Design · The title bar's hint is hard to read in the light themes.** The hint and a disabled entry are `textDim` on `background`, where it has a contrast of 3.2 in `light`, 3.5 in `paper` and 4.4 in `peony`; 4.5 is the least for small text. Either `background` is lighter in those themes, still below `tabRow` (recommended), or the hint is drawn as `text`. Size: S.
 
 ### Core: runtime
