@@ -67,7 +67,7 @@ SDL_Window *ECSIPopupViews_GetWindow(ECSPopup popup);
 /// @param x Horizontal position in its layout units.
 /// @param y Vertical position in its layout units.
 /// @param retRect Gets where the popup window shows, in the layout units of the OS window.
-/// @return The newest such popup window, or nullptr.
+/// @return The newest such popup window, or nullptr; never a tooltip's, which takes no pointer.
 SDL_Window *ECSIPopupViews_WindowAt(SDL_Window *window, f32 x, f32 y, SDL_FRect *retRect);
 
 /// @brief Reads a pixel of the newest popup with a window of its own that covers a point of an OS window, for tests, as the user sees it above that window. A popup drawn inside the OS window is in the window's own picture.
