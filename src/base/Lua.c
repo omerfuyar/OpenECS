@@ -16,7 +16,8 @@
 static struct
 {
     lua_State *state;
-    int writer;                           // registry reference of the writer function
+    int fileWriter;                       // registry reference of the function that writes a data file
+    int lineWriter;                       // and of the one that writes a value on one line
     int isInt64;                          // registry reference of the function that tells LuaJIT's 64-bit integer cdata
     ECSILuaReadHandleFunction ReadHandle; // set by the Services module
     ECSILuaPushHandleFunction PushHandle;
@@ -32,8 +33,9 @@ static thread_local struct
     lua_State *caller; // the Lua state whose code calls C on this thread, or nullptr
 } LUA_THREAD = {0};
 
-/// @brief The writer of data files. It takes a value as ECSILua_PushOrderedValue pushes it, and returns Lua source that returns the value.
-static const char OPENECS_LUA_WRITER[] =
+/// @brief The writers of data. Each takes a value as ECSILua_PushOrderedValue pushes it: the first returns the Lua source of a file that returns the value,
+/// and the second the value alone, on one line. Without an indent, write keeps to its line.
+static const char OPENECS_LUA_WRITERS[] =
     "local format, concat = string.format, table.concat\n"
     "local keywords = {}\n"
     "for word in ('and break const continue do else elseif end false for function global goto if in local nil not or repeat return then true until while'):gmatch('%a+') do keywords[word] = true end\n"
@@ -45,20 +47,30 @@ static const char OPENECS_LUA_WRITER[] =
     "  if not text:find('[%.eEn]') then text = text .. '.0' end\n"
     "  return text\n"
     "end\n"
-    "local function key(name)\n"
+    "local function quote(text, indent)\n"
+    "  local quoted = format('%q', text)\n"
+    "  return indent and quoted or (quoted:gsub('\\\\\\n', '\\\\n'))\n"
+    "end\n"
+    "local function key(name, indent)\n"
     "  if name:match('^[%a_][%w_]*$') and not keywords[name] then return name end\n"
-    "  return '[' .. format('%q', name) .. ']'\n"
+    "  return '[' .. quote(name, indent) .. ']'\n"
     "end\n"
     "local function write(value, indent, out)\n"
     "  local kind = type(value)\n"
     "  if kind == 'table' then\n"
     "    if value.items.n == 0 and #value.fields == 0 then out[#out + 1] = '{}' return end\n"
-    "    local inner = indent .. '  '\n"
-    "    out[#out + 1] = '{\\n'\n"
-    "    for i = 1, #value.fields, 2 do out[#out + 1] = inner .. key(value.fields[i]) .. ' = ' write(value.fields[i + 1], inner, out) out[#out + 1] = ',\\n' end\n"
-    "    for i = 1, value.items.n do out[#out + 1] = inner write(value.items[i], inner, out) out[#out + 1] = ',\\n' end\n"
-    "    out[#out + 1] = indent .. '}'\n"
-    "  elseif kind == 'string' then out[#out + 1] = format('%q', value)\n"
+    "    local inner = indent and indent .. '  '\n"
+    "    local first, next = indent and '{\\n' .. inner or '{ ', indent and ',\\n' .. inner or ', '\n"
+    "    for i = 1, #value.fields, 2 do\n"
+    "      out[#out + 1] = (i == 1 and first or next) .. key(value.fields[i], indent) .. ' = '\n"
+    "      write(value.fields[i + 1], inner, out)\n"
+    "    end\n"
+    "    for i = 1, value.items.n do\n"
+    "      out[#out + 1] = i == 1 and #value.fields == 0 and first or next\n"
+    "      write(value.items[i], inner, out)\n"
+    "    end\n"
+    "    out[#out + 1] = indent and ',\\n' .. indent .. '}' or ' }'\n"
+    "  elseif kind == 'string' then out[#out + 1] = quote(value, indent)\n"
     "  elseif kind == 'number' then out[#out + 1] = number(value)\n"
     "  else out[#out + 1] = tostring(value) end\n"
     "end\n"
@@ -66,6 +78,10 @@ static const char OPENECS_LUA_WRITER[] =
     "  local out = { '-- written by OpenECS\\nreturn ' }\n"
     "  write(value, '', out)\n"
     "  out[#out + 1] = '\\n'\n"
+    "  return concat(out)\n"
+    "end, function(value)\n"
+    "  local out = {}\n"
+    "  write(value, nil, out)\n"
     "  return concat(out)\n"
     "end\n";
 
@@ -369,15 +385,26 @@ static int ECSILua_Traceback(lua_State *state)
     return 1;
 }
 
-/// @brief Runs the writer on the value given as a light userdata, inside a protected call, so pushing the value cannot fail outside one.
+/// @brief Runs a writer, whose registry reference comes second, on the value given as a light userdata, inside a protected call, so pushing the value cannot fail outside one.
 static int ECSILua_WriteProtected(lua_State *state)
 {
     const ECSValue *value = lua_touserdata(state, 1);
 
-    lua_rawgeti(state, LUA_REGISTRYINDEX, LUA.writer);
+    lua_rawgeti(state, LUA_REGISTRYINDEX, (int)lua_tointeger(state, 2));
     ECSILua_PushOrderedValue(value);
     lua_call(state, 1, 1);
     return 1;
+}
+
+/// @brief Pushes a value's Lua source, or the message of the error that a writer raised.
+/// @param writer Registry reference of the writer.
+static bool ECSILua_PushWritten(const ECSValue *value, int writer)
+{
+    lua_State *state = LUA.state;
+    lua_pushcfunction(state, ECSILua_WriteProtected);
+    lua_pushlightuserdata(state, (void *)value);
+    lua_pushinteger(state, writer);
+    return lua_pcall(state, 2, 1, 0) == LUA_OK;
 }
 
 /// @brief Logs an error raised outside a protected call. Lua aborts the program after it.
@@ -506,13 +533,14 @@ SHUResult ECSILua_Initialize(void)
     // every library is open for plugins; data files see only a few, through their own environment
     ECSILua_OpenLibraries(LUA.state);
 
-    if (luaL_loadbufferx(LUA.state, OPENECS_LUA_WRITER, sizeof(OPENECS_LUA_WRITER) - 1, "=writer", "t") != LUA_OK || lua_pcall(LUA.state, 0, 1, 0) != LUA_OK)
+    if (luaL_loadbufferx(LUA.state, OPENECS_LUA_WRITERS, sizeof(OPENECS_LUA_WRITERS) - 1, "=writer", "t") != LUA_OK || lua_pcall(LUA.state, 0, 2, 0) != LUA_OK)
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The data file writer does not load: %s", lua_tostring(LUA.state, -1));
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The writers of data do not load: %s", lua_tostring(LUA.state, -1));
         return SHUResult_ErrInternal;
     }
 
-    LUA.writer = luaL_ref(LUA.state, LUA_REGISTRYINDEX);
+    LUA.lineWriter = luaL_ref(LUA.state, LUA_REGISTRYINDEX);
+    LUA.fileWriter = luaL_ref(LUA.state, LUA_REGISTRYINDEX);
 
     if (luaL_loadbufferx(LUA.state, OPENECS_LUA_IS_INT64, sizeof(OPENECS_LUA_IS_INT64) - 1, "=int64", "t") != LUA_OK || lua_pcall(LUA.state, 0, 1, 0) != LUA_OK)
     {
@@ -1325,6 +1353,56 @@ SHUResult ECSILua_ReadData(const char *path, ECSValue *retValue)
     return result;
 }
 
+bool ECSILua_ReadText(const char *text, ECSValue *retValue, char **retWhy)
+{
+    SDL_assert(LUA.state != nullptr);
+    SDL_assert(text != nullptr);
+    SDL_assert(retValue != nullptr);
+    SDL_assert(retWhy != nullptr);
+
+    lua_State *state = LUA.state;
+    int top = lua_gettop(state);
+    *retWhy = nullptr;
+
+    // the text ends its line, so a comment in it does not take what follows
+    lua_pushfstring(state, "return %s\n", text);
+    usz length = 0;
+    const char *code = lua_tolstring(state, -1, &length);
+    int status = luaL_loadbufferx(state, code, length, "=", "t");
+
+    if (status == LUA_OK)
+    {
+        ECSILua_PushDataEnvironment();
+        lua_setfenv(state, -2);
+        status = lua_pcall(state, 0, 1, 0);
+    }
+
+    bool read = status == LUA_OK && ECSILua_ToValue(state, -1, retValue, false, 0) == SHUResult_Ok;
+
+    if (status != LUA_OK)
+    {
+        // an error in code starts with its line, such as ":1: ", which says nothing of a text on one line
+        const char *message = lua_tostring(state, -1);
+        message = message == nullptr ? "it raised an error that is no text" : message;
+        const char *end = message[0] == ':' ? SDL_strstr(message, ": ") : nullptr;
+        *retWhy = SDL_strdup(end == nullptr ? message : end + 2);
+    }
+
+    lua_settop(state, top);
+    return read;
+}
+
+char *ECSILua_WriteText(const ECSValue *value)
+{
+    SDL_assert(LUA.state != nullptr);
+
+    lua_State *state = LUA.state;
+    int top = lua_gettop(state);
+    char *text = ECSILua_PushWritten(value, LUA.lineWriter) ? SDL_strdup(lua_tostring(state, -1)) : nullptr;
+    lua_settop(state, top);
+    return text;
+}
+
 SHUResult ECSILua_WriteData(const char *path, const ECSValue *value)
 {
     SDL_assert(LUA.state != nullptr);
@@ -1333,10 +1411,7 @@ SHUResult ECSILua_WriteData(const char *path, const ECSValue *value)
     lua_State *state = LUA.state;
     int top = lua_gettop(state);
 
-    lua_pushcfunction(state, ECSILua_WriteProtected);
-    lua_pushlightuserdata(state, (void *)value);
-
-    if (lua_pcall(state, 1, 1, 0) != LUA_OK)
+    if (!ECSILua_PushWritten(value, LUA.fileWriter))
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot write '%s': %s", path, lua_tostring(state, -1));
         lua_settop(state, top);

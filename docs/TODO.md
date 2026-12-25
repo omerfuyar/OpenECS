@@ -19,8 +19,7 @@ What the owner wants worked on, in no fixed order. Each one is described further
 
 ## Tasks
 
-- **A tool's services from outside the tool, planned with the owner on 2026-12-19.** So people's scripts, CI and agents use a tool as a user does, through the same functions. A tool is not built around agents: nothing is for them alone. A tool runs without windows (DESIGN 13.6), and its plugins offer functions outside it (DESIGN 10.12). What is left:
-  - **`--call SERVICE ARGS...`** calls one offered function in a headless run (DESIGN 13.6), once the tool is built, prints its result and exits, with a status that says whether it failed (DESIGN 10.8). How its arguments are written on the command line, such as JSON for a table, is still to decide.
+- **A tool's services from outside the tool, planned with the owner on 2026-12-19.** So people's scripts, CI and agents use a tool as a user does, through the same functions. A tool is not built around agents: nothing is for them alone. A tool runs without windows (DESIGN 13.6), its plugins offer functions outside it (DESIGN 10.12), and a script calls them with `--call` (DESIGN 13.6). What is left:
   - **std's `mcp` plugin** serves the offered functions of the tool as an MCP server, the Model Context Protocol, over the standard input and output that the agent starts the tool with, each with its signature as its schema; and, as resources, files that the preset names, such as a tool's instructions. It knows no tool. Its test in OpenECS-examples calls a service of an example's plugin from C and from Lua alike.
 - **Package managers, after the 1.0.0 releases of OpenECS and of ONLR,** as the owner asked on 2026-12-17; ONLR's TODO.md, Tasks, holds the plan. For distributions' own repositories, which build from source, OpenECS needs:
   - shuild's choice to build with the system's libraries, such as SDL3, LuaJIT and libffi, in place of the submodules of `dependencies/`;

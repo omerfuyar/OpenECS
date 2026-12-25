@@ -1,5 +1,6 @@
 #include "app/App.h"
 #include "app/Bindings.h"
+#include "app/Calls.h"
 #include "app/Desktop.h"
 #include "app/Session.h"
 #include "app/Test.h"
@@ -80,6 +81,7 @@ static struct
     bool test;               // true when the program runs a test: no user files, no last session, nothing saved
     bool headless;           // true without windows and panels, for --headless and --definitions: no log file and no last session either (DESIGN 13.6)
     bool definitions;        // true when the program only writes definition files; it is headless
+    bool services;           // true when the program only prints the functions that the tool offers; it is headless
     bool fresh;              // true for --fresh: OpenECS's folder is an empty temporary one, removed at quit (DESIGN 13.6)
     char *userPlugins;       // the user's plugin folder, or nullptr
     char *logFile;           // the log file, in OpenECS's folder, or nullptr
@@ -107,6 +109,7 @@ static struct
 } APP = {0};
 
 static void ECSIApp_ReadReloadSettings(void *data);
+static void ECSIApp_EnablePlugin(const char *name);
 
 static void ECSIApp_ReadProfileSetting(void *data)
 {
@@ -345,6 +348,29 @@ static SHUResult ECSIApp_LoadEveryPlugin(const char *const *folders, usz folderC
     return result;
 }
 
+/// @brief Loads the plugin of a function that the command line calls, if the tool does not load it: its name comes before the function's first dot. A plugin that
+/// is nowhere is not reported, as the call says that nothing offers the function.
+static void ECSIApp_LoadPluginOf(const char *function)
+{
+    const char *end = SDL_strchr(function, '.');
+    char *name = end == nullptr || end == function ? nullptr : SDL_strndup(function, (usz)(end - function));
+    bool found = name == nullptr || ECSIPlugins_Get(name) != nullptr;
+
+    for (usz i = 0; !found && i < APP.pluginFolderCount; i++)
+    {
+        char *manifest = nullptr;
+        found = SDL_asprintf(&manifest, "%s%s/manifest.lua", APP.pluginFolders[i], name) >= 0 && SDL_GetPathInfo(manifest, nullptr);
+        SDL_free(manifest);
+
+        if (found)
+        {
+            ECSIApp_EnablePlugin(name);
+        }
+    }
+
+    SDL_free(name);
+}
+
 /// @brief Loads the plugins a preset names. Search order: the preset's plugins folder, the user's plugins, the first-party plugins.
 static void ECSIApp_LoadPlugins(const ECSIPresetInfo *preset)
 {
@@ -437,10 +463,9 @@ static void ECSIApp_OpenFiles(char **files, usz count)
 
     for (usz i = 0; i < count; i++)
     {
-        char *absolute = ECSIPath_GetAbsolute(files[i]);
-        char *full = nullptr;
+        char *full = ECSIPath_GetFromOutside(files[i]);
 
-        if (absolute == nullptr || ECSPath_GetFull(&full, absolute))
+        if (full == nullptr)
         {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Out of memory while opening '%s'.", files[i]);
         }
@@ -450,8 +475,21 @@ static void ECSIApp_OpenFiles(char **files, usz count)
         }
 
         SDL_free(full);
-        SDL_free(absolute);
     }
+}
+
+/// @brief Prepares the call that the command line asks for, which the loop's first pass makes: its function's plugin is loaded, and the log does not say again
+/// what the call says of a service that fails (DESIGN 10.8).
+static void ECSIApp_AskForCall(const ECSIArguments *arguments)
+{
+    ECSIApp_LoadPluginOf(arguments->call);
+    ECSValue *off = nullptr;
+    SHUResult result = ECSValue_Create(&off);
+    ECSValue_SetBool(off, false);
+    result = result ? result : ECSSetting_SetForRun(OPENECS_LOG_SERVICE_ERRORS, off);
+    ECSValue_Destroy(&off);
+    ECSIApp_ExitOnFailure(result, "preparing the call", arguments->call);
+    ECSICalls_Ask(arguments->call, arguments->callArguments, arguments->callArgumentCount);
 }
 
 /// @brief Gives the shorter of two waits in milliseconds, where -1 means no wait.
@@ -859,15 +897,29 @@ static void ECSIApp_NoteLuaMisuse(const char *message)
     ECSIPlugin_NoteMisuse(nullptr, message);
 }
 
+/// @brief Notes what kind of run the command line asks for (DESIGN 13.6). A test shows its tool's windows and starts from its own folders, whatever else is asked.
+static void ECSIApp_SetKind(const ECSIArguments *arguments)
+{
+    APP.test = arguments->test != nullptr;
+    APP.definitions = arguments->definitions != nullptr;
+    APP.services = arguments->services && !APP.test;
+    bool prints = APP.services || (arguments->call != nullptr && !APP.test);
+    APP.headless = prints || (!APP.test && (arguments->headless || APP.definitions));
+    APP.fresh = arguments->fresh && !APP.test;
+
+    // a script reads what a call or the list of functions prints, so the log says only what goes wrong
+    if (prints)
+    {
+        SDL_SetLogPriority(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_WARN);
+    }
+}
+
 void ECSIApp_Start(const ECSIArguments *arguments)
 {
     SDL_assert(arguments != nullptr);
 
+    ECSIApp_SetKind(arguments);
     SDL_Log("OpenECS %s, plugin API %d.", OPENECS_VERSION, OPENECS_API_VERSION);
-    APP.test = arguments->test != nullptr;
-    APP.definitions = arguments->definitions != nullptr;
-    APP.headless = !APP.test && (arguments->headless || APP.definitions);
-    APP.fresh = arguments->fresh && !APP.test;
 
     // every path of the program's own files starts here
     ECSIApp_ExitOnFailure(SDL_GetBasePath() == nullptr ? SHUResult_ErrNotFound : SHUResult_Ok, "finding the program's folder", nullptr);
@@ -997,6 +1049,11 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     usz fileCount = APP.definitions ? 0 : arguments->fileCount;
     char **files = APP.test ? ECSITest_GetFiles(&fileCount) : arguments->files;
     ECSIApp_OpenFiles(files, fileCount);
+
+    if (APP.headless && arguments->call != nullptr)
+    {
+        ECSIApp_AskForCall(arguments);
+    }
 }
 
 int ECSIApp_Install(const ECSIArguments *arguments)
@@ -1587,7 +1644,13 @@ static bool ECSIApp_WaitForEvent(SDL_Event *retEvent, i32 wait)
 
 int ECSIApp_Run(void)
 {
-    // event-driven loop: it waits for input, the next timer, queued events, the next frame or the test's next step
+    if (APP.services)
+    {
+        ECSICalls_PrintOffered();
+        return 0;
+    }
+
+    // event-driven loop: it waits for input, the next timer, queued events, the next frame, the test's next step or the call that the command line asks for
     bool running = true;
 
     while (running)
@@ -1595,6 +1658,7 @@ int ECSIApp_Run(void)
         SDL_Event event;
         i32 wait = ECSIApp_ShorterWait(ECSIEvents_GetWait(), ECSIApp_GetFrameWait());
         wait = ECSIApp_ShorterWait(wait, ECSITest_GetWait());
+        wait = ECSIApp_ShorterWait(wait, ECSICalls_GetWait());
         wait = ECSIApp_ShorterWait(wait, ECSIApp_GetWatchWait());
         wait = ECSIApp_ShorterWait(wait, ECSITasks_GetWait());
         (void)ECSIProfile_SetStep(ECSIProfileStep_Wait);
@@ -1662,11 +1726,12 @@ int ECSIApp_Run(void)
 
         ECSIProfile_EndPass();
 
-        // a session opened in this pass replaces the program once it stops
-        running = ECSITest_Step() && ECSISession_GetNext() == nullptr;
+        // a session opened in this pass replaces the program once it stops, and a call ends the run with it
+        running = ECSITest_Step() && ECSICalls_Step() && ECSISession_GetNext() == nullptr;
     }
 
-    return ECSITest_GetStatus();
+    // a test makes no call
+    return SDL_max(ECSITest_GetStatus(), ECSICalls_GetStatus());
 }
 
 ECSIRestart ECSIApp_Stop(void)

@@ -918,7 +918,7 @@ OPENECS_EXPORT const ECSValue *ECSSetting_Get(const char *name);
 /// @param plugin The plugin that provides the function.
 /// @param name The function's local name, such as "play"; the core adds the plugin's name and a dot, so others call it "mixer.play".
 /// @param function The function, cast to ECSFunction. Its real type must match the signature; the core cannot check that.
-/// @param signature The function's signature, such as "int(string, out float)". Types: void (result only), bool, int, int64, float, double, color (ECSColor in C, a colour text in Lua), string, buffer, value (value<Type> names its Lua type, for definition files), handle<name> (handle<name>? when it may be nil, which is nullptr in C), struct<name> (a pointer to the struct; never the result), fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
+/// @param signature The function's signature, such as "int(string, out float)". Types: void (result only), bool, int, int64, float, double, color (ECSColor in C, a colour text in Lua), string (string<path> when it is a path, which comes full from outside the tool), buffer, value (value<Type> names its Lua type, for definition files), handle<name> (handle<name>? when it may be nil, which is nullptr in C), struct<name> (a pointer to the struct; never the result), fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
 /// @param description One line that says what the function does, which menus show. Lines after it say what its parameters and result are, for the definition files:
 ///                    "@param name text" for a parameter the signature names, and "@return text" for the result. A line that names no such parameter is reported.
 /// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the name or signature is invalid or the name is taken, or SHUResult_ErrAllocation.
@@ -939,8 +939,9 @@ OPENECS_EXPORT SHUWUR SHUResult ECSService_GetFunction(ECSPlugin plugin, ECSFunc
 /// @lua none: Lua's garbage collector frees the callbacks that Lua keeps
 OPENECS_EXPORT void ECSService_ReleaseCallback(ECSFunction callback);
 
-/// @brief Offers a registered function of the plugin outside the tool, such as to a script, whose arguments the plugin does not choose: the function checks what they mean, and says why it fails. ECSService_ListOffered lists it, and ECSService_CallOffered calls it. Main thread only.
+/// @brief Offers a registered function of the plugin outside the tool, such as to a script, whose arguments the plugin does not choose: the function checks what they mean, and says why it fails. OpenECS --call calls it from the command line, ECSService_ListOffered lists it, and ECSService_CallOffered calls it. Main thread only.
 /// What it takes and gives is data with names: no parameter or output is a handle or a function, but for one. A function whose work ends after it returns takes a last parameter keep fn<void(...)> done, before out string error if it has one, and calls it once with all that it gives: the parameters of done are data with names, and a last string error says why it failed.
+/// A parameter that is a path is a string<path>: a relative path from outside starts at the folder where OpenECS was started, and the function gets the full one.
 /// @param plugin The plugin that registered the function.
 /// @param name The function's local name, such as "addTask".
 /// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the plugin has no such function or its signature takes or gives something else, or SHUResult_ErrAllocation.
@@ -948,7 +949,7 @@ OPENECS_EXPORT void ECSService_ReleaseCallback(ECSFunction callback);
 OPENECS_EXPORT SHUWUR SHUResult ECSService_OfferOutside(ECSPlugin plugin, const char *name);
 
 /// @brief Lists the functions that are offered outside the tool, sorted by name. Main thread only.
-/// @param retList The value to set to a list of tables: name, description, and parameters and results, each a list of tables: name, type, as a signature writes it, description, luaType (of a value), optional (true for an argument that may be left out), and for a struct its struct type, struct, and its fields, listed as parameters are, with count for a list of a fixed length. A field that says nothing is missing.
+/// @param retList The value to set to a list of tables: name, description, and parameters and results, each a list of tables: name, type, as a signature writes it, description, luaType (of a value), path (true for a string<path>), optional (true for an argument that may be left out), and for a struct its struct type, struct, and its fields, listed as parameters are, with count for a list of a fixed length. A field that says nothing is missing.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.service.listOffered
 OPENECS_EXPORT SHUWUR SHUResult ECSService_ListOffered(ECSValue *retList);
@@ -956,7 +957,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSService_ListOffered(ECSValue *retList);
 /// @brief Calls a function that is offered outside the tool, for a plugin that lets something outside use them, such as a server. The plugin needs no dependency on the function's plugin. The arguments are checked first, and a call that misuses the function fails, while its plugin goes on. Main thread only.
 /// @param plugin The plugin that calls.
 /// @param name Name of the function, such as "todo.addTask".
-/// @param arguments A list of the arguments in their order, or a table by their names; nullptr for none. A missing bool is false, and a missing value nil.
+/// @param arguments A list of the arguments in their order, or a table by their names; nullptr for none. A missing bool is false, and a missing value nil; a relative path for a string<path> starts at the folder where OpenECS was started.
 /// @param Done Called once with what the function gives, or why the call failed; maybe before this function returns. It is called too when the plugin is disabled or the program exits first.
 /// @param data Passed to Done.
 /// @lua ecs.service.callOffered

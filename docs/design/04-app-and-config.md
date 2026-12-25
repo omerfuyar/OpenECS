@@ -193,19 +193,28 @@ The core converts only layout data.
 ### 13.6 Command line
 
 ```
-OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-n|--headless] [-t|--test FILE] [-d|--definitions FOLDER] [-i|--install] [-u|--uninstall] [-c|--clean] [-y|--yes] [-v|--version] [-h|--help] [FILE...]
+OpenECS [-p|--preset NAME|FILE] [-s|--session FILE] [-f|--fresh] [-n|--headless] [-l|--services] [-t|--test FILE] [-d|--definitions FOLDER] [-i|--install] [-u|--uninstall] [-c|--clean] [-y|--yes] [-v|--version] [-h|--help] [FILE...] [-x|--call FUNCTION [ARGUMENT...]]
 ```
 
 - `--version` prints the version of OpenECS (19.1) and of the plugin API, and exits.
 - `--help` prints the options, and exits.
 - Each option has a short form of one letter. An argument that starts with `-` and is not an option, or an option without its value, is reported with the help, and OpenECS exits with status 2.
+- The arguments are UTF-8 on every system. Windows gives a program's `main` its arguments in a code page that lacks most letters, so there SDL reads the command line and starts `main` with them.
 - `--fresh` runs as on a new computer, for trying a tool and for reports: OpenECS's folder (16) is a new empty folder among the system's temporary files, `OpenECS-fresh-<random>/` in `$TMPDIR`, `%TEMP%` or `%TMP%`, else `/tmp`, which the run removes at quit. So the tool starts from its preset, with no settings, presets, plugins or data of the user's, and nothing that it keeps lasts; the real folder is never read or written. A session or preset that the run opens starts fresh too. `ECSApp_IsFresh`, in Lua `ecs.app.isFresh`, tells a plugin, so a plugin that keeps files elsewhere, such as in a project, neither reads nor writes them. A test is never fresh, as it has its own folders (17.5). A run that crashes leaves its folder for the system to clear.
 - `--headless` runs the tool without windows, such as for a script or on a computer without a display, until a plugin quits it with `ECSApp_Quit` or the system ends it, as Ctrl+C in a terminal does.
   - Its plugins load, and their functions, timers, events, workers and background work run. It has no workspaces, so no panel is made, and no window, popup or menu opens. What would open a panel, a dialog, a session or a preset, or save the layout, gives `SHUResult_ErrPrivileges`, in Lua nil and why, and a warning in the log.
   - `ECSApp_IsHeadless`, in Lua `ecs.app.isHeadless`, tells a plugin, which then does what a script needs in place of what a user needs, such as writing to standard output. Standard output is the tool's own, as the log goes to standard error (14.4).
   - It may run beside the user's tool, so it leaves the tool's files to it. It starts from its preset, or from the session that `--session` names, never from the tool's last session, and saves none (13.4). It writes no log file (14.4), sets nothing aside after an update of the tool (13.4), and does not write the tool's entry of the system's launcher again (13.9). It reads the user's settings, as every start does. What such a run needs of the user's work is in the tool's data folder (16), or in the files that the command line names, not in a session.
   - SDL's offscreen video driver runs it, so it needs no display. Sound plays, and the GPU device is there for a plugin that asks for it (9.8).
-  - `--definitions` runs headless too. A test never does, as panels are what it tests (17.5).
+  - `--call`, `--services` and `--definitions` run headless too. A test never does, as panels are what it tests (17.5).
+- `--call` calls a function that a plugin offers outside the tool (10.12), prints what it gives and exits, so a script uses a tool as its user does: `OpenECS --preset todo --call todo.add "Buy milk" true`.
+  - What follows the function's name is its arguments, in their order, also what starts with `-`; so the options and the files come before. Files are opened first. The function's plugin, which its name names, is loaded if the tool does not load it.
+  - An argument is read by its parameter's type. A text, a number, a colour, `true` and `false` are written as they are. A table is written as in a preset, `'{ done = true }'`, and is read as data is (11.2). For a `value`, a number, `true`, `false`, `nil` and a text in quotes are read as in a preset too, and anything else is a text as it is, such as a date. A `string<path>` starts at the current folder, as an option's path does. A `buffer` is the path of a file, or `-` for the standard input, as a command line holds no bytes.
+  - What the function gives goes to standard output: a text as it is, which ends its line, and anything else as a preset writes it, on one line, so `{ done = true }` for a table; several results are a table by their names; nothing is printed for nil. A function that gives only a `buffer` prints its bytes, and nothing more.
+  - The exit status is 0 when the function worked, 1 when it failed, and 2 when the call itself is wrong, such as an argument that is left out, so the function did not run. Why goes to standard error, where the log of such a run holds only warnings and errors (14.4).
+  - The call is made once the tool has started (2.3), and the run ends with it, also when the function's work ends later (10.12). A tool that quits first ends the call as a failure.
+  - PowerShell and an interactive `cmd.exe` do not wait for a release on Windows, which is a GUI program (14.4), unless they read what it prints, as `$number = OpenECS ... --call ...` does.
+- `--services` lists the functions that the tool's plugins offer, for a person who writes a call, and exits: what is written after each name, what the function does, each argument with its type and what it is, and what the call prints. An argument in brackets may be left out.
 - `--test` runs a test (17.5).
 - `--definitions` writes the definition files of the functions of every plugin it finds, and exits (10.10).
 - `--install` adds the preset's tool to the system's application launcher, and `--uninstall` removes it; both exit without starting the tool (13.9).
@@ -297,7 +306,7 @@ When the command line names no preset and no session, OpenECS starts with the fi
 
 ### 14.4 Logging
 
-- Levels: error, warning, info and debug. Debug builds show every level; other builds show info and above. A message that is not shown is not formatted. The core's own lines about its work, such as a plugin's load or reload, the theme, a layout built again and a saved session, are at debug, so info holds what a tool tells its user; the core says at info only what answers the user, such as a locked panel that does not close, and what the user needs to know, such as its version and a fresh run's folder.
+- Levels: error, warning, info and debug. Debug builds show every level; other builds show info and above, and a run for `--call` or `--services` only warnings and errors, so in a terminal what it prints stands alone (13.6). A message that is not shown is not formatted. The core's own lines about its work, such as a plugin's load or reload, the theme, a layout built again and a saved session, are at debug, so info holds what a tool tells its user; the core says at info only what answers the user, such as a locked panel that does not close, and what the user needs to know, such as its version and a fresh run's folder.
 - All logging goes through SDL's log, including SDL's own messages. The core calls it directly; plugins call `ECS_Log`, which adds the plugin's name.
 - Each line holds the time, the level, the plugin and the message: `12:30:05.123 warning  [canvas] message`. The core's own lines name `ecs`.
 - Lines go to standard error and to the log file (16). Each start writes the log file anew, but a headless run, which writes none, as it may run beside the user's tool (13.6).

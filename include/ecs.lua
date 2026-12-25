@@ -993,10 +993,10 @@ function ecs.struct.new(name, fields) end
 -- Services
 
 ---@class ecs.ServiceFunction
----@field sig string The signature, such as "int(string count, float scale)". Types: void, bool, int, int64, float, double, color, string, buffer, value, value<Type> (a value whose Lua type is Type), handle<name> (handle<name>? when it may be nil), struct<name>, fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
+---@field sig string The signature, such as "int(string count, float scale)". Types: void, bool, int, int64, float, double, color, string (string<path> when it is a path, which comes full from outside the tool), buffer, value, value<Type> (a value whose Lua type is Type), handle<name> (handle<name>? when it may be nil), struct<name>, fn<signature>, out before a type, and keep before a callback that the function keeps after it returns.
 ---@field doc? string One line that says what the function does, which menus show. Lines after it say what its parameters and result are: "@param name text" for a parameter the signature names, and "@return text".
 ---@field fn function
----@field outside? boolean Offers the function outside the tool, such as to a script, whose arguments the plugin does not choose: the function checks what they mean, and says why it fails. What it takes and gives is data with names, so no parameter or output is a handle or a function, but for one: a function whose work ends after it returns takes a last "keep fn<void(...)> done", before "out string error" if it has one, and calls it once with all that it gives, a last "string error" saying why it failed.
+---@field outside? boolean Offers the function outside the tool, such as to a script, which calls it with OpenECS --call, and whose arguments the plugin does not choose: the function checks what they mean, and says why it fails. What it takes and gives is data with names, so no parameter or output is a handle or a function, but for one: a function whose work ends after it returns takes a last "keep fn<void(...)> done", before "out string error" if it has one, and calls it once with all that it gives, a last "string error" saying why it failed. A parameter that is a path is a "string<path>": a relative path from outside starts at the folder where OpenECS was started, and the function gets the full one.
 
 ---@class ecs.service
 ecs.service = {}
@@ -1019,6 +1019,7 @@ function ecs.service.get(name, signature) end
 ---@field type "bool"|"int"|"int64"|"float"|"double"|"color"|"string"|"buffer"|"value"|"struct"
 ---@field description? string
 ---@field optional? true An argument that may be left out: a missing bool is false, and a missing value nil.
+---@field path? true A text that is a path, "string<path>" in the signature.
 ---@field luaType? string The Lua type that the signature names for a value.
 ---@field struct? string The struct type, such as "geometry.vec2".
 ---@field fields? ecs.OfferedParameter[] The struct's fields in order; a struct that is a list has one, without a name.
@@ -1038,7 +1039,7 @@ function ecs.service.listOffered() end
 ---Calls a function that is offered outside the tool, for a plugin that lets something outside use them, such as a server. The plugin needs no
 ---dependency on the function's plugin. The arguments are checked first, and a call that misuses the function fails, while its plugin goes on.
 ---@param name string Such as "todo.addTask".
----@param arguments any[]|table<string, any>|nil A list of the arguments in their order, or a table by their names; nil for none.
+---@param arguments any[]|table<string, any>|nil A list of the arguments in their order, or a table by their names; nil for none. A relative path for a "string<path>" starts at the folder where OpenECS was started.
 ---@param done fun(result: any, error: string?) Called once, maybe before this returns, with what the function gave: nil for nothing, the value itself for one, and a table by their names for more, where the function's own result is named result. error says why the call failed, and is nil when it worked. It is called too when the plugin is disabled first.
 function ecs.service.callOffered(name, arguments, done) end
 

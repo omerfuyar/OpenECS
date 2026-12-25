@@ -9,10 +9,14 @@
 /// @brief What the command line asks for.
 typedef struct ECSIArguments
 {
-    const char *preset;      // name or path of the preset
-    const char *session;     // path of a session, or nullptr if the command line names none
-    bool fresh;              // true to run with an empty temporary folder for OpenECS, removed at quit (DESIGN 13.6)
-    bool headless;           // true to run without windows and panels (DESIGN 13.6)
+    const char *preset;   // name or path of the preset
+    const char *session;  // path of a session, or nullptr if the command line names none
+    bool fresh;           // true to run with an empty temporary folder for OpenECS, removed at quit (DESIGN 13.6)
+    bool headless;        // true to run without windows and panels (DESIGN 13.6)
+    const char *call;     // an offered function to call in a headless run, or nullptr
+    char **callArguments; // what the command line writes after its name
+    usz callArgumentCount;
+    bool services;           // print the functions that the tool offers in a headless run, and exit
     const char *test;        // path of a test to run, or nullptr
     const char *definitions; // folder to write the definition files of the plugins' functions into, or nullptr
     bool install;            // add the preset's tool to the system's launcher, and exit
@@ -45,8 +49,9 @@ int ECSIApp_Clean(const ECSIArguments *arguments);
 /// @param arguments What the command line asks for.
 void ECSIApp_Start(const ECSIArguments *arguments);
 
-/// @brief Runs the main loop until the user quits or the test finishes.
-/// @return The program's exit status: 1 if a test failed or did not finish, 0 otherwise.
+/// @brief Runs the main loop until the user quits, the test finishes or the call that the command line asks for ends. With arguments->services, it only prints
+/// the functions that the tool offers.
+/// @return The program's exit status: 1 if a test or a call failed or did not finish, 2 if the call itself is wrong, 0 otherwise.
 int ECSIApp_Run(void);
 
 /// @brief What the program starts again from once it stops: the session or preset that ECSSession_Open or ECSSession_OpenPreset chose.

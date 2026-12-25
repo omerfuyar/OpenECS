@@ -219,6 +219,7 @@ ecs.service.register({
 | `float`, `double`    | decimal numbers                                                                                        |
 | `color`              | a colour (5.2): an `ECSColor` in C, a text in Lua                                                      |
 | `string`             | text ending in a zero byte                                                                             |
+| `string<path>`       | a text that is a path, such as of a file; full when it comes from outside the tool (10.12)             |
 | `buffer`             | a `SHUSlice`, passed by value                                                                          |
 | `handle<name>`       | a typed handle (10.6)                                                                                  |
 | `handle<name>?`      | a handle parameter that may be nil, `nullptr` in C (10.6)                                              |
@@ -231,6 +232,7 @@ ecs.service.register({
 
 - A parameter may have a name after its type: `void(string path, float volume)`. Names only document, but for `error`, which says why something failed (10.8); they never change how signatures compare. Definition files use them (10.10).
 - A value may name its Lua type: `value<ui.Element>(value<ui.ButtonProps> props)`. Like a name, the type only documents, so `value<ui.Props>` and `value` compare the same, and C still gets an `ECSValue`. The type is a LuaLS type, such as a class, `string[]` or `ui.Rect?`, without `<` or `>` in it; an alias names a type that needs them.
+- A text may say that it is a path, `string<path>`, which only documents as well: it compares as `string`, and C and Lua get a text. What is outside the tool goes by it (10.12).
 - An object that its provider owns and frees is a handle (10.6). Plain data with fixed fields, which anyone can make, copy and keep, is a struct (10.11).
 - In C, an `out` parameter is a pointer to its type. An `out value` is a value that the caller gives and the function fills.
 - There is no fixed limit on the number of parameters.
@@ -338,6 +340,8 @@ A generic value (`ECSValue` in C) is nil, a boolean, an integer, a number, a str
 - A function whose work ends after it returned, such as one that reads a file in the background, takes one function: a last parameter `keep fn<void(...)> done`, before `out string error` if it has one. It calls `done` once, with everything that it gives: `void(string path, keep fn<void(int words, string error)> done)`. The `error` of `done` says why the work failed (10.8), and `out string error` why it did not start.
 - `ECSService_ListOffered`, in Lua `ecs.service.listOffered()`, lists the offered functions by name, each with its description, and with the name, type and description of what it takes and gives, and a struct's fields. So whatever lets something outside use a tool can say what the tool offers, and knows no tool itself.
 - `ECSService_CallOffered(plugin, name, arguments, Done, data)`, in Lua `ecs.service.callOffered(name, arguments, done)`, calls one. The plugin that calls needs no dependency on the function's plugin (10.5), as what is outside names the function. The arguments are a list in their order, or a table by their names. Each is checked against its type before the function runs, and a table becomes its struct (10.11). As in a call from Lua, a `bool` that is left out is false, and a `value` nil, unless it names a Lua type without `?`; every other argument must be there.
+- A path from outside is written from where its writer is, as in a shell, and OpenECS never changes its own folder (16). So a parameter that is a path says so, `string<path>`: a relative path for it starts at the folder where OpenECS was started, and the function gets the full path, with `/` between its folders on every system. A call from another plugin gives the path as it is, and the function reads a relative one from the program's folder, as every function does (16).
+- A script calls an offered function with `--call`, and `--services` lists them for a person (13.6).
 - A call ends once: `done(result, error)` gets nil when the function gives nothing, the value itself when it gives one, and a table by their names when it gives more; or nil and why the call failed. It may come before the call returns. A call that has not ended when the function's plugin or the caller's is disabled, or when the program exits, ends with an error, so C frees in `Done` what the call holds.
 - What comes from outside is nobody's mistake in the tool. A misuse during the call, such as a check of the function's own, makes the call fail with what the check says, and disables no plugin (14.2); so does an error that Lua code raises. A function that is offered still says with `ecs.fail` what a person or a program may get wrong, such as the number of a task that is gone, as its message is what they read.
 
