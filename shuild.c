@@ -821,7 +821,7 @@ static char *WriteInterfaceSource(void)
         SHU_UtilFail("the plugin interface's source file cannot be written.");
     }
 
-    length += (usz)snprintf(source + length, size - length, "// OpenECS's build writes this file: the files of the plugin interface, which OpenECS --definitions writes (DESIGN 10.10)\n\n#include \"runtime/Services.h\"\n");
+    length += (usz)snprintf(source + length, size - length, "// OpenECS's build writes this file: the files of the plugin interface, which OpenECS --definitions writes (DESIGN 10.10)\n\n#include \"runtime/Definitions.h\"\n");
 
     for (usz i = 0; i < count; i++)
     {

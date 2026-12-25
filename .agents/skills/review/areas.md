@@ -6,7 +6,7 @@ Each area: its files, its DESIGN.md sections (OpenECS's, or OpenECS-std's as std
 
 How plugins talk to the core and to each other.
 
-- Files: `src/runtime/Services.c`, `src/runtime/Events.c`, `src/base/Values.c`, `src/app/Bindings.c`, `include/OpenECS.h`, `include/ecs.lua`.
+- Files: `src/runtime/Services.c`, `Definitions.c`, `Offers.c` and `Events.c`, `src/base/Values.c`, `src/app/Bindings.c`, `include/OpenECS.h`, `include/ecs.lua`.
 - DESIGN.md: 8, 10, 11.
 - Ask:
   - What one service call costs, from C and from Lua: lookups by name, copies of values, libffi's preparation. What could be done once at lookup instead of at each call.

@@ -27,7 +27,7 @@ This document explains what OpenECS is and how it is built: its scope, its princ
 | 7. Input, focus and keys         | [design/02-interface.md](design/02-interface.md#7-input-focus-and-keys)                                         | `src/interface/Input.c`, `Keys.c`                   |
 | 8. Events                        | [design/03-runtime.md](design/03-runtime.md#8-events)                                                           | `src/runtime/Events.c`                              |
 | 9. Plugins                       | [design/03-runtime.md](design/03-runtime.md#9-plugins)                                                          | `src/runtime/Plugins.c`, `include/OpenECS.h`        |
-| 10. Services                     | [design/03-runtime.md](design/03-runtime.md#10-services)                                                        | `src/runtime/Services.c`                            |
+| 10. Services                     | [design/03-runtime.md](design/03-runtime.md#10-services)                                                        | `src/runtime/Services.c`, `Definitions.c`, `Offers.c` |
 | 11. Lua                          | [design/03-runtime.md](design/03-runtime.md#11-lua)                                                             | `src/base/Lua.c`, `include/ecs.lua`                 |
 | 12. Settings                     | [design/04-app-and-config.md](design/04-app-and-config.md#12-settings)                                          | `src/runtime/Settings.c`, `resources/settings.lua`  |
 | 13. Presets and sessions         | [design/04-app-and-config.md](design/04-app-and-config.md#13-presets-and-sessions)                              | `src/app/Session.c`, `Desktop.c`                    |

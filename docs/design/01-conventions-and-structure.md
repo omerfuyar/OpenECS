@@ -126,6 +126,7 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 |           | Paths       | What a path looks like on each system, and paths relative to the program's folder or to a file.                                                                |
 |           | Keyboard    | Key combinations as text, and the keys that they name on the user's keyboard layout (7.3).                                                                     |
 |           | Sanitizers  | The sanitizers' settings in Debug builds (17.3).                                                                                                               |
+|           | Text        | A text that grows as parts are added.                                                                                                                          |
 |           | Values      | Generic values (10.3).                                                                                                                                         |
 |           | Lua         | The Lua state. Reads data files (11.2) and runs all Lua code in protected calls.                                                                               |
 |           | Timers      | Functions that run on the main thread after a time, once or again and again (3.2).                                                                             |
@@ -134,7 +135,9 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 |           | Events      | Core and plugin events, the event queue, the plugins' timers on base/Timers.                                                                                   |
 |           | Settings    | Declarations, layers, explanations.                                                                                                                            |
 |           | Tasks       | Work on worker threads, and functions that other threads send to the main thread (3.3).                                                                        |
-|           | Services    | Function registry, signatures, calls between C and Lua, definition files (10.10). The only module that calls libffi.                                           |
+|           | Services    | Function registry, signatures, and calls between C and Lua (10). The only module that calls libffi.                                                            |
+|           | Definitions | The definition files of plugins' functions, and the files of the plugin interface (10.10).                                                                     |
+|           | Offers      | The functions that plugins offer outside the tool, and the calls of them (10.12).                                                                              |
 | interface | Panels      | Panel types, panels, the pixels each panel draws, and the pointer's shape.                                                                                     |
 |           | Layout      | Workspaces and their layout trees: operations, tidying, sizes, focus, closed panels and saving. Each workspace keeps its keys table (7.8).                     |
 |           | Popups      | Popups, the pixels each popup draws, and its events (4.6).                                                                                                     |

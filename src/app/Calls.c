@@ -2,7 +2,7 @@
 
 #include "base/Log.h"
 #include "base/Lua.h"
-#include "runtime/Services.h"
+#include "runtime/Offers.h"
 
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
@@ -316,7 +316,7 @@ static bool ECSICalls_Make(void)
         // a function that is not offered takes nothing, and its call says so
         if (ECSICalls_ReadArguments(function, arguments, &why))
         {
-            ran = ECSIServices_CallOffered(nullptr, CALLS.name, arguments, ECSICalls_Done, nullptr);
+            ran = ECSIOffers_Call(nullptr, CALLS.name, arguments, ECSICalls_Done, nullptr);
         }
     }
 
