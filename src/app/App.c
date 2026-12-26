@@ -16,6 +16,7 @@
 #include "interface/Clipboard.h"
 #include "interface/Dialogs.h"
 #include "interface/Frames.h"
+#include "interface/Gpu.h"
 #include "interface/Input.h"
 #include "interface/Keys.h"
 #include "interface/Layout.h"
@@ -201,6 +202,7 @@ static void ECSIApp_RemoveRegistrations(ECSPlugin plugin)
     ECSIEvents_RemovePlugin(plugin);
     ECSIKeys_RemovePlugin(plugin);
     ECSIMenus_RemovePlugin(plugin);
+    ECSIGpu_ForgetPlugin(plugin);
 }
 
 /// @brief Frees what the Lua code of the plugins that failed or were disabled held, such as a server, whose port the plugin's next start listens on again.
@@ -1862,7 +1864,7 @@ ECSIRestart ECSIApp_Stop(void)
 
     // plugins shut down while timers, events and the functions of other plugins still work, and their code is unloaded later; the GPU device goes after them, since they may hold its objects
     ECSIPlugins_Destroy();
-    ECSIWindow_DestroyDevice();
+    ECSIGpu_Terminate();
     ECSIWorkers_Terminate();
     ECSIOffers_Terminate();
     ECSIServices_Terminate();

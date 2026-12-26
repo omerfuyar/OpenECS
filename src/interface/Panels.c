@@ -109,171 +109,65 @@ static bool ECSIPanel_ResizePixels(ECSPanel panel)
     return true;
 }
 
-/// @brief Copies a GPU panel's texture into the texture of a renderer without the device, once the panel's draw is sent: the GPU downloads it, and the renderer uploads it.
-static void ECSIPanel_CopyGpuTexture(ECSPanel panel)
-{
-    SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(panel->gpuDevice);
-    SDL_GPUCopyPass *pass = commands == nullptr ? nullptr : SDL_BeginGPUCopyPass(commands);
-
-    if (pass == nullptr)
-    {
-        if (commands != nullptr)
-        {
-            SDL_CancelGPUCommandBuffer(commands);
-        }
-
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot copy a GPU panel: %s", SDL_GetError());
-        return;
-    }
-
-    const SDL_GPUTextureRegion region = {.texture = panel->gpuTexture, .w = (Uint32)panel->gpuWidth, .h = (Uint32)panel->gpuHeight, .d = 1};
-    const SDL_GPUTextureTransferInfo destination = {.transfer_buffer = panel->gpuCopy};
-    SDL_DownloadFromGPUTexture(pass, &region, &destination);
-    SDL_EndGPUCopyPass(pass);
-
-    // the copy waits for the panel's commands, which were sent first, and the pixels are read once it is done
-    SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
-
-    if (fence == nullptr || !SDL_WaitForGPUFences(panel->gpuDevice, true, &fence, 1))
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot copy a GPU panel: %s", SDL_GetError());
-    }
-    else
-    {
-        void *pixels = SDL_MapGPUTransferBuffer(panel->gpuDevice, panel->gpuCopy, false);
-
-        if (pixels != nullptr)
-        {
-            SDL_UpdateTexture(panel->texture, nullptr, pixels, panel->gpuWidth * 4);
-            SDL_UnmapGPUTransferBuffer(panel->gpuDevice, panel->gpuCopy);
-        }
-    }
-
-    if (fence != nullptr)
-    {
-        SDL_ReleaseGPUFence(panel->gpuDevice, fence);
-    }
-}
-
-/// @brief Releases a GPU panel's texture on the device, and the view of it that a renderer made.
+/// @brief Releases a GPU panel's picture on the device, and the view of it that a renderer made.
 static void ECSIPanel_ReleaseGpuTexture(ECSPanel panel)
 {
-    if (panel->texture != nullptr)
-    {
-        SDL_DestroyTexture(panel->texture);
-        panel->texture = nullptr;
-    }
-
-    if (panel->gpuCopy != nullptr)
-    {
-        SDL_ReleaseGPUTransferBuffer(panel->gpuDevice, panel->gpuCopy);
-        panel->gpuCopy = nullptr;
-    }
-
-    if (panel->gpuTexture != nullptr)
-    {
-        SDL_ReleaseGPUTexture(panel->gpuDevice, panel->gpuTexture);
-        panel->gpuTexture = nullptr;
-        panel->gpuDevice = nullptr;
-    }
+    ECSIPanel_ReleaseTexture(panel);
+    ECSIGpu_ReleaseTarget(&panel->gpu);
 }
 
-/// @brief Gives a GPU panel a texture of the size of its rectangle on OpenECS's GPU device, and a renderer's view of it.
+/// @brief Gives a GPU panel a picture of the size of its rectangle on the GPU device, and a renderer's view of it.
 /// A renderer without a GPU device, as when the GPU cannot present to its window, gets a texture of its own instead, which a copy of the panel's fills after each draw.
-/// The texture is kept while its size and device stay, so it moves between OS windows; a new one is drawn before it shows.
-/// @return false if there is no GPU device, or the texture cannot be made.
+/// The picture is kept while its size stays, so it moves between OS windows; a new one is drawn before it shows.
+/// @return false if there is no GPU device, or the picture cannot be made.
 static bool ECSIPanel_ResizeGpuTexture(ECSPanel panel, SDL_Renderer *renderer)
 {
-    int width = ECSIPanel_ToPixels(panel->width);
-    int height = ECSIPanel_ToPixels(panel->height);
-    SDL_GPUDevice *shown = SDL_GetGPURendererDevice(renderer);
-    SDL_GPUDevice *device = shown != nullptr ? shown : ECSGpu_GetDevice();
-    bool copied = shown == nullptr;
-
-    if (device == nullptr)
+    if (ECSIGpu_GetDevice() == nullptr)
     {
         ECSIPanel_Fault(panel, "The panel draws with the GPU, but OpenECS has no GPU device here.");
         return false;
     }
 
-    bool kept = panel->gpuTexture != nullptr && panel->gpuDevice == device && panel->gpuWidth == width && panel->gpuHeight == height && (panel->gpuCopy != nullptr) == copied;
+    int width = ECSIPanel_ToPixels(panel->width);
+    int height = ECSIPanel_ToPixels(panel->height);
+    bool copied = SDL_GetGPURendererDevice(renderer) == nullptr;
+    bool kept = panel->gpu.color != nullptr && panel->gpu.width == width && panel->gpu.height == height && (panel->gpu.copy != nullptr) == copied;
 
     if (kept && panel->texture != nullptr && SDL_GetRendererFromTexture(panel->texture) == renderer)
     {
         return true;
     }
 
+    ECSIPanel_ReleaseTexture(panel);
+
     if (!kept)
     {
-        ECSIPanel_ReleaseGpuTexture(panel);
-
-        // ARGB8888 is B8G8R8A8_UNORM on the GPU; the panel draws into it, and the renderers sample it
-        const SDL_GPUTextureCreateInfo info = {
-            .type = SDL_GPU_TEXTURETYPE_2D,
-            .format = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,
-            .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
-            .width = (Uint32)width,
-            .height = (Uint32)height,
-            .layer_count_or_depth = 1,
-            .num_levels = 1,
-        };
-
-        panel->gpuTexture = SDL_CreateGPUTexture(device, &info);
-
-        if (panel->gpuTexture == nullptr)
+        if (!ECSIGpu_MakeTarget(&panel->gpu, width, height, copied))
         {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot create a %dx%d GPU texture: %s", width, height, SDL_GetError());
             return false;
         }
 
-        panel->gpuDevice = device;
-        panel->gpuWidth = width;
-        panel->gpuHeight = height;
         panel->needsDraw = true;
-
-        if (copied)
-        {
-            const SDL_GPUTransferBufferCreateInfo copyInfo = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = (Uint32)width * (Uint32)height * 4};
-            panel->gpuCopy = SDL_CreateGPUTransferBuffer(device, &copyInfo);
-
-            if (panel->gpuCopy == nullptr)
-            {
-                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot copy a %dx%d GPU texture: %s", width, height, SDL_GetError());
-                return false;
-            }
-        }
-    }
-    else if (panel->texture != nullptr)
-    {
-        SDL_DestroyTexture(panel->texture);
-        panel->texture = nullptr;
     }
 
     // a renderer without the device shows a texture of its own, which the next draw fills
     if (copied)
     {
         panel->texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, width, height);
-
-        if (panel->texture == nullptr)
-        {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot create a %dx%d texture: %s", width, height, SDL_GetError());
-            return false;
-        }
-
-        SDL_SetTextureBlendMode(panel->texture, SDL_BLENDMODE_NONE);
         panel->needsDraw = true;
-        return true;
     }
-
-    // the renderer shows the texture without owning it
-    SDL_PropertiesID properties = SDL_CreateProperties();
-    SDL_SetNumberProperty(properties, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_ARGB8888);
-    SDL_SetNumberProperty(properties, SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER, SDL_TEXTUREACCESS_TARGET);
-    SDL_SetNumberProperty(properties, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, width);
-    SDL_SetNumberProperty(properties, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, height);
-    SDL_SetPointerProperty(properties, SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER, panel->gpuTexture);
-    panel->texture = properties == 0 ? nullptr : SDL_CreateTextureWithProperties(renderer, properties);
-    SDL_DestroyProperties(properties);
+    else
+    {
+        // the renderer shows the picture without owning it
+        SDL_PropertiesID properties = SDL_CreateProperties();
+        SDL_SetNumberProperty(properties, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_ARGB8888);
+        SDL_SetNumberProperty(properties, SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER, SDL_TEXTUREACCESS_TARGET);
+        SDL_SetNumberProperty(properties, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, width);
+        SDL_SetNumberProperty(properties, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, height);
+        SDL_SetPointerProperty(properties, SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER, panel->gpu.color);
+        panel->texture = properties == 0 ? nullptr : SDL_CreateTextureWithProperties(renderer, properties);
+        SDL_DestroyProperties(properties);
+    }
 
     if (panel->texture == nullptr)
     {
@@ -796,10 +690,9 @@ void ECSIPanel_Draw(ECSPanel panel, SDL_Renderer *renderer, u64 nowTicks)
 
         ECSSurface surface = {
             .type = ECSSurfaceType_Gpu,
-            .width = panel->gpuWidth,
-            .height = panel->gpuHeight,
+            .width = panel->gpu.width,
+            .height = panel->gpu.height,
             .scale = PANELS.scale,
-            .texture = panel->gpuTexture,
         };
 
         panel->lastDrawTicks = nowTicks;
@@ -809,17 +702,19 @@ void ECSIPanel_Draw(ECSPanel panel, SDL_Renderer *renderer, u64 nowTicks)
         panel->drawnHeard = ECSIPanel_TypeHeard(panel);
         ECSICallback callback;
         u64 drawStart = ECSIProfile_BeginDraw();
+        ECSIGpu_BeginSurface(&surface, &panel->gpu);
         ECSIPlugin_Enter(&callback, panel->type->plugin, panel, ECSICallbackType_Panel);
         panel->type->desc.Draw(panel->state, &surface, seconds);
         (void)ECSIPlugin_Leave(&callback);
         ECSIServices_EndSurface(&surface);
+        ECSIGpu_EndSurface();
         ECSIProfile_EndDraw(drawStart, panel->id, panel->typeName);
 
         // a window that cannot show the GPU's texture gets a copy of it, which waits for the GPU
-        if (panel->gpuCopy != nullptr)
+        if (panel->gpu.copy != nullptr)
         {
             ECSIProfileStep step = ECSIProfile_SetStep(ECSIProfileStep_Upload);
-            ECSIPanel_CopyGpuTexture(panel);
+            ECSIGpu_CopyTarget(&panel->gpu, panel->texture);
             (void)ECSIProfile_SetStep(step);
         }
 

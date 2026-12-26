@@ -138,12 +138,13 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 |           | Services    | Function registry, signatures, and calls between C and Lua (10). The only module that calls libffi.                                                            |
 |           | Definitions | The definition files of plugins' functions, and the files of the plugin interface (10.10).                                                                     |
 |           | Offers      | The functions that plugins offer outside the tool, and the calls of them (10.12).                                                                              |
-| interface | Panels      | Panel types, panels, the pixels each panel draws, and the pointer's shape.                                                                                     |
+| interface | Gpu         | The GPU device that the windows share (5.3), what plugins make on it, and the draws into GPU surfaces (5.5).                                                   |
+|           | Panels      | Panel types, panels, the pixels each panel draws, and the pointer's shape.                                                                                     |
 |           | Layout      | Workspaces and their layout trees: operations, tidying, sizes, focus, closed panels and saving. Each workspace keeps its keys table (7.8).                     |
 |           | Popups      | Popups, the pixels each popup draws, and its events (4.6).                                                                                                     |
 |           | Keys        | The core prefix and the keys after it, every key binding (7.4, 7.5, 7.8), and the keys in the texts that a tool shows (7.3).                                   |
 |           | Look        | What the core's own interface looks like, from the settings: its colours, sizes and font (12).                                                                 |
-|           | Window      | The OS windows and their renderers, the GPU device that these share (9.8), and finding a window by its root, its number or a point.                            |
+|           | Window      | The OS windows and their renderers, and finding a window by its root, its number or a point.                                                                   |
 |           | PopupViews  | How popups show (4.6): each in a window of its own, or inside its panel's OS window.                                                                           |
 |           | TitleBar    | The title bar and the frame that OpenECS draws around an OS window (6.11).                                                                                     |
 |           | MenuViews   | How the core's menus show (6.8): their places, their rows, and the entry at a point.                                                                           |
@@ -170,7 +171,7 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 
 - No header that plugins include, and no function that plugins call, exposes a type from SDL, Lua, Clay or libffi.
 - `shu.h` is part of the plugin interface (1.3), as `OpenECS.h` is: it gives C's types short names and says how a call went, and hides no library.
-- Native plugins get the core's SDL objects only through `ECSGpu_GetDevice` and a GPU surface's texture (9.8). The plugin interface includes no dependency's header: a plugin that uses a library, SDL too, brings it itself (17.2). Inside the core, every module calls SDL directly (1.7).
+- Plugins get no object of a library that the core uses, and the plugin interface includes no dependency's header: a plugin that uses a library, SDL too, brings it itself (17.2). What a plugin makes on the GPU has types of OpenECS's own (5.5). Inside the core, every module calls SDL directly (1.7).
 - Plugins can call only the core functions marked `OPENECS_EXPORT`. Every other function of the core is hidden from them (17.2).
 
 ### 2.3 Start-up
