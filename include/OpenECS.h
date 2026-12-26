@@ -535,7 +535,7 @@ typedef struct ECSPanelTypeDesc
     const char *category;        // the submenu of the menu Panel that lists the type within its plugins' folder, such as "Tiles"; nullptr: Other
     const char *open;            // a function that shows a panel of the type, which the menu Panel runs, such as one that opens it beside another; nullptr: the menu focuses one in the current workspace, or opens one
     u32 stateVersion;            // version of the saved state
-    ECSSurfaceType surface;      // ECSSurfaceType_Pixels, or ECSSurfaceType_Gpu to draw with SDL's GPU API
+    ECSSurfaceType surface;      // ECSSurfaceType_Pixels, or ECSSurfaceType_Gpu to draw with ECSGpu_Draw or the gpu plugin
     bool continuous;             // true: Draw runs every frame while the panel is shown, for animation; false: only when it is shown, resized or asks with ECSPanel_Redraw
     const char *const *redrawOn; // names of events, such as "files.changed": each one emitted draws every panel of the type again; nullptr for none
     usz redrawOnCount;           // number of names in redrawOn
