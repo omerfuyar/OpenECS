@@ -168,10 +168,11 @@ SDL_Renderer *ECSIWindow_CreateRenderer(SDL_Window *window)
 {
     SDL_assert(window != nullptr);
 
-    SDL_GPUDevice *device = ECSIGpu_GetDevice();
+    // SDL's GPU API cannot present to a transparent window, as each popup's is (DESIGN 5.3)
+    SDL_GPUDevice *device = (SDL_GetWindowFlags(window) & SDL_WINDOW_TRANSPARENT) == 0 ? ECSIGpu_GetDevice() : nullptr;
     SDL_Renderer *renderer = device != nullptr ? SDL_CreateGPURenderer(device, window) : nullptr;
 
-    // said once: each popup is a transparent window, which SDL's GPU API cannot present to, so a tool would say it at every tooltip
+    // said once, not for each window
     if (renderer == nullptr && device != nullptr && !WINDOW.cannotPresentSaid)
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The GPU cannot present to a window (%s); it uses SDL's default renderer, and shows copies of GPU panels.", SDL_GetError());
