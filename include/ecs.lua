@@ -678,6 +678,7 @@ function ecs.workspace.switch(number) end
 
 ---@class ecs.app
 ---@field name string The tool's name, as its preset gives it to users, such as "Paint": for a plugin that serves any tool and says which it runs in.
+---@field id string The tool's id, its preset's, such as "com.example.paint", by which the system tells the tools apart.
 ---@field version string The tool's version, its preset's, such as "1.2.0".
 ---@field menu fun() Opens the title bar's menus, the tool's menu: their first one, where Left and Right go to the others; or, when the title bar does not show them all, one menu with them as submenus near the focused panel. Keys can run it.
 ecs.app = {}
@@ -696,6 +697,16 @@ function ecs.app.isFresh() end
 ---background work run. A plugin leaves out what only a user at the tool needs.
 ---@return boolean headless
 function ecs.app.isHeadless() end
+
+---Tells whether a test runs the tool, with --test. A plugin that reaches the user's own things by itself leaves them alone then: a sound plays on no
+---real device, and a gamepad that lies on the desk presses nothing.
+---@return boolean test true too in a run that only writes the definitions, which loads every plugin.
+function ecs.app.isTest() end
+
+---Tells whether one of the tool's windows has the keyboard's focus, so what the user does is meant for it: for a plugin that reads a device by itself,
+---such as a gamepad, which every running program hears.
+---@return boolean focused false in a headless run, which has no windows.
+function ecs.app.isFocused() end
 
 ---Quits, as the main window's close button does: the user is asked about unsaved work first and may cancel. Keys can run it.
 function ecs.app.quit() end

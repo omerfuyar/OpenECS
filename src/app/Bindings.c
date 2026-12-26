@@ -2979,9 +2979,23 @@ static int ECSIBindings_AppIsHeadless(lua_State *state)
     return 1;
 }
 
+static int ECSIBindings_AppIsTest(lua_State *state)
+{
+    lua_pushboolean(state, ECSApp_IsTest());
+    return 1;
+}
+
+static int ECSIBindings_AppIsFocused(lua_State *state)
+{
+    lua_pushboolean(state, ECSApp_IsFocused());
+    return 1;
+}
+
 static const luaL_Reg OPENECS_BINDINGS_APP[] = {
+    {"isFocused", ECSIBindings_AppIsFocused},
     {"isFresh", ECSIBindings_AppIsFresh},
     {"isHeadless", ECSIBindings_AppIsHeadless},
+    {"isTest", ECSIBindings_AppIsTest},
     {"openURL", ECSIBindings_AppOpenURL},
     {nullptr, nullptr},
 };
@@ -3448,6 +3462,8 @@ static void ECSIBindings_PushEcs(lua_State *state, ECSPlugin plugin)
     lua_getfield(state, -1, "app");
     lua_pushstring(state, ECSApp_GetName());
     lua_setfield(state, -2, "name");
+    lua_pushstring(state, ECSApp_GetID());
+    lua_setfield(state, -2, "id");
     lua_pushstring(state, ECSApp_GetVersion());
     lua_setfield(state, -2, "version");
     lua_pop(state, 1);

@@ -1249,6 +1249,12 @@ OPENECS_EXPORT SHUWUR SHUResult ECSApp_OpenURL(const char *url);
 /// @lua none: the field ecs.app.name
 OPENECS_EXPORT const char *ECSApp_GetName(void);
 
+/// @brief Gives the tool's id, its preset's, such as "com.example.paint": for a plugin that shows something through the system by itself, which tells the
+/// tools apart by it, such as a notification. Main thread only.
+/// @return The id. The core owns it until the tool ends.
+/// @lua none: the field ecs.app.id
+OPENECS_EXPORT const char *ECSApp_GetID(void);
+
 /// @brief Gives the tool's version, its preset's, such as "1.2.0". Main thread only.
 /// @return The version. The core owns it until the tool ends.
 /// @lua none: the field ecs.app.version
@@ -1266,6 +1272,18 @@ OPENECS_EXPORT bool ECSApp_IsFresh(void);
 /// @return true in a headless run.
 /// @lua ecs.app.isHeadless
 OPENECS_EXPORT bool ECSApp_IsHeadless(void);
+
+/// @brief Tells whether a test runs the tool, with --test (DESIGN 17.5). A plugin that reaches the user's own things by itself leaves them alone then: a sound
+/// plays on no real device, and a gamepad that lies on the desk presses nothing. Main thread only.
+/// @return true in a test, and in a run that only writes the definitions (DESIGN 10.10), which loads every plugin.
+/// @lua ecs.app.isTest
+OPENECS_EXPORT bool ECSApp_IsTest(void);
+
+/// @brief Tells whether one of the tool's windows has the keyboard's focus, so what the user does is meant for it: for a plugin that reads a device by itself,
+/// such as a gamepad, which every running program hears. Main thread only.
+/// @return true while a window of the tool has the focus; false in a headless run, which has none.
+/// @lua ecs.app.isFocused
+OPENECS_EXPORT bool ECSApp_IsFocused(void);
 
 /// @brief Quits OpenECS, as the main window's close button does: the user is asked about unsaved work first and may cancel. It happens after the current callback returns. Main thread only.
 /// @lua ecs.app.quit

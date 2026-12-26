@@ -214,30 +214,6 @@ static void ECSIApp_FreeEndedPlugins(void)
     }
 }
 
-/// @brief Quits SDL. On Linux, SDL closes the D-Bus connection with its last tray, and its notifications then remove a filter from a new connection,
-/// on which libdbus would abort; for this quit alone it only warns, unless the user chose with DBUS_FATAL_WARNINGS, and a restart starts with the
-/// environment as it was.
-static void ECSIApp_QuitSDL(void)
-{
-#if defined(SDL_PLATFORM_LINUX)
-    bool chosen = SDL_getenv_unsafe("DBUS_FATAL_WARNINGS") != nullptr;
-
-    if (!chosen)
-    {
-        (void)SDL_setenv_unsafe("DBUS_FATAL_WARNINGS", "0", 1);
-    }
-
-    SDL_Quit();
-
-    if (!chosen)
-    {
-        (void)SDL_unsetenv_unsafe("DBUS_FATAL_WARNINGS");
-    }
-#else
-    SDL_Quit();
-#endif
-}
-
 /// @brief Removes the test's home with what the test left in it.
 static void ECSIApp_RemoveTestHome(void)
 {
@@ -274,7 +250,7 @@ static void ECSIApp_ExitOnFailure(SHUResult result, const char *step, const char
     SDL_free(message);
 
     ECSIApp_RemoveTestHome();
-    ECSIApp_QuitSDL();
+    SDL_Quit();
     exit((int)result);
 }
 
@@ -793,19 +769,15 @@ static void ECSIApp_RefreshLauncher(void)
     }
 }
 
-/// @brief Starts SDL's video. A test, and writing definitions, need no display, make no sound and see no real gamepad; the environment variables still choose
-/// other drivers.
+/// @brief Starts SDL's video. A test, and writing definitions, need no display; the environment variables still choose another driver.
 static void ECSIApp_StartSDL(void)
 {
     if (APP.test || APP.definitions)
     {
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
-        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
         // the offscreen driver's display is smaller than most windows, which open no larger than their display
         SDL_SetHint(SDL_HINT_DISPLAY_USABLE_BOUNDS, OPENECS_TEST_DISPLAY);
-        // only devices with no vendor and product are allowed, which none has; virtual gamepads skip this list, so a test sees only its own
-        SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, "0x0000/0x0000");
     }
 
     // a headless run opens nothing on a display, also when the user's environment names the driver that their tools use
@@ -1156,7 +1128,7 @@ int ECSIApp_Install(const ECSIArguments *arguments)
     SDL_free(APP.logFile);
     ECSILua_Terminate();
     ECSISanitizers_CheckLeaks();
-    ECSIApp_QuitSDL();
+    SDL_Quit();
     ECSILog_CloseFile();
     return result ? 1 : 0;
 }
@@ -1199,7 +1171,7 @@ int ECSIApp_Clean(const ECSIArguments *arguments)
         {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot ask before cleaning (%s). Run with --clean --yes to clean without the question.", SDL_GetError());
             SDL_free(folder);
-            ECSIApp_QuitSDL();
+            SDL_Quit();
             return 1;
         }
 
@@ -1207,7 +1179,7 @@ int ECSIApp_Clean(const ECSIArguments *arguments)
         {
             SDL_Log("Nothing is removed.");
             SDL_free(folder);
-            ECSIApp_QuitSDL();
+            SDL_Quit();
             return 0;
         }
     }
@@ -1241,7 +1213,7 @@ int ECSIApp_Clean(const ECSIArguments *arguments)
     }
 
     ECSISanitizers_CheckLeaks();
-    ECSIApp_QuitSDL();
+    SDL_Quit();
     return removed ? 0 : 1;
 }
 
@@ -1250,6 +1222,13 @@ const char *ECSApp_GetName(void)
     ECSILog_CheckMainThread("");
 
     return APP.preset.appName;
+}
+
+const char *ECSApp_GetID(void)
+{
+    ECSILog_CheckMainThread("");
+
+    return APP.preset.appID;
 }
 
 const char *ECSApp_GetVersion(void)
@@ -1271,6 +1250,20 @@ bool ECSApp_IsHeadless(void)
     ECSILog_CheckMainThread(false);
 
     return APP.headless;
+}
+
+bool ECSApp_IsTest(void)
+{
+    ECSILog_CheckMainThread(false);
+
+    return APP.test || APP.definitions;
+}
+
+bool ECSApp_IsFocused(void)
+{
+    ECSILog_CheckMainThread(false);
+
+    return SDL_GetKeyboardFocus() != nullptr;
 }
 
 SHUResult ECSIApp_WriteDefinitions(const char *folder)
@@ -1928,7 +1921,7 @@ ECSIRestart ECSIApp_Stop(void)
     // Debug builds check for leaks here, when OpenECS has freed its memory but SDL still holds its own
     ECSISanitizers_CheckLeaks();
 
-    ECSIApp_QuitSDL();
+    SDL_Quit();
     ECSILog_CloseFile();
     return restart;
 }
