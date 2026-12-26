@@ -234,6 +234,40 @@ static bool ECSIPath_IsLink(const char *path)
 #endif
 }
 
+bool ECSIPath_Rename(const char *oldPath, const char *newPath)
+{
+    ECSILog_Check(oldPath != nullptr && newPath != nullptr, false);
+
+#if defined(_WIN32)
+    wchar_t *wideFrom = (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", oldPath, SDL_strlen(oldPath) + 1);
+    wchar_t *wideTo = (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", newPath, SDL_strlen(newPath) + 1);
+    DWORD error = wideFrom != nullptr && wideTo != nullptr ? ERROR_ACCESS_DENIED : ERROR_NOT_ENOUGH_MEMORY;
+    bool inUse = error == ERROR_ACCESS_DENIED;
+
+    for (u32 wait = 0; inUse && wait <= 256; wait = wait == 0 ? 1 : wait * 2)
+    {
+        SDL_Delay(wait);
+        error = MoveFileExW(wideFrom, wideTo, MOVEFILE_REPLACE_EXISTING) ? ERROR_SUCCESS : GetLastError();
+        // a file that is open denies the access, as one that is marked read-only and a folder do, which no wait changes
+        DWORD attributes = GetFileAttributesW(wideTo);
+        bool replaceable = attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY)) == 0;
+        inUse = error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION || (error == ERROR_ACCESS_DENIED && replaceable);
+    }
+
+    SDL_free(wideFrom);
+    SDL_free(wideTo);
+
+    if (inUse)
+    {
+        return SDL_SetError("%s is open in another program", error == ERROR_SHARING_VIOLATION ? oldPath : newPath);
+    }
+
+    return error == ERROR_SUCCESS || SDL_SetError("%s cannot take the name %s (error %lu)", oldPath, newPath, error);
+#else
+    return SDL_RenamePath(oldPath, newPath);
+#endif
+}
+
 /// @brief Removes a file, a link or an empty folder. Windows removes nothing that is marked read-only, such as git's objects, which other systems
 /// remove, so there the mark goes first.
 static bool ECSIPath_RemoveOne(const char *path)
