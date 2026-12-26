@@ -27,7 +27,6 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 - **The pointer's shape across the tool.** The panel's shape is built on 2026-12-05 (DESIGN 4, `ECSPanel_SetCursor`, `panel.cursor`), and ui shows `resizeX` over a number and a slider. Left: a grab shape while data drags, in the core's own drags too.
 - **Reaching another plugin's functions without a signature in C.** A C plugin calls another's functions through `ECSService_GetFunction` with a signature, as std's `Audio.c` does with "The functions of mixer that audio uses"; a header that the build generates for each plugin, as ui's `header.h` is by hand, could hide the lookup behind plain C functions.
 - **Where plugins are looked for.** A way to name more plugin folders, such as a setting or a command-line option, besides the preset's `pluginsDir`, the user's folder and the tool's own (DESIGN 16); and a helper that builds a C plugin outside std's build, for a plugin of one's own.
-- **Shuild links again when an object is newer.** Shuild's pull request 64 does it: a module links, or is packed, when one of its objects is newer than its output, so a folder built before does not keep an old program after a build into another folder with `-o`. Once it is merged, move `dependencies/shuild`, and take the last sentence on `-o` out of DESIGN 17.2.
 
 What follows comes from an audit of the documents against what the code does, each checked at the lines it names. "Doc" is the side the item recommends changing when it says so.
 
