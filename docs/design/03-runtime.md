@@ -358,31 +358,32 @@ Every call from the core into Lua is a protected call. A caught error becomes an
 
 ### 11.3 The `ecs` module
 
-| Table                         | Contents                                         |
-| ----------------------------- | ------------------------------------------------ |
-| `ecs.panel`                   | panel types and panel functions                  |
-| `ecs.layout`                  | layout operations                                |
-| `ecs.workspace`               | workspaces                                       |
-| `ecs.key`                     | key bindings                                     |
-| `ecs.event`                   | declare, emit and subscribe                      |
-| `ecs.handle`                  | handle types of Lua plugins (10.6)               |
-| `ecs.struct`                  | struct types (10.11)                             |
-| `ecs.timer`                   | timers                                           |
-| `ecs.worker`                  | Lua scripts on threads of their own (3.4)        |
-| `ecs.service`                 | register and look up functions                   |
-| `ecs.setting`                 | declare, get, set, list and explain              |
-| `ecs.session`                 | saving, opening and listing sessions and presets |
-| `ecs.plugin`                  | the plugin's own name, version and folder        |
-| `ecs.plugins`                 | list, enable, disable and reload plugins (9.10)  |
-| `ecs.profile`                 | where the time went (3.5)                        |
-| `ecs.app`                     | the tool's name, version and menus, and quitting |
-| `ecs.clipboard`, `ecs.dialog` | clipboard and dialogs                            |
-| `ecs.path`                    | full paths and the tool's data folder (16)       |
-| `ecs.log`                     | `debug`, `info`, `warn` and `error`              |
-| `ecs.fail`, `ecs.check`       | a service's failure and a check of misuse (10.8) |
+| Table                         | Contents                                             |
+| ----------------------------- | ---------------------------------------------------- |
+| `ecs.panel`                   | panel types and panel functions                      |
+| `ecs.layout`                  | layout operations                                    |
+| `ecs.workspace`               | workspaces                                           |
+| `ecs.key`                     | key bindings                                         |
+| `ecs.event`                   | declare, emit and subscribe                          |
+| `ecs.handle`                  | handle types of Lua plugins (10.6)                   |
+| `ecs.struct`                  | struct types (10.11)                                 |
+| `ecs.timer`                   | timers                                               |
+| `ecs.worker`                  | Lua scripts on threads of their own (3.4)            |
+| `ecs.service`                 | register and look up functions                       |
+| `ecs.setting`                 | declare, get, set, list and explain                  |
+| `ecs.session`                 | saving, opening and listing sessions and presets     |
+| `ecs.plugin`                  | the plugin's own name, version and folder            |
+| `ecs.plugins`                 | list, enable, disable and reload plugins (9.10)      |
+| `ecs.profile`                 | where the time went (3.5)                            |
+| `ecs.app`                     | the tool's name, id, version and menus, and quitting |
+| `ecs.clipboard`, `ecs.dialog` | clipboard and dialogs                                |
+| `ecs.path`                    | full paths and the tool's data folder (16)           |
+| `ecs.log`                     | `debug`, `info`, `warn` and `error`                  |
+| `ecs.fail`, `ecs.check`       | a service's failure and a check of misuse (10.8)     |
 
 - `ecs.plugin` holds the plugin's `name`, `version` and `folder`, and `register(desc)`, which describes the plugin's own life (9.4). The `folder` is the full path of the folder the plugin was loaded from, ending with a separator, so the plugin finds its own files, such as images. In C: `ECSPlugin_GetFolder(plugin)`.
-- `ecs.app` holds the tool's `name` and `version`, which its preset gives (13.1), so a plugin that serves any tool can say which one it runs in. In C: `ECSApp_GetName()` and `ECSApp_GetVersion()`.
+- `ecs.app` holds the tool's `name`, `id` and `version`, which its preset gives (13.1), so a plugin that serves any tool can say which one it runs in, to the user by its name and to the system by its id. In C: `ECSApp_GetName()`, `ECSApp_GetID()` and `ECSApp_GetVersion()`.
+- A plugin that reaches the system by a library of its own asks the core what only the core knows. `ecs.app.isTest()` tells whether a test runs the tool (17.5), or the definitions are written (10.10): the plugin then leaves the user's own things alone, such as their speakers. `ecs.app.isFocused()` tells whether one of the tool's windows has the keyboard's focus, so what the user does with a device that every program hears, such as a gamepad, is meant for the tool. In C: `ECSApp_IsTest()` and `ECSApp_IsFocused()`. For `isFresh` and `isHeadless`, see 13.6.
 
 ### 11.4 Panels in Lua
 
