@@ -1808,7 +1808,7 @@ static void ECSIBindings_PushEvent(lua_State *state, const ECSPanelEvent *event)
         break;
     case ECSPanelEventType_KeyDown:
     case ECSPanelEventType_KeyUp:
-        lua_pushstring(state, SDL_GetKeyName(event->key.code));
+        lua_pushstring(state, event->key.name);
         lua_setfield(state, -2, "key");
         break;
     case ECSPanelEventType_Shown:

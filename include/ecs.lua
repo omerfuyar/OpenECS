@@ -471,7 +471,7 @@ function Popup:setItems(items) end
 ---@field moveY? number For pointerMove: how far the pointer moved down since its last move.
 ---@field scrollX? number For wheel events: positive is to the right; Shift turns a wheel's up and down into it (DESIGN 7.2).
 ---@field scrollY? number For wheel events: positive is away from the user.
----@field key? string SDL's key name, for keyDown and keyUp.
+---@field key? string The key's name, such as "Return" or "A", for keyDown and keyUp.
 ---@field width? number For shown and resized.
 ---@field height? number For shown and resized.
 ---@field dataType? string For dragOver and drop: the type of the data, such as "color" or "file-list".

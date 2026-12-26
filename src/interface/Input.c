@@ -228,7 +228,7 @@ static ECSPanelEvent ECSIInput_MakeKeyEvent(ECSPanelEventType type, const SDL_Ke
     return (ECSPanelEvent){
         .type = type,
         .modifiers = ECSIInput_ConvertModifiers(key->mod),
-        .key = {.code = key->key, .name = ECSIInput_GetKeyName(key->key)},
+        .key = {.name = ECSIInput_GetKeyName(key->key)},
     };
 }
 
