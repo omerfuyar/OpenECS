@@ -1,52 +1,23 @@
 #include "interface/Window.h"
 
 #include "base/Log.h"
+#include "interface/Gpu.h"
 
 #include "SDL3/SDL.h"
 #include "stb/stbSDL3.h"
 
 #pragma region Source Only
 
-/// @brief The GPU device that every OS window's renderer and every GPU panel shares. An offscreen renderer owns it, so it outlives the OS windows and the plugins, which release their GPU objects first.
-typedef struct ECSIGpu
-{
-    bool asked;             // the device was asked for, so it is there, or cannot be made
-    SDL_Renderer *owner;    // the offscreen GPU renderer that made the device
-    SDL_GPUDevice *device;  // nullptr without a GPU renderer
-    bool cannotPresentSaid; // the warning that an OS window cannot present on the GPU was logged
-} ECSIGpu;
-
 static struct
 {
     ECSIOSWindow **windows;    // stb_ds array: the main window, then the pop-out windows
     ECSIOSWindow *eventWindow; // the OS window of the event being handled; the main window before the first
-    ECSIGpu gpu;               // kept from ECSIWindow_Terminate to ECSIWindow_DestroyDevice
     char *title;               // of every OS window
     SDL_Surface *icon;         // of every OS window, from the preset's app.icon, or nullptr for the system's default
     bool iconRefusedSaid;      // the system took no window's icon, which is said once
+    bool cannotPresentSaid;    // the warning that an OS window cannot present on the GPU was logged
     u64 raises;                // counts the OS windows' openings and focus changes, so the one in front is known (ECSIOSWindow.raised)
 } WINDOW = {0};
-
-/// @brief Gets the GPU device that every renderer and GPU panel shares, which it makes the first time. It comes from an offscreen renderer, which sets it up as SDL's GPU renderer needs it.
-/// @return The device, or nullptr without a GPU renderer, which is said once.
-static SDL_GPUDevice *ECSIWindow_GetDevice(void)
-{
-    if (WINDOW.gpu.asked)
-    {
-        return WINDOW.gpu.device;
-    }
-
-    WINDOW.gpu.asked = true;
-    WINDOW.gpu.owner = SDL_CreateGPURenderer(nullptr, nullptr);
-    WINDOW.gpu.device = WINDOW.gpu.owner == nullptr ? nullptr : SDL_GetGPURendererDevice(WINDOW.gpu.owner);
-
-    if (WINDOW.gpu.device == nullptr)
-    {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No GPU device (%s); GPU panels show placeholders.", SDL_GetError());
-    }
-
-    return WINDOW.gpu.device;
-}
 
 /// @brief Gives an OS window the tool's icon, if it has one (DESIGN 13.2).
 static void ECSIWindow_ApplyIcon(ECSIOSWindow *osWindow)
@@ -94,28 +65,7 @@ void ECSIWindow_Terminate(void)
     arrfree(WINDOW.windows);
     SDL_free(WINDOW.title);
     SDL_DestroySurface(WINDOW.icon);
-
-    // the GPU device outlives the OS windows, as the plugins may still hold its objects
-    ECSIGpu gpu = WINDOW.gpu;
     SDL_zero(WINDOW);
-    WINDOW.gpu = gpu;
-}
-
-void ECSIWindow_DestroyDevice(void)
-{
-    if (WINDOW.gpu.owner != nullptr)
-    {
-        SDL_DestroyRenderer(WINDOW.gpu.owner);
-    }
-
-    SDL_zero(WINDOW.gpu);
-}
-
-void *ECSGpu_GetDevice(void)
-{
-    ECSILog_CheckMainThread(nullptr);
-
-    return ECSIWindow_GetDevice();
 }
 
 void ECSIWindow_SetIcon(const char *path)
@@ -218,14 +168,14 @@ SDL_Renderer *ECSIWindow_CreateRenderer(SDL_Window *window)
 {
     SDL_assert(window != nullptr);
 
-    SDL_GPUDevice *device = ECSIWindow_GetDevice();
+    SDL_GPUDevice *device = ECSIGpu_GetDevice();
     SDL_Renderer *renderer = device != nullptr ? SDL_CreateGPURenderer(device, window) : nullptr;
 
     // said once: each popup is a transparent window, which SDL's GPU API cannot present to, so a tool would say it at every tooltip
-    if (renderer == nullptr && device != nullptr && !WINDOW.gpu.cannotPresentSaid)
+    if (renderer == nullptr && device != nullptr && !WINDOW.cannotPresentSaid)
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The GPU cannot present to a window (%s); it uses SDL's default renderer, and shows copies of GPU panels.", SDL_GetError());
-        WINDOW.gpu.cannotPresentSaid = true;
+        WINDOW.cannotPresentSaid = true;
     }
 
     return renderer != nullptr ? renderer : SDL_CreateRenderer(window, nullptr);

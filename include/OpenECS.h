@@ -108,7 +108,7 @@ typedef enum ECSValueType
 typedef enum ECSSurfaceType
 {
     ECSSurfaceType_Pixels = 0,
-    ECSSurfaceType_Gpu,
+    ECSSurfaceType_Gpu, // drawn with ECSGpu_Clear and ECSGpu_Draw, and empty when each Draw starts
 } ECSSurfaceType;
 
 /// @brief The picture a panel draws into. Valid only during the Draw call. Services take it as handle<ecs.surface>, so a panel can pass it to a service that draws.
@@ -120,9 +120,128 @@ typedef struct ECSSurface
     f32 scale;       // physical pixels per layout unit
     SHUSlice pixels; // pixels type: ARGB8888 in native byte order, premultiplied alpha
     i32 pitch;       // pixels type: bytes per row
-    void *texture;   // GPU type: the SDL_GPUTexture to draw into, B8G8R8A8_UNORM, on the device that ECSGpu_GetDevice gives
     bool kept;       // pixels type: the pixels still hold the picture of the last Draw, so Draw may change only what changed
 } ECSSurface;
+
+/// @brief Vertices, or indices of vertices, on the GPU.
+typedef struct ECSIGpuBuffer *ECSGpuBuffer;
+
+/// @brief A picture on the GPU, which a fragment shader samples.
+typedef struct ECSIGpuTexture *ECSGpuTexture;
+
+/// @brief A compiled shader of one stage.
+typedef struct ECSIGpuShader *ECSGpuShader;
+
+/// @brief Two shaders, and how vertices are laid out and drawn with them.
+typedef struct ECSIGpuPipeline *ECSGpuPipeline;
+
+/// @brief What a buffer on the GPU holds.
+typedef enum ECSGpuBufferUsage
+{
+    ECSGpuBufferUsage_Vertices = 0, // one after another, each as a pipeline's attributes lay it out
+    ECSGpuBufferUsage_Indices,      // 32-bit numbers of vertices, from 0
+} ECSGpuBufferUsage;
+
+/// @brief The kinds of compiled shader code, each a bit, so ECSGpu_GetShaderCodes gives several in one number.
+typedef enum ECSGpuShaderCode
+{
+    ECSGpuShaderCode_Spirv = 1U << 0U, // Vulkan's
+    ECSGpuShaderCode_Dxbc = 1U << 1U,  // Direct3D 12's, of shader model 5.1
+    ECSGpuShaderCode_Dxil = 1U << 2U,  // Direct3D 12's, of shader model 6
+    ECSGpuShaderCode_Msl = 1U << 3U,   // Metal's, as source text
+} ECSGpuShaderCode;
+
+/// @brief The stage that a shader is for.
+typedef enum ECSGpuStage
+{
+    ECSGpuStage_Vertex = 0,
+    ECSGpuStage_Fragment,
+} ECSGpuStage;
+
+/// @brief Describes a shader. Passed to ECSGpu_CreateShader.
+/// In SPIR-V, a vertex shader's uniform blocks are in set 1, and a fragment shader's samplers in set 2 and its uniform blocks in set 3, each with bindings from 0. In Direct3D 12's code, these sets are register spaces.
+typedef struct ECSGpuShaderDesc
+{
+    ECSGpuStage stage;
+    ECSGpuShaderCode code; // the kind of the bytes, one that ECSGpu_GetShaderCodes gives
+    SHUSliceView bytes;    // the code
+    const char *entry;     // the function that the stage starts in, or nullptr for "main"
+    u32 uniformCount;      // how many uniform blocks it reads
+    u32 samplerCount;      // how many textures it samples
+} ECSGpuShaderDesc;
+
+/// @brief A value of each vertex, which the vertex shader reads.
+typedef enum ECSGpuAttribute
+{
+    ECSGpuAttribute_Float = 0, // one f32
+    ECSGpuAttribute_Float2,
+    ECSGpuAttribute_Float3,
+    ECSGpuAttribute_Float4,
+    ECSGpuAttribute_Color, // red, green, blue and alpha, a byte each, which the shader reads as four floats from 0 to 1
+} ECSGpuAttribute;
+
+/// @brief What the vertices of a draw make.
+typedef enum ECSGpuPrimitive
+{
+    ECSGpuPrimitive_Triangles = 0,
+    ECSGpuPrimitive_TriangleStrip,
+    ECSGpuPrimitive_Lines,
+    ECSGpuPrimitive_LineStrip,
+    ECSGpuPrimitive_Points,
+} ECSGpuPrimitive;
+
+/// @brief Which triangles are left out. A front face's vertices go counter-clockwise.
+typedef enum ECSGpuCull
+{
+    ECSGpuCull_None = 0,
+    ECSGpuCull_Front,
+    ECSGpuCull_Back,
+} ECSGpuCull;
+
+/// @brief How the colour that a fragment shader gives mixes with the one under it.
+typedef enum ECSGpuBlend
+{
+    ECSGpuBlend_None = 0,      // it replaces it
+    ECSGpuBlend_Alpha,         // it covers it by its alpha
+    ECSGpuBlend_Premultiplied, // as Alpha, of a colour that is multiplied by its alpha already
+    ECSGpuBlend_Add,           // it is added to it
+} ECSGpuBlend;
+
+/// @brief Describes a pipeline. Passed to ECSGpu_CreatePipeline.
+typedef struct ECSGpuPipelineDesc
+{
+    ECSGpuShader vertex; // the pipeline keeps nothing of its shaders, so they can go after it is made
+    ECSGpuShader fragment;
+    const ECSGpuAttribute *attributes; // of each vertex, in order, one after another without gaps, at the shader's locations from 0
+    usz attributeCount;                // from 1 to 16
+    ECSGpuPrimitive primitive;
+    ECSGpuCull cull;
+    ECSGpuBlend blend;
+    bool depth; // what it draws covers what is farther, and is covered by what is nearer, among all that a Draw draws with such pipelines; else it covers whatever is there
+} ECSGpuPipelineDesc;
+
+/// @brief Describes a draw. Passed to ECSGpu_Draw. What is left out is zero.
+typedef struct ECSGpuDraw
+{
+    ECSGpuPipeline pipeline;
+    ECSGpuBuffer vertices;         // the vertices, or nullptr to take vertexBytes
+    SHUSliceView vertexBytes;      // vertices for this draw alone, which are copied
+    ECSGpuBuffer indices;          // the indices of the vertices, three for each triangle, or nullptr to take indexBytes
+    SHUSliceView indexBytes;       // indices for this draw alone, 32-bit numbers, which are copied; with no indices at all, the vertices are drawn in order
+    usz count;                     // how many indices are drawn, or vertices without indices; 0 draws all
+    SHUSliceView vertexUniforms;   // the vertex shader's first uniform block, laid out as std140 lays it out, which is copied
+    SHUSliceView fragmentUniforms; // the fragment shader's
+    ECSGpuTexture texture;         // the fragment shader's first texture, or nullptr
+    bool nearest;                  // the texture's nearest pixel is taken, sharp, as pixel art wants; else the nearest ones are blended
+    bool clipped;                  // only what is inside clip is drawn
+    struct
+    {
+        i32 x; // in the surface's pixels
+        i32 y;
+        i32 width;
+        i32 height;
+    } clip;
+} ECSGpuDraw;
 
 /// @brief Where a panel goes, next to a target panel.
 typedef enum ECSZone
@@ -1457,11 +1576,107 @@ OPENECS_EXPORT void ECSSurface_Changed(ECSSurface *surface, i32 x, i32 y, i32 wi
 /// @lua surface:fill
 OPENECS_EXPORT void ECSSurface_Fill(ECSSurface *surface, i32 x, i32 y, i32 width, i32 height, ECSColor color);
 
-/// @brief Gets the GPU device that OpenECS draws with: every GPU surface's texture is on it, and every OS window's renderer whose window the GPU can present to. A plugin draws into a GPU surface with it, through SDL's GPU API or its own renderer on the device. Main thread only.
-/// @return The SDL_GPUDevice, or nullptr without one. OpenECS owns it, and destroys it after every plugin's Destroy, so a plugin releases what it made on it there or earlier.
-/// @note The device is made when something first needs it, which a headless run (DESIGN 13.6) may never do, so a plugin asks for it when it first draws or makes a GPU object, not in its Init.
-/// @lua none: the gpu standard plugin draws into GPU surfaces from Lua
-OPENECS_EXPORT void *ECSGpu_GetDevice(void);
+/// @brief Tells whether plugins can draw with the GPU: a panel type then may have a GPU surface, and the other functions of the GPU make and draw things. Main thread only.
+/// @return true if OpenECS has a GPU device. It is made when something first needs it, which takes a moment and which a headless run (DESIGN 13.6) may never do, so a plugin asks when it first draws or makes something, not in its Init.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT bool ECSGpu_IsAvailable(void);
+
+/// @brief Gets the kinds of shader code that the GPU's driver takes. Main thread only.
+/// @return Values of ECSGpuShaderCode, each a bit; 0 without a GPU device.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT u32 ECSGpu_GetShaderCodes(void);
+
+/// @brief Makes a buffer on the GPU. What a plugin makes on the GPU is freed after its Destroy, if the plugin did not. Main thread only.
+/// @param plugin The plugin that owns the buffer.
+/// @param retBuffer The new buffer.
+/// @param usage What the buffer holds.
+/// @param bytes The vertices or the indices, at least one byte, which are copied.
+/// @param retError Why it fails, for a service's out string error, as ECS_Fail writes it; or nullptr, and the log says why.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if there are no bytes, or a part of an index, SHUResult_ErrNotFound without a GPU device, SHUResult_Err if the GPU refuses, or SHUResult_ErrAllocation.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT SHUWUR SHUResult ECSGpu_CreateBuffer(ECSPlugin plugin, ECSGpuBuffer *retBuffer, ECSGpuBufferUsage usage, SHUSliceView bytes, const char **retError);
+
+/// @brief Gives a buffer new bytes, for the draws that follow; the draws before it keep the old ones. Main thread only.
+/// @param buffer The buffer.
+/// @param bytes The new bytes, at least one, which are copied; there may be more or fewer than before.
+/// @param retError Why it fails, for a service's out string error, as ECS_Fail writes it; or nullptr, and the log says why.
+/// @return As ECSGpu_CreateBuffer; the buffer keeps its bytes when it fails.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT SHUWUR SHUResult ECSGpu_UpdateBuffer(ECSGpuBuffer buffer, SHUSliceView bytes, const char **retError);
+
+/// @brief Frees a buffer; what was drawn with it stays. Main thread only.
+/// @param buffer The buffer, set to nullptr, which it may be already.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT void ECSGpu_DestroyBuffer(ECSGpuBuffer *buffer);
+
+/// @brief Makes a texture on the GPU. Main thread only.
+/// @param plugin The plugin that owns the texture.
+/// @param retTexture The new texture.
+/// @param width The width in pixels, at least 1.
+/// @param height The height in pixels, at least 1.
+/// @param pixels The pixels, row after row, ARGB in native byte order as a surface's are, 4 bytes each, which are copied. The shader gets them as they are, so they are premultiplied by their alpha or not as its pipeline's blend wants.
+/// @param retError Why it fails, for a service's out string error, as ECS_Fail writes it; or nullptr, and the log says why.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the pixels do not fit the size, SHUResult_ErrNotFound without a GPU device, SHUResult_Err if the GPU refuses, such as a size that it does not have, or SHUResult_ErrAllocation.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT SHUWUR SHUResult ECSGpu_CreateTexture(ECSPlugin plugin, ECSGpuTexture *retTexture, i32 width, i32 height, SHUSliceView pixels, const char **retError);
+
+/// @brief Gives a rectangle of a texture new pixels, for the draws that follow; the draws before it keep the old ones. Main thread only.
+/// @param texture The texture.
+/// @param x Left edge, in pixels. The rectangle is inside the texture.
+/// @param y Top edge, in pixels.
+/// @param width Width, in pixels, at least 1.
+/// @param height Height, in pixels, at least 1.
+/// @param pixels The rectangle's pixels, as ECSGpu_CreateTexture takes them.
+/// @param retError Why it fails, for a service's out string error, as ECS_Fail writes it; or nullptr, and the log says why.
+/// @return As ECSGpu_CreateTexture; the texture keeps its pixels when it fails.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT SHUWUR SHUResult ECSGpu_UpdateTexture(ECSGpuTexture texture, i32 x, i32 y, i32 width, i32 height, SHUSliceView pixels, const char **retError);
+
+/// @brief Frees a texture; what was drawn with it stays. Main thread only.
+/// @param texture The texture, set to nullptr, which it may be already.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT void ECSGpu_DestroyTexture(ECSGpuTexture *texture);
+
+/// @brief Makes a shader from compiled code. Main thread only.
+/// @param plugin The plugin that owns the shader.
+/// @param retShader The new shader.
+/// @param desc Description of the shader.
+/// @param retError Why it fails, for a service's out string error, as ECS_Fail writes it; or nullptr, and the log says why.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if there is no code, or of a kind that the GPU's driver does not take, SHUResult_ErrNotFound without a GPU device, SHUResult_Err if the driver refuses the code, or SHUResult_ErrAllocation.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT SHUWUR SHUResult ECSGpu_CreateShader(ECSPlugin plugin, ECSGpuShader *retShader, const ECSGpuShaderDesc *desc, const char **retError);
+
+/// @brief Frees a shader; the pipelines made with it stay. Main thread only.
+/// @param shader The shader, set to nullptr, which it may be already.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT void ECSGpu_DestroyShader(ECSGpuShader *shader);
+
+/// @brief Makes a pipeline. Main thread only.
+/// @param plugin The plugin that owns the pipeline.
+/// @param retPipeline The new pipeline.
+/// @param desc Description of the pipeline.
+/// @param retError Why it fails, for a service's out string error, as ECS_Fail writes it; or nullptr, and the log says why.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if a shader is missing or of the other stage, or the attributes are none or more than 16, SHUResult_ErrNotFound without a GPU device, SHUResult_Err if the GPU refuses, or SHUResult_ErrAllocation.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT SHUWUR SHUResult ECSGpu_CreatePipeline(ECSPlugin plugin, ECSGpuPipeline *retPipeline, const ECSGpuPipelineDesc *desc, const char **retError);
+
+/// @brief Frees a pipeline; what was drawn with it stays. Main thread only.
+/// @param pipeline The pipeline, set to nullptr, which it may be already.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT void ECSGpu_DestroyPipeline(ECSGpuPipeline *pipeline);
+
+/// @brief Fills a GPU surface with one colour, over everything that this Draw drew before. Without it, the surface is empty when a Draw starts: every pixel is 0. Main thread only.
+/// @param surface A GPU surface from a Draw function, which is still running.
+/// @param color The colour, alpha included, that every pixel takes.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT void ECSGpu_Clear(ECSSurface *surface, ECSColor color);
+
+/// @brief Draws into a GPU surface, over what was drawn before. The core sends a surface's draws to the GPU together, once its Draw returns. Main thread only.
+/// @param surface A GPU surface from a Draw function, which is still running, or from a function that ECSSurface_OnDrawn was given for it.
+/// @param draw What is drawn, and how. A count above what the buffers hold draws all. An index above the vertices reads whatever is there.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the pipeline or the vertices are missing, or a buffer is of the other usage, or SHUResult_ErrAllocation.
+/// @lua none: the gpu standard plugin draws with the GPU from Lua
+OPENECS_EXPORT SHUResult ECSGpu_Draw(ECSSurface *surface, const ECSGpuDraw *draw);
 
 /// @brief Reads a colour as Lua and settings write it: "#RRGGBB", "#RRGGBBAA" with opacity, or the name of a colour of the theme, such as "text" for ecs.colorText. Main thread only.
 /// @param text The text.

@@ -154,7 +154,7 @@ int main(int argc, char **argv)
     Configure();
 
     // dependencies are built only once
-    // SDL and SDL_ttf are always shared libraries, so the core and the plugins that link SDL share one copy
+    // SDL and SDL_ttf are shared libraries, which lie beside the executable (DESIGN 17.2)
     if (!IsBuilt("SDL3", true))
     {
         Shuild_SDL();
@@ -397,10 +397,13 @@ static void Shuild_CMake(const char *name, const char *source, const char *optio
     SHU_UtilLog(SHUM_LOG_NAME("%s") " (" SHUM_COLOR_BLUE("CMake") "): built", name);
 }
 
+/// @brief Builds the core's SDL: windows, events, the GPU and dialogs. Sound, gamepads, cameras, notifications and the like are for plugins, which bring their own (DESIGN 17.2).
 static void Shuild_SDL(void)
 {
     Shuild_CMake("SDL3", "SDL",
                  "-DSDL_SHARED=ON -DSDL_STATIC=OFF "                           // link type
+                 "-DSDL_AUDIO=OFF -DSDL_CAMERA=OFF -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_HIDAPI=OFF "
+                 "-DSDL_SENSOR=OFF -DSDL_POWER=OFF -DSDL_TRAY=OFF -DSDL_NOTIFICATION=OFF "
                  "-DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF"); // options
 }
 
@@ -962,8 +965,8 @@ static char *PathFromFolder(const char *folder, const char *path)
 
 /// @brief Builds a repository checked out in a folder of OpenECS, std/ or examples/, with the shuild.c of its own (DESIGN 17.7).
 /// Its shuild.c is compiled with shu and shuild from dependencies/ into shuild.ignore in its folder, because shuild finds every path from the folder of the program it runs in.
-/// It runs with the build type and this build's output folder as seen from its folder, and the arguments given.
-static void Shuild_Repository(const char *folder, const char *moreArguments)
+/// It runs with the build type and this build's output folder as seen from its folder.
+static void Shuild_Repository(const char *folder)
 {
     char *source = SHU_UtilFormat("%sshuild.c", folder);
 
@@ -978,7 +981,7 @@ static void Shuild_Repository(const char *folder, const char *moreArguments)
     // shuild compiles it with shu and shuild from dependencies/, and runs it in its folder
     char *program = SHU_UtilFormat("%sshuild.ignore", folder);
     char *flags = SHU_UtilFormat("-I%sdependencies", SHU_UtilGetScriptDirectory());
-    char *arguments = SHU_UtilFormat("-b %s -o %s -c %s %s", BuildType_String(CONFIG.FLAGS.type), PathFromFolder(folder, CONFIG.DIRS.output), CONFIG.FLAGS.compiler, moreArguments);
+    char *arguments = SHU_UtilFormat("-b %s -o %s -c %s", BuildType_String(CONFIG.FLAGS.type), PathFromFolder(folder, CONFIG.DIRS.output), CONFIG.FLAGS.compiler);
 
     // shuild logs its build, with a line before it that sets it apart from the build here
     SHU_Shuild(source, program, flags, arguments);
@@ -993,11 +996,11 @@ static void Shuild_Plugins(void)
         SHU_UtilDeleteFile(examples);
     }
 
-    // OpenECS-std builds the standard plugins into bin/plugins/ and their presets into bin/presets/, with the built dependencies that they reuse;
-    // OpenECS-examples builds the examples into bin/examples/, with the plugin interface alone, as any plugin's author does
+    // OpenECS-std builds the standard plugins into bin/plugins/ and their presets into bin/presets/, and OpenECS-examples the examples into bin/examples/, both with the plugin interface
+    // alone, as any plugin's author does
     if (!CONFIG.FLAGS.noStd)
     {
-        Shuild_Repository("std/", SHU_UtilFormat("-d %s", PathFromFolder("std/", CONFIG.DIRS.dependencies)));
+        Shuild_Repository("std/");
     }
 
     // the definitions come before the examples, so an example's C plugin includes the headers of the standard plugins, such as ui.h
@@ -1005,7 +1008,7 @@ static void Shuild_Plugins(void)
 
     if (CONFIG.FLAGS.examples)
     {
-        Shuild_Repository("examples/", "");
+        Shuild_Repository("examples/");
     }
 }
 

@@ -11,7 +11,7 @@ rm -rf "$folder"
 "$executable" --preset "$(dirname "$executable")/examples/c5_services/preset.lua" --definitions "$folder" > build/definitions.log 2>&1
 
 for header in "$folder"/*.h; do
-    printf '#include "%s"\n' "$(basename "$header")" | "${CC:-gcc}" -std=c23 -Wall -Wextra -Werror -fsyntax-only -I"$folder" -x c -
+    printf '#include "%s"\n' "$(basename "$header")" | "${CC:-gcc}" -std=c23 -Wall -Wextra -Werror -fsyntax-only -iquote "$folder" -x c -
     echo "compiles $header"
 done
 

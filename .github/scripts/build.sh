@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds OpenECS with shuild and the examples: D for Debug, R for Release.
-# This fails when shuild fails, on a compiler warning in OpenECS's own files, or when there is no executable.
+# This fails when shuild fails, on a compiler warning in OpenECS's own files, when there is no executable, or when a plugin calls a library of the executable's.
 # On Windows, in Git Bash, it builds with LLVM-MinGW's clang, and the executable is OpenECS.exe.
 set -eu
 
@@ -43,4 +43,16 @@ if [ ! -f "$executable" ]; then
     tail -n 40 build/shuild.log
     echo "The build made no executable."
     exit 1
+fi
+
+# a plugin calls OpenECS and the system alone (DESIGN 17.2). On Linux, a call of a library that the executable loaded, such as SDL, would find it there, and break when OpenECS
+# changes its libraries, so no plugin may ask for one; a DLL on Windows cannot be linked with such a call
+if [ -z "$extension" ]; then
+    find "build/$folder/bin/plugins" "build/$folder/bin/examples" -name '*.so' | sort | while read -r library; do
+        nm -D --undefined-only "$library" | sed -n -E "s#^ *U ((SDL|TTF|Clay|lua|luaL|ffi)_[A-Za-z0-9_]*).*#$library calls \1, which OpenECS's own libraries have#p"
+    done > build/calls.log
+    if [ -s build/calls.log ]; then
+        cat build/calls.log
+        exit 1
+    fi
 fi

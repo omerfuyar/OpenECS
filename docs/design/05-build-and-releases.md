@@ -23,7 +23,7 @@ Part of [OpenECS Design](../DESIGN.md). Principles and section map are in [DESIG
 
 ### 17.2 Linking
 
-- SDL3 and SDL3_ttf are shared libraries shipped next to the executable. On Linux it finds them through an `$ORIGIN` run path; Windows finds a program's DLLs in its own folder. They are the core's: a plugin that uses SDL brings its own (std DESIGN 1.5).
+- SDL3 and SDL3_ttf are shared libraries shipped next to the executable. On Linux it finds them through an `$ORIGIN` run path; Windows finds a program's DLLs in its own folder. They are the core's: a plugin that uses SDL brings its own (std DESIGN 1.5). The core's SDL has windows, events, the GPU, its renderer and dialogs, and is built without what the core does not use: sound, cameras, gamepads, sensors, the battery, trays and notifications.
 - LuaJIT, lua-compat-5.3, Clay, libffi and stb are linked statically into the executable.
 - LuaJIT is built as its `src/Makefile` builds it, and writes what it generates into the build's folder: the build compiles its host tools `minilua` and `buildvm`, reads its architecture from its `lj_arch.h`, makes the virtual machine with DynASM and `buildvm`, and compiles `ljamalg.c` with `LUAJIT_ENABLE_LUA52COMPAT`. Debug builds add LuaJIT's checks of the C API and its assertions. Errors unwind with the system's unwinder, through the C frames between a protected call and the error. The modules of `jit/`, such as `jit.p`, go next to the executable.
 - lua-compat-5.3's C functions and its `utf8` library are compiled into LuaJIT's library under their own prefix. The core reaches Lua through lua-compat-5.3's header, which gives it the C API of Lua 5.3, such as `lua_getfield` that gives the type.
@@ -33,7 +33,7 @@ Part of [OpenECS Design](../DESIGN.md). Principles and section map are in [DESIG
 - The build writes what people use into `build/<type>/`: the program, its plugins, presets and resources in `bin/`, the plugin interface in `include/` (10.10), and on Windows OpenECS's import library in `lib/`. What only the build uses, such as the dependencies' headers and libraries, stays in `.shu/<type>/`.
 - `-o`, `--output` names another folder in place of `build/`, such as `../out/`, which then holds `Debug/` and the other types' folders. The folder is named from OpenECS's folder, as shuild names every path, so a path from the root of the disk is refused. The cache in `.shu/` and `compile_commands.json` stay in OpenECS's folder.
 - Native plugins are shared libraries, built against `include/` only. On Linux they do not link against the core; their calls to it are resolved when they are loaded. A DLL on Windows cannot call into the executable without its import library, so there the executable writes `lib/libOpenECS.a`, and plugins link it.
-- No plugin sees OpenECS's dependencies: neither their headers nor their import libraries are in `include/` or `lib/`, and a plugin that uses a library brings it itself, compiled into it. One standard plugin is left that does not: gpu draws with the device that `ECSGpu_GetDevice` gives (9.8), so it calls the SDL3 and SDL3_ttf that the executable loaded, whose headers, and on Windows import libraries, std's build takes from `.shu/<type>/dependencies/` (17.7). TODO says how it comes to draw without them.
+- No plugin sees OpenECS's dependencies: neither their headers nor their import libraries are in `include/` or `lib/`, and a plugin that uses a library brings it itself, compiled into it. On Linux, a plugin could still reach the libraries that the executable loaded, so `build.sh` looks at what each plugin's library asks for, and fails when it is one of theirs.
 - A plugin's own functions that the core calls, such as `ECSPlugin_Init`, are marked `OPENECS_PLUGIN`, which exports them from the plugin's library.
 - A first-party plugin is built from every C file in its folder, so the build needs no settings for each plugin. Its Lua files and its folders, which hold its Lua modules (9.6), are copied.
 - OpenECS-std and OpenECS-examples build their plugins this way, with their own builds (17.7).
@@ -42,7 +42,7 @@ Part of [OpenECS Design](../DESIGN.md). Principles and section map are in [DESIG
 
 - Warnings: `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`.
 - Debug builds of the core and of plugins add the static analyzer (`-fanalyzer`) and the address, leak and undefined-behaviour sanitizers (`-fsanitize=address,undefined`). Dependencies get neither.
-- The Sanitizers module sets the sanitizers' options and hides leaks inside the system libraries that SDL loads: graphics drivers, display servers, input methods, audio systems and D-Bus. In other builds its functions do nothing.
+- The Sanitizers module sets the sanitizers' options and hides leaks inside the system libraries that the program loads: graphics drivers, display servers, input methods, audio systems, which a plugin's SDL loads, and D-Bus. In other builds its functions do nothing.
 - Debug builds keep every library loaded until the program exits, but a disabled plugin's, so a leak inside one is matched by its name: the executable's `dlclose` does nothing, and comes before the system's. Graphics drivers are otherwise unloaded when SDL or Vulkan's loader is done with them, and their leaks would show an unknown module. A disabled plugin's library goes as in a Release build (9.10), so a test finds what still calls its code.
 - Debug builds check for leaks at shutdown, after OpenECS has freed its memory and before `SDL_Quit`.
 - Release builds set `SDL_ASSERT_LEVEL` to 0, so they have no assertions. Debug builds set it to 2.
@@ -128,7 +128,7 @@ Part of [OpenECS Design](../DESIGN.md). Principles and section map are in [DESIG
   | `OpenECS-examples` | The examples (17.6)                                                                                                        | `examples/`       |
 
 - Both are git submodules of OpenECS, so one build and one release hold all three (19.4). On OpenECS's `dev`, a submodule names one commit of its repository's `dev`; OpenECS moves it forward in a pull request. A branch of OpenECS may name the head of the repository's branch of the same name, which is merged into the repository's `dev` with a merge commit, so its head stays in `dev`.
-- Each repository has a build of its own, `shuild.c`, which OpenECS's build runs. OpenECS's build compiles it with shu and shuild from OpenECS's `dependencies/` into `shuild.ignore` in the repository's folder, because shuild finds every path from the folder of the program it runs in. It runs it there with the build type and OpenECS's build folder as seen from that folder, and OpenECS-std's also with the folder of OpenECS's built dependencies, `.shu/<type>/dependencies/`, with `-d` (17.2).
+- Each repository has a build of its own, `shuild.c`, which OpenECS's build runs. OpenECS's build compiles it with shu and shuild from OpenECS's `dependencies/` into `shuild.ignore` in the repository's folder, because shuild finds every path from the folder of the program it runs in. It runs it there with the build type and OpenECS's build folder as seen from that folder, and gives neither anything else: they build with the plugin interface alone (17.2).
 - OpenECS's build builds the standard plugins unless it is given `--no-std`, and the examples when it is given `--examples`:
 
   | Flag of OpenECS's build | Runs                                                                                            |
@@ -232,7 +232,7 @@ Some plugins are made and shipped together with OpenECS, as the product needs th
 - Each standard plugin has one job, and no two share one. A plugin that runs something, such as draw, which draws, or mixer, which plays sound, is an executor: it knows its primitives. A plugin that reads a file format is a loader: it turns the file into the objects of an executor, as image gives draw's images and audio gives mixer's sounds. A loader may also write those objects back to the format, as image writes draw's images. So a format is handled in one place, and what it gives works wherever the executor does.
 - Standard plugins are generic building blocks. Views of one domain, such as a scene's hierarchy or an inspector, belong to the plugins of tools, which build them from the blocks.
 - Platform-specific code stays inside the plugins that need it, behind their functions, so porting OpenECS to another system changes those plugins and not the plugins built on them.
-- A standard plugin needs nothing but OpenECS: it links no library. Its calls to SDL and SDL_ttf are resolved against the executable's copies (17.2), and any other library it uses is compiled into it. So copying its folder into a `plugins/` folder installs it.
+- A standard plugin needs nothing but OpenECS: it links no library, and any library it uses is compiled into it (17.2). So copying its folder into a `plugins/` folder installs it.
 - A plugin never uses another plugin's libraries (0.6). Two plugins that use one library, such as zlib, each compile their own copy into themselves, and its functions stay hidden inside each. A library that needs another, as libcurl needs zlib for compressed answers, gets it compiled into the same plugin.
 
 ### 20.2 OpenECS-std
@@ -307,7 +307,7 @@ The standard plugins are in OpenECS-std (17.7). Their design is in [OpenECS-std 
 
 **GPU.** The graphics card.
 
-**GPU device.** SDL's object for the graphics card. Textures and other GPU resources belong to a device.
+**GPU device.** The core's object for the graphics card, which SDL makes. Textures and what else is on the GPU belong to it.
 
 **Grip.** A small handle that the core shows on a panel without a tab row, used to move the panel or open its menu.
 

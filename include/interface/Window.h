@@ -1,6 +1,6 @@
 #pragma once
 
-// Window: the OS windows: opening and closing them, their renderers and the GPU device that these share, their icon, and finding one by its root, its number or a point.
+// Window: the OS windows: opening and closing them, their renderers, their icon, and finding one by its root, its number or a point.
 
 #include "interface/Layout.h"
 
@@ -39,16 +39,13 @@ typedef struct ECSIOSWindow
     const char *dialogMessage;      // the message dialog's message, with a line break inside each word wider than its box
 } ECSIOSWindow;
 
-/// @brief Keeps the OS windows' title. The GPU device that every renderer and GPU panel shares comes with the first of them, or when a plugin asks for it first.
+/// @brief Keeps the OS windows' title.
 /// @param title Title of every OS window. Copied.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIWindow_Initialize(const char *title);
 
-/// @brief Frees what the module holds, once every OS window is closed. The GPU device stays.
+/// @brief Frees what the module holds, once every OS window is closed.
 void ECSIWindow_Terminate(void);
-
-/// @brief Destroys the GPU device, after the plugins that may hold its objects. ECSIWindow_Terminate leaves it, so it outlives the OS windows.
-void ECSIWindow_DestroyDevice(void);
 
 /// @brief Gives every OS window of the tool its icon, those open and those that open later (DESIGN 13.2). Called once.
 /// @param path The PNG file of the preset's app.icon, or nullptr for none: the system's default icon.

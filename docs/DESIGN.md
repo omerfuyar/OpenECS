@@ -103,7 +103,7 @@ What depends on the platform stays behind an interface, so porting changes as li
 +--------------------------------------------------------------+
 ```
 
-Plugins talk only to the plugin API (2.2). They never receive an SDL, Lua, Clay or libffi object from it; a native plugin that needs the GPU device gets it from `ECSGpu_GetDevice` (9.8).
+Plugins talk only to the plugin API (2.2). They never receive an SDL, Lua, Clay or libffi object from it; a native plugin draws with the GPU through functions of OpenECS's own (5.5).
 
 ### 0.6 Principles
 
@@ -113,7 +113,7 @@ Plugins talk only to the plugin API (2.2). They never receive an SDL, Lua, Clay 
 4. **Calls are written out.** Code says what it calls and when. No function registers or calls other functions unseen: a panel's code calls what draws it, hands its events on and frees its state, each in its own line.
 5. **One front door.** Plugins reach the core only through the plugin API. The core checks its rules when something is used, not only when it is registered.
 6. **Small, uniform API.** Few concepts, used the same way everywhere.
-7. **Hide dependencies.** Plugins never get SDL, Lua, Clay or libffi from the API, so these can change without breaking plugins.
+7. **Hide dependencies.** Plugins never get SDL, Lua, Clay or libffi from the API, nor from the program that loads them, so these can change without breaking plugins.
 8. **Least authority.** A plugin can do only what its job needs (9). Presets and the user can do more, because they assemble the tool.
 9. **The user decides.** The user's settings and keybindings win, the core's keys are always reachable, and no plugin can block closing.
 10. **Panels are views.** Shared data lives in services, not inside panels.
@@ -121,7 +121,7 @@ Plugins talk only to the plugin API (2.2). They never receive an SDL, Lua, Clay 
 12. **Do not lose what is not understood.** Unknown settings, missing panel types and unreadable state are kept.
 13. **Errors stay local.** A broken script or panel affects only itself.
 14. **The core's own tools are plugins.** Rich windows, such as the settings window, are built on the plugin API, which proves that the API is complete.
-15. **Plugins stand alone.** A plugin brings each library it uses, compiled into itself, and never uses another plugin's. The one plugin that still calls the core's SDL is gpu, until it draws through functions of OpenECS's (17.2). Plugins depend on each other only through the services their manifests name in `depends`, so any plugin that no other one names can be left out of a tool on its own (20.1).
+15. **Plugins stand alone.** A plugin brings each library it uses, compiled into itself, and never uses another plugin's. Plugins depend on each other only through the services their manifests name in `depends`, so any plugin that no other one names can be left out of a tool on its own (20.1).
 16. **Written for Lua.** Lua is where tools are read and written most, so plugins' functions read well there: functions of one kind share a namespace, such as `parse.json.read`, and a handle's or a struct's functions are its methods, so `a + b` and `connection:send(data)` read as Lua does. An object with a lifetime is a handle, and plain data, such as a vector, is a struct: a table of its fields. C calls the same functions by their full names.
 17. **No exceptions.** A rule holds everywhere it applies. When a case does not fit a rule, the rule or the case changes, so that it fits; the design does not keep an exception for it.
 18. **Generic.** The core and the standard plugins serve every tool alike. A size or a count that could differ is a property or a setting with a default, never a fixed limit; a list grows as it needs. A feature is named by what it does, not by the use that asked for it, and an existing mechanism is used before a second one, so no two features do almost the same thing.
