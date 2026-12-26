@@ -43,6 +43,7 @@ typedef struct Test
     TestState state;
     i64 process;  // on Windows, its process's handle
     i64 job;      // on Windows, the job that holds the test's shell and OpenECS, so a test that runs too long is stopped whole
+    int place;    // which of the tests that run at once it is, from 0
     double start; // when it started, in seconds
     bool late;    // it ran past -l's limit, and was stopped
     int code;     // its exit code, -1 when it did not end by itself or could not start
@@ -1181,6 +1182,43 @@ static double TestClock(void)
 #endif
 }
 
+/// @brief Finds a place of the -j that no running test has.
+static int FindTestPlace(void)
+{
+    int place = 0;
+
+    for (int i = 0; i < CONFIG.TESTS.count; i++)
+    {
+        if (CONFIG.TESTS.list[i].state == TestState_Running && CONFIG.TESTS.list[i].place == place)
+        {
+            place++;
+            i = -1;
+        }
+    }
+
+    return place;
+}
+
+#if !SHUM_HOST_WINDOWS
+/// @brief Gives a test's process the Wayland display of its place, of those that TEST_DISPLAYS names, separated by spaces, so tests that run at once share
+/// no compositor (DESIGN 17.5). Without TEST_DISPLAYS, it keeps the display it has.
+static void SetTestDisplay(int place)
+{
+    const char *display = getenv("TEST_DISPLAYS");
+
+    for (int i = 0; display != NULL && i < place; i++)
+    {
+        display = strchr(display, ' ');
+        display += display != NULL;
+    }
+
+    if (display != NULL)
+    {
+        setenv("WAYLAND_DISPLAY", SHU_UtilFormat("%.*s", (int)strcspn(display, " "), display), 1);
+    }
+}
+#endif
+
 /// @brief Starts a test with the shell, its output going to its log, in a group of its own (a job on Windows), which -l's limit stops whole.
 /// @return Its process, or -1 when it cannot start.
 static i64 StartTest(Test *test)
@@ -1225,6 +1263,7 @@ static i64 StartTest(Test *test)
     if (pid == 0)
     {
         setpgid(0, 0);
+        SetTestDisplay(test->place);
         execl("/bin/sh", "sh", "-c", command, (char *)NULL);
         _exit(127);
     }
@@ -1349,6 +1388,7 @@ static void StartTests(int *running)
             continue;
         }
 
+        test->place = FindTestPlace();
         test->process = StartTest(test);
         test->state = test->process < 0 ? TestState_Ended : TestState_Running;
         test->code = test->process < 0 ? -1 : 0;
