@@ -23,8 +23,8 @@ Part of [OpenECS Design](../DESIGN.md). Principles and section map are in [DESIG
 
 ### 17.2 Linking
 
-- SDL3 and SDL3_ttf are shared libraries shipped next to the executable. On Linux it finds them through an `$ORIGIN` run path; Windows finds a program's DLLs in its own folder. They are the core's: a plugin that uses SDL brings its own (std DESIGN 1.5). The core's SDL has windows, events, the GPU, its renderer and dialogs, and is built without what the core does not use: sound, cameras, gamepads, sensors, the battery, trays and notifications.
-- LuaJIT, lua-compat-5.3, Clay, libffi and stb are linked statically into the executable.
+- Every dependency is linked statically into the executable: SDL3, SDL3_ttf with FreeType, HarfBuzz and PlutoSVG, LuaJIT, lua-compat-5.3, Clay, libffi and stb. So the program needs no library beside it but the system's.
+- SDL is the core's: a plugin that uses SDL brings its own (std DESIGN 1.5). The core's has windows, events, the GPU, its renderer and dialogs, and is built without what the core does not use: sound, cameras, gamepads, sensors, the battery, trays and notifications.
 - LuaJIT is built as its `src/Makefile` builds it, and writes what it generates into the build's folder: the build compiles its host tools `minilua` and `buildvm`, reads its architecture from its `lj_arch.h`, makes the virtual machine with DynASM and `buildvm`, and compiles `ljamalg.c` with `LUAJIT_ENABLE_LUA52COMPAT`. Debug builds add LuaJIT's checks of the C API and its assertions. Errors unwind with the system's unwinder, through the C frames between a protected call and the error. The modules of `jit/`, such as `jit.p`, go next to the executable.
 - lua-compat-5.3's C functions and its `utf8` library are compiled into LuaJIT's library under their own prefix. The core reaches Lua through lua-compat-5.3's header, which gives it the C API of Lua 5.3, such as `lua_getfield` that gives the type.
 - libffi is compiled without its configure script. Its configuration is a glue header for Linux on x86_64 and aarch64 and Windows on x86_64, `dependencies/other/libffi/fficonfig.h`, and the build makes `ffi.h` from libffi's template. An update of libffi compares it with what its configure script finds.
@@ -33,7 +33,7 @@ Part of [OpenECS Design](../DESIGN.md). Principles and section map are in [DESIG
 - The build writes what people use into `build/<type>/`: the program, its plugins, presets and resources in `bin/`, the plugin interface in `include/` (10.10), and on Windows OpenECS's import library in `lib/`. What only the build uses, such as the dependencies' headers and libraries, stays in `.shu/<type>/`.
 - `-o`, `--output` names another folder in place of `build/`, such as `../out/`, which then holds `Debug/` and the other types' folders. The folder is named from OpenECS's folder, as shuild names every path, so a path from the root of the disk is refused. The cache in `.shu/` and `compile_commands.json` stay in OpenECS's folder.
 - Native plugins are shared libraries, built against `include/` only. On Linux they do not link against the core; their calls to it are resolved when they are loaded. A DLL on Windows cannot call into the executable without its import library, so there the executable writes `lib/libOpenECS.a`, and plugins link it.
-- No plugin sees OpenECS's dependencies: neither their headers nor their import libraries are in `include/` or `lib/`, and a plugin that uses a library brings it itself, compiled into it. On Linux, a plugin could still reach the libraries that the executable loaded, so `build.sh` looks at what each plugin's library asks for, and fails when it is one of theirs.
+- No plugin sees OpenECS's dependencies: neither their headers nor their import libraries are in `include/` or `lib/`, and a plugin that uses a library brings it itself, compiled into it. The executable exports none of their functions either, so a plugin that calls one does not load.
 - A plugin's own functions that the core calls, such as `ECSPlugin_Init`, are marked `OPENECS_PLUGIN`, which exports them from the plugin's library.
 - A first-party plugin is built from every C file in its folder, so the build needs no settings for each plugin. Its Lua files and its folders, which hold its Lua modules (9.6), are copied.
 - OpenECS-std and OpenECS-examples build their plugins this way, with their own builds (17.7).
@@ -400,8 +400,6 @@ The standard plugins are in OpenECS-std (17.7). Their design is in [OpenECS-std 
 **Root.** The top of a layout tree. There is one per OS window.
 
 **Ruleset (GitHub).** A set of rules that GitHub enforces for branches or tags, such as requiring pull requests.
-
-**Run path.** A directory written into a program where it looks for shared libraries. `$ORIGIN` means the program's own directory.
 
 **Sanitizer.** A compiler option that adds checks for memory errors and undefined behaviour while the program runs.
 

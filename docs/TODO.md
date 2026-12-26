@@ -28,7 +28,6 @@ The owner's ideas of 2026-12-01, not chosen or planned yet:
 
 What follows comes from an audit of the documents against what the code does, each checked at the lines it names. "Doc" is the side the item recommends changing when it says so.
 
-- **P3 · SDL and SDL_ttf inside the executable.** They lie beside it as shared libraries, as plugins called them there until 2026-12-26. Now only the core does, so they could be static archives in it: two files fewer beside the program, only the parts that the core uses, and no library in the process that a plugin could reach, so `build.sh` need not look for such calls (DESIGN 17.2). Size: S.
 - **The core's menus show below popup windows.** They are drawn inside the OS window with Clay (DESIGN 4.7), so a plugin's popup that is a window of its own covers a menu opened over it, such as a panel's menu opened while its palette is open. Draw the menus in popup windows of their own, as the tooltip is, when a tool needs a menu over a popup.
 - **Data cannot be dropped on a popup.** A drag starts from a popup (DESIGN 7.9), but only panels accept drops, so a palette cannot take a file dragged onto it. Let a popup accept types, as a panel does, when a tool needs it.
 

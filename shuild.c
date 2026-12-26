@@ -115,7 +115,7 @@ static const SHUFlag FLAGS[] = {
 static void CheckArguments(void);
 static void Configure(void);
 static void SetBuildFlags(bool ownCode);
-static bool IsBuilt(const char *library, bool shared);
+static bool IsBuilt(const char *library);
 
 static void Shuild_SDL(void);
 static void Shuild_SDL_ttf(void);
@@ -155,33 +155,32 @@ int main(int argc, char **argv)
     Configure();
 
     // dependencies are built only once
-    // SDL and SDL_ttf are shared libraries, which lie beside the executable (DESIGN 17.2)
-    if (!IsBuilt("SDL3", true))
+    if (!IsBuilt("SDL3"))
     {
         Shuild_SDL();
     }
 
-    if (!IsBuilt("SDL3_ttf", true))
+    if (!IsBuilt("SDL3_ttf"))
     {
         Shuild_SDL_ttf();
     }
 
-    if (!IsBuilt("luajit", false) || !SHU_UtilFileExists(SHU_UtilFormat("%sshare/luajit/jit/vmdef.lua", CONFIG.DIRS.dependencies)))
+    if (!IsBuilt("luajit") || !SHU_UtilFileExists(SHU_UtilFormat("%sshare/luajit/jit/vmdef.lua", CONFIG.DIRS.dependencies)))
     {
         Shuild_luajit();
     }
 
-    if (!IsBuilt("clay", false))
+    if (!IsBuilt("clay"))
     {
         Shuild_clay();
     }
 
-    if (!IsBuilt("ffi", false))
+    if (!IsBuilt("ffi"))
     {
         Shuild_libffi();
     }
 
-    if (!IsBuilt("stb", false))
+    if (!IsBuilt("stb"))
     {
         Shuild_stb();
     }
@@ -354,11 +353,9 @@ static void SetBuildFlags(bool ownCode)
 
 #pragma region Dependencies
 
-static bool IsBuilt(const char *library, bool shared)
+static bool IsBuilt(const char *library)
 {
-    // lib/ has the file a library is linked by: on Windows, a DLL's import library, as the DLL is in bin/
-    char *file = SHU_UtilLibraryFile(library, shared ? SHUModuleType_LibraryDynamic : SHUModuleType_LibraryStatic);
-    return SHU_UtilFileExists(SHU_UtilFormat("%slib/%s", CONFIG.DIRS.dependencies, file)) == SHUFileType_Regular;
+    return SHU_UtilFileExists(SHU_UtilFormat("%slib/%s", CONFIG.DIRS.dependencies, SHU_UtilLibraryFile(library, SHUModuleType_LibraryStatic))) == SHUFileType_Regular;
 }
 
 /// @brief Builds a CMake project of dependencies/ and installs it into the dependencies' folder. The output of each step goes to a log in the cache folder,
@@ -398,11 +395,17 @@ static void Shuild_CMake(const char *name, const char *source, const char *optio
     SHU_UtilLog(SHUM_LOG_NAME("%s") " (" SHUM_COLOR_BLUE("CMake") "): built", name);
 }
 
+// each function in a section of its own, so the linker takes into the executable only what it uses. SDL's dynapi, the table of its functions with which another
+// SDL can take its place, would keep them all
+#define SECTION_FLAGS "-ffunction-sections -fdata-sections"
+#define SDL_FLAGS SECTION_FLAGS " -DSDL_dynapi_h_ -DSDL_DYNAMIC_API=0"
+
 /// @brief Builds the core's SDL: windows, events, the GPU and dialogs. Sound, gamepads, cameras, notifications and the like are for plugins, which bring their own (DESIGN 17.2).
 static void Shuild_SDL(void)
 {
     Shuild_CMake("SDL3", "SDL",
-                 "-DSDL_SHARED=ON -DSDL_STATIC=OFF "                           // link type
+                 "-DSDL_SHARED=OFF -DSDL_STATIC=ON " // link type
+                 "\"-DCMAKE_C_FLAGS=" SDL_FLAGS "\" \"-DCMAKE_CXX_FLAGS=" SDL_FLAGS "\" "
                  "-DSDL_AUDIO=OFF -DSDL_CAMERA=OFF -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_HIDAPI=OFF "
                  "-DSDL_SENSOR=OFF -DSDL_POWER=OFF -DSDL_TRAY=OFF -DSDL_NOTIFICATION=OFF "
                  "-DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF"); // options
@@ -411,8 +414,17 @@ static void Shuild_SDL(void)
 static void Shuild_SDL_ttf(void)
 {
     Shuild_CMake("SDL3_ttf", "SDL_ttf",
-                 "-DBUILD_SHARED_LIBS=ON "                     // link type
-                 "-DSDLTTF_VENDORED=ON -DSDLTTF_SAMPLES=OFF"); // options
+                 "-DBUILD_SHARED_LIBS=OFF " // link type
+                 "\"-DCMAKE_C_FLAGS=" SECTION_FLAGS "\" \"-DCMAKE_CXX_FLAGS=" SECTION_FLAGS "\" "
+                 "-DSDLTTF_VENDORED=ON -DSDLTTF_SAMPLES=OFF -DDISABLE_FORCE_DEBUG_POSTFIX=ON"); // options, and one name for FreeType's archive in every build
+
+    // the libraries that SDL_ttf stands on, of its own submodules, which it does not install
+    const char *libraries[] = {"harfbuzz-build/libharfbuzz.a", "plutosvg-guild/libplutosvg.a", "plutovg-build/libplutovg.a", "freetype-build/libfreetype.a"};
+
+    for (usz i = 0; i < sizeof(libraries) / sizeof(libraries[0]); i++)
+    {
+        SHU_UtilCopyFile(SHU_UtilFormat("%sSDL3_ttf/external/%s", CONFIG.DIRS.cmake, libraries[i]), SHU_UtilFormat("%slib/", CONFIG.DIRS.dependencies));
+    }
 }
 
 /// @brief Tells whether the target's lj_arch.h defines a macro with a value, as LuaJIT's Makefile finds it in TARGET_TESTARCH.
@@ -891,9 +903,8 @@ static void Shuild_OpenECS(void)
         else
         {
             // the executable exports only the plugin interface: the OPENECS_EXPORT functions, whose names start with ECS
-            // it finds the shared libraries of SDL and SDL_ttf in its own folder
             SHU_CompilerAddFlags("-fvisibility=hidden");
-            SHU_CompilerAddLinkerFlags("'-Wl,--export-dynamic-symbol=ECS*'", "'-Wl,-rpath,$ORIGIN'");
+            SHU_CompilerAddLinkerFlags("'-Wl,--export-dynamic-symbol=ECS*'");
 
             // the sanitizers find their settings in src/base/Sanitizers.c by name, and its dlclose replaces the system's
             if (CONFIG.FLAGS.type == BuildType_Debug)
@@ -914,7 +925,9 @@ static void Shuild_OpenECS(void)
         SHU_CompilerAddDefinitions("COMPAT53_PREFIX", "compat53");
 
         SHU_ModuleAddLibraryDirectories(libraryDir);
-        SHU_ModuleLinkLibraries("clay", "SDL3_ttf", "SDL3", "luajit", "ffi", "stb");
+        // SDL's and SDL_ttf's archives by their files' names, as an older build's folder may hold shared libraries beside them, which -l would take first
+        SHU_ModuleLinkLibraries("clay", ":libSDL3_ttf.a", "harfbuzz", "plutosvg", "plutovg", "freetype", ":libSDL3.a", "luajit", "ffi", "stb");
+        SHU_CompilerAddLinkerFlags("-Wl,--gc-sections");
 
         if (!CONFIG.windows)
         {
@@ -922,18 +935,9 @@ static void Shuild_OpenECS(void)
         }
         else
         {
-            // the Start menu's shortcuts and "Open with" of --install, and the app id of the taskbar (DESIGN 13.9)
-            SHU_ModuleLinkLibraries("ole32", "uuid", "shell32", "advapi32");
+            // SDL's and SDL_ttf's, and the Start menu's shortcuts and "Open with" of --install, and the app id of the taskbar (DESIGN 13.9)
+            SHU_ModuleLinkLibraries("user32", "gdi32", "winmm", "imm32", "ole32", "oleaut32", "version", "uuid", "setupapi", "shell32", "advapi32", "usp10", "rpcrt4");
         }
-    }
-
-    // the shared libraries go next to the executable under the names it asks for, as files rather than links
-    const char *libraries[] = {"lib/libSDL3.so.0", "lib/libSDL3_ttf.so.0"};
-    const char *windowsLibraries[] = {"bin/SDL3.dll", "bin/SDL3_ttf.dll"};
-
-    for (usz i = 0; i < 2; i++)
-    {
-        SHU_UtilCopyFile(SHU_UtilFormat("%s%s", CONFIG.DIRS.dependencies, CONFIG.windows ? windowsLibraries[i] : libraries[i]), binOutputDir);
     }
 
     // the plugin interface goes to include/, where the standard plugins and the examples are built against it; OpenECS --definitions writes the same

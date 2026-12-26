@@ -184,7 +184,6 @@ jobs:
         shell: pwsh
         run: .github/scripts/install-windows.ps1
 
-      # SDL's DLLs and import libraries are installed with the other dependencies, and the build copies the DLLs beside the executable
       - name: Name the dependencies' versions
         id: dependencies
         run: echo "key=$( (git submodule status --recursive dependencies; sha256sum shuild.c dependencies/other/*/*) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
