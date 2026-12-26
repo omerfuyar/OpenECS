@@ -33,6 +33,13 @@ SHUWUR SHUResult ECSIPath_SetData(const char *folder);
 /// @return The folder, ending with a separator, which the caller frees with SDL_free, or nullptr if it cannot be made; the reason is logged.
 char *ECSIPath_MakeTemporary(const char *base, const char *prefix);
 
+/// @brief Gives a file another name, over the file that has it. Windows refuses it while a program has either open, as a virus scanner has each new file for a
+/// moment, so there it is tried again for up to half a second (DESIGN 13.4).
+/// @param oldPath The file.
+/// @param newPath Its new path, in the same folder.
+/// @return true, or false with SDL's error, and both files as they were.
+bool ECSIPath_Rename(const char *oldPath, const char *newPath);
+
 /// @brief Removes a folder and everything in it. A link is removed, never followed, so what a link points at stays.
 /// @param folder The folder.
 /// @return true if it is gone, or was missing; the first file that cannot be removed is logged.

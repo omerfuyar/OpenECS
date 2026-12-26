@@ -1,5 +1,7 @@
 #include "base/Lua.h"
 
+#include "base/Paths.h"
+
 #include "lua/compat-5.3.h"
 #include "lua/luajit.h"
 
@@ -1439,7 +1441,7 @@ SHUResult ECSILua_WriteData(const char *path, const ECSValue *value)
         folder[slash - path + 1] = '\0';
     }
 
-    bool written = (slash == nullptr || SDL_CreateDirectory(folder)) && SDL_SaveFile(temporary, text, length) && SDL_RenamePath(temporary, path);
+    bool written = (slash == nullptr || SDL_CreateDirectory(folder)) && SDL_SaveFile(temporary, text, length) && ECSIPath_Rename(temporary, path);
 
     if (!written)
     {

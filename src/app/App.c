@@ -545,7 +545,7 @@ static bool ECSIApp_CheckLastSession(void)
     if (result)
     {
         char *aside = nullptr;
-        bool moved = SDL_asprintf(&aside, "%s.unreadable", APP.lastSession) >= 0 && SDL_RenamePath(APP.lastSession, aside);
+        bool moved = SDL_asprintf(&aside, "%s.unreadable", APP.lastSession) >= 0 && ECSIPath_Rename(APP.lastSession, aside);
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The last session '%s' cannot be read (%s), so the tool starts from its preset.%s", APP.lastSession, SHUResult_String(result),
                     moved ? " The file is kept beside it, with '.unreadable' after its name." : "");
         SDL_free(aside);
@@ -640,7 +640,7 @@ static bool ECSIApp_SetAside(const char *name, const char *version)
     char *path = nullptr;
     char *aside = nullptr;
     bool done = SDL_asprintf(&path, "%s%s.lua", APP.toolFolder, name) >= 0 && SDL_asprintf(&aside, "%s%s-%s.lua", APP.toolFolder, name, version) >= 0 &&
-                (!SDL_GetPathInfo(path, nullptr) || SDL_RenamePath(path, aside));
+                (!SDL_GetPathInfo(path, nullptr) || ECSIPath_Rename(path, aside));
 
     if (!done)
     {
