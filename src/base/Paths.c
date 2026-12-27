@@ -248,9 +248,9 @@ bool ECSIPath_Rename(const char *oldPath, const char *newPath)
     {
         SDL_Delay(wait);
         error = MoveFileExW(wideFrom, wideTo, MOVEFILE_REPLACE_EXISTING) ? ERROR_SUCCESS : GetLastError();
-        // a file that is open denies the access, as one that is marked read-only and a folder do, which no wait changes
+        // a file that is open denies the access, as one that is marked read-only, a folder, and a place where the user may not write do, which no wait changes
         DWORD attributes = GetFileAttributesW(wideTo);
-        bool replaceable = attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY)) == 0;
+        bool replaceable = attributes != INVALID_FILE_ATTRIBUTES && (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY)) == 0;
         inUse = error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION || (error == ERROR_ACCESS_DENIED && replaceable);
     }
 

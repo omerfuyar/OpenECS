@@ -1475,6 +1475,11 @@ static void ECSIApp_EnablePlugin(const char *name)
         return;
     }
 
+    // a plugin that was disabled in this pass, as for a reload, loads its library anew: the one that waits to be unloaded goes first, after the
+    // functions that the plugin's threads sent
+    ECSITasks_RunMain();
+    ECSIPlugins_UnloadDisabled();
+
     if (ECSIPlugins_Enable(APP.pluginFolders, APP.pluginFolderCount, name))
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Plugin '%s' could not be enabled.", name);
@@ -1880,6 +1885,9 @@ ECSIRestart ECSIApp_Stop(void)
 
     // plugins shut down while timers, events and the functions of other plugins still work, and their code is unloaded later; the GPU device goes after them, since they may hold its objects
     ECSIPlugins_Destroy();
+
+    // what the plugins' own threads sent until their Destroy waited for them still runs, while the core's functions work and their code is loaded
+    ECSITasks_End();
     ECSIGpu_Terminate();
     ECSIWorkers_Terminate();
     ECSIOffers_Terminate();

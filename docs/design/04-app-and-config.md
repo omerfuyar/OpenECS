@@ -319,7 +319,7 @@ When the command line names no preset and no session, OpenECS starts with the fi
 - On a terminal, the level shows in a colour: the detailed levels dim, info green, warning yellow, error red and critical bold red. The log file, pipes and the setting `NO_COLOR` (no-color.org) get plain text.
 - The core emits each line it writes as the event `ecs.logged` (8.4), so a plugin, such as a console, shows the log to the tool's user; C and Lua subscribe alike. The message has no time, level or plugin: those are the value's fields, and `plugin` is `ecs` for the core's and SDL's lines. Lines of other threads wait in a queue of 512 lines for the main thread, which they wake; the event brings them in the order they were logged, at the start of the next pass that delivers events. When the queue is full, the lines after it are left out of the event, not of the log, and one warning line says how many.
 - A line logged while a handler of `ecs.logged` runs is written, but not emitted again, so a handler that logs, or calls what logs, cannot loop. Lines of other threads logged meanwhile are emitted.
-- On Windows, only Debug builds open a console window. Other builds are Windows GUI programs, so a release opens no console beside its window. Started from a console, such as `cmd.exe`, they write to it; started with their output sent elsewhere, such as into a pipe, they write there.
+- On Windows, only Debug builds open a console window. Other builds are Windows GUI programs, so a release opens no console beside its window. Started from a console, such as `cmd.exe`, they write to it; what is sent elsewhere, their output or their errors, such as into a file or a pipe, goes there.
 
 ## 15. Memory and ownership
 

@@ -399,7 +399,8 @@ static void ECSIGpu_SendBatch(void)
         }
     }
 
-    if (!sent)
+    // a surface that is only cleared has a pass and no draws
+    if (!sent || pass == nullptr)
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot draw into a GPU surface: %s", SDL_GetError());
     }
@@ -771,6 +772,8 @@ SHUResult ECSGpu_CreateBuffer(ECSPlugin plugin, ECSGpuBuffer *retBuffer, ECSGpuB
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(retBuffer != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(usage == ECSGpuBufferUsage_Vertices || usage == ECSGpuBufferUsage_Indices, SHUResult_ErrAssertion);
+    ECSILog_Check(bytes.data != nullptr && bytes.size > 0 && bytes.size <= SDL_MAX_UINT32, SHUResult_ErrAssertion);
+    ECSILog_Check(usage != ECSGpuBufferUsage_Indices || bytes.size % sizeof(u32) == 0, SHUResult_ErrAssertion);
 
     *retBuffer = nullptr;
     ECSGpuBuffer buffer = nullptr;
@@ -842,6 +845,7 @@ SHUResult ECSGpu_CreateTexture(ECSPlugin plugin, ECSGpuTexture *retTexture, i32 
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(retTexture != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(width > 0 && height > 0, SHUResult_ErrAssertion);
+    ECSILog_Check(pixels.data != nullptr && pixels.size == (usz)width * (usz)height * 4, SHUResult_ErrAssertion);
 
     *retTexture = nullptr;
     ECSGpuTexture texture = nullptr;
@@ -910,6 +914,9 @@ SHUResult ECSGpu_CreateShader(ECSPlugin plugin, ECSGpuShader *retShader, const E
     ECSILog_Check(desc != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(desc->stage == ECSGpuStage_Vertex || desc->stage == ECSGpuStage_Fragment, SHUResult_ErrAssertion);
     ECSILog_Check(desc->bytes.data != nullptr && desc->bytes.size > 0, SHUResult_ErrAssertion);
+    // what a draw gives (DESIGN 5.5)
+    ECSILog_Check(desc->uniformCount <= 1, SHUResult_ErrAssertion);
+    ECSILog_Check(desc->samplerCount <= (desc->stage == ECSGpuStage_Fragment ? 1 : 0), SHUResult_ErrAssertion);
 
     *retShader = nullptr;
     SDL_GPUShaderFormat format = SDL_GPU_SHADERFORMAT_INVALID;
@@ -991,6 +998,7 @@ SHUResult ECSGpu_CreatePipeline(ECSPlugin plugin, ECSGpuPipeline *retPipeline, c
     ECSILog_Check(desc->attributes != nullptr && desc->attributeCount > 0 && desc->attributeCount <= OPENECS_GPU_MAX_ATTRIBUTES, SHUResult_ErrAssertion);
     ECSILog_Check((usz)desc->primitive < SDL_arraysize(primitives), SHUResult_ErrAssertion);
     ECSILog_Check((usz)desc->cull < SDL_arraysize(culls), SHUResult_ErrAssertion);
+    ECSILog_Check((usz)desc->blend <= ECSGpuBlend_Add, SHUResult_ErrAssertion);
 
     *retPipeline = nullptr;
     SDL_GPUVertexAttribute attributes[OPENECS_GPU_MAX_ATTRIBUTES] = {0};
@@ -1118,6 +1126,11 @@ SHUResult ECSGpu_Draw(ECSSurface *surface, const ECSGpuDraw *draw)
     ECSILog_Check(pipeline != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(draw->vertices == nullptr || draw->vertices->usage == ECSGpuBufferUsage_Vertices, SHUResult_ErrAssertion);
     ECSILog_Check(draw->indices == nullptr || draw->indices->usage == ECSGpuBufferUsage_Indices, SHUResult_ErrAssertion);
+    ECSILog_Check(draw->vertices != nullptr || (draw->vertexBytes.data != nullptr && draw->vertexBytes.size > 0), SHUResult_ErrAssertion);
+    ECSILog_Check(draw->indexBytes.data != nullptr || draw->indexBytes.size == 0, SHUResult_ErrAssertion);
+    ECSILog_Check(draw->indexBytes.size % sizeof(u32) == 0, SHUResult_ErrAssertion);
+    ECSILog_Check(draw->vertexUniforms.data != nullptr || draw->vertexUniforms.size == 0, SHUResult_ErrAssertion);
+    ECSILog_Check(draw->fragmentUniforms.data != nullptr || draw->fragmentUniforms.size == 0, SHUResult_ErrAssertion);
 
     if (!ECS_Check(nullptr, surface == GPU.surface, "the GPU draws only into the GPU surface of the Draw that runs") ||
         !ECS_Check(nullptr, draw->texture != nullptr || !pipeline->samples, "a draw needs a texture, as its pipeline's fragment shader samples one"))
@@ -1137,7 +1150,7 @@ SHUResult ECSGpu_Draw(ECSSurface *surface, const ECSGpuDraw *draw)
     const SDL_Rect given = {draw->clip.x, draw->clip.y, draw->clip.width, draw->clip.height};
     SDL_Rect clip = whole;
 
-    if (vertexSize == 0 || count == 0 || (draw->clipped && !SDL_GetRectIntersection(&given, &whole, &clip)))
+    if (count == 0 || (draw->clipped && !SDL_GetRectIntersection(&given, &whole, &clip)))
     {
         return SHUResult_Ok;
     }

@@ -270,7 +270,7 @@ void ECSIPopupViews_Present(void)
     {
         ECSIPopupView *view = popups[i]->view;
 
-        if (view != nullptr && view->renderer != nullptr && view->changed)
+        if (view != nullptr && view->renderer != nullptr && view->texture != nullptr && view->changed)
         {
             view->changed = false;
             SDL_SetRenderDrawColor(view->renderer, 0, 0, 0, 0);
