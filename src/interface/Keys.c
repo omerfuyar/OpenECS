@@ -453,6 +453,26 @@ static void ECSIKeys_FreePanelBinding(ECSIPanelBinding *binding)
     SDL_free(binding->function);
 }
 
+/// @brief Checks whether a binding runs its function somewhere that the keys of a scope work: where both scopes do, which is the narrower one's place, no other binding of the key wins. The keys
+/// after the prefix have a place of their own.
+static bool ECSIKeys_RunsWhere(const ECSIBinding *binding, const char *scope)
+{
+    bool prefix = ECSIKeys_IsScope(scope, OPENECS_KEYS_PREFIX);
+
+    if (!ECSIKeys_Runs(binding) || ECSIKeys_IsScope(binding->scope, OPENECS_KEYS_PREFIX) != prefix)
+    {
+        return false;
+    }
+
+    if (prefix)
+    {
+        return ECSIKeys_FindBinding(&binding->key, ECSIKeys_IsScope, scope) == binding;
+    }
+
+    bool wider = ECSIKeys_WorksWhere(binding->scope, scope);
+    return (wider || ECSIKeys_WorksWhere(scope, binding->scope)) && ECSIKeys_FindBinding(&binding->key, ECSIKeys_WorksWhere, wider ? scope : binding->scope) == binding;
+}
+
 /// @brief Marks ecs.prefix to be read again; the setting's Changed function.
 static void ECSIKeys_PrefixChanged(void *data)
 {
@@ -824,16 +844,55 @@ SHUResult ECSKey_List(ECSValue *retList)
     return SHUResult_Ok;
 }
 
+/// @brief Reads a key combination of a scope, as a plugin gives them. Anything else is a misuse.
+/// @param retKey Gets the key combination.
+/// @return Whether they are a key combination and a scope.
+static bool ECSIKeys_CheckKey(const char *scope, const char *key, ECSIKey *retKey)
+{
+    return ECS_Check(nullptr, !ECSIKeyboard_Read(key, retKey), "'%s' is not a key combination, such as \"Ctrl+S\".", key) &&
+           ECS_Check(nullptr, scope == nullptr || (scope[0] != '\0' && scope[0] != '.' && scope[SDL_strlen(scope) - 1] != '.'),
+                     "A key's scope is nil for the whole tool, \"prefix\", a plugin, such as \"canvas\", or a panel type, such as \"canvas.view\"; not '%s'.",
+                     scope != nullptr ? scope : "");
+}
+
+SHUResult ECSKey_ListUses(const char *scope, const char *key, ECSValue *retList)
+{
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(key != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
+
+    ECSIKey pressed = {0};
+
+    if (!ECSIKeys_CheckKey(scope, key, &pressed))
+    {
+        return SHUResult_ErrAssertion;
+    }
+
+    ECSIKeys_ReadBindings();
+    ECSValue_SetTable(retList);
+
+    for (usz i = 0; i < arrlenu(KEYS.bindings); i++)
+    {
+        const ECSIBinding *binding = &KEYS.bindings[i];
+
+        if (ECSIKeyboard_IsSame(&binding->key, &pressed) && ECSIKeys_RunsWhere(binding, scope))
+        {
+            ECSValue *item = nullptr;
+            SHU_ReturnResult(ECSValue_AddListItem(retList, &item));
+            SHU_ReturnResult(ECSIKeys_FillBinding(item, binding, true));
+        }
+    }
+
+    return SHUResult_Ok;
+}
+
 /// @brief Checks what a key of the user's is set to: a key combination, a scope and a function's name, false or nil. Anything else is a misuse.
 static bool ECSIKeys_CheckSet(const char *scope, const char *key, const ECSValue *function)
 {
     ECSIKey read = {0};
     ECSValueType type = ECSValue_GetType(function);
 
-    return ECS_Check(nullptr, !ECSIKeyboard_Read(key, &read), "'%s' is not a key combination, such as \"Ctrl+S\".", key) &&
-           ECS_Check(nullptr, scope == nullptr || (scope[0] != '\0' && scope[0] != '.' && scope[SDL_strlen(scope) - 1] != '.'),
-                     "A key's scope is nil for the whole tool, \"prefix\", a plugin, such as \"canvas\", or a panel type, such as \"canvas.view\"; not '%s'.",
-                     scope != nullptr ? scope : "") &&
+    return ECSIKeys_CheckKey(scope, key, &read) &&
            ECS_Check(nullptr, type == ECSValueType_String || type == ECSValueType_Nil || (type == ECSValueType_Bool && !ECSValue_GetBool(function, true)),
                      "A key is set to a function's name, false to remove it, or nil to take the user's binding away.");
 }

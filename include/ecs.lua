@@ -246,6 +246,14 @@ function Panel:redraw() end
 ---@param height? number The text cursor's height, in surface pixels; 0 if missing.
 function Panel:setTextInput(accept, x, y, width, height) end
 
+---Asks for the next key press, so a control that waits for a key, such as a row of a list of keys, gets one that runs something too (DESIGN 7.4): while
+---the panel has the focus, the press goes to it alone, as a keyDown event, before the core prefix and the bindings, and types no text. It is the panel's
+---next keyDown, as a modifier alone, a key that is held since before and one with AltGr, which no key combination has, go nowhere meanwhile. The mouse's back
+---and forward buttons count too: the event names them "MouseBack" and "MouseForward", as keys tables do. A menu that is open keeps the keys. The panel waits
+---no more once it got the press or lost the focus.
+---@param take boolean true to ask for the next key press, or false to wait for it no more.
+function Panel:takeNextKey(take) end
+
 ---Locks the pointer to the panel, which has the focus, such as a 3D view that turns while a button is held: the pointer hides and stays where it is, and the panel alone gets its
 ---events, whose moveX and moveY give how far the mouse moved, past the screen's edges too. The lock ends with unlockPointer, and when the user presses the core prefix, the panel loses
 ---the focus or fails, its OS window loses the keyboard, a menu or a message dialog opens, or a drag starts. The pointer then shows where it was, and the panel gets pointerUnlocked,
@@ -900,6 +908,15 @@ function ecs.key.bind(scope, key, functionName) end
 ---workspace and the user's settings (DESIGN 7.8).
 ---@return ecs.KeyBinding[] bindings
 function ecs.key.list() end
+
+---Lists what a press of a key runs now where a key of a scope works, so a control that binds a key can say what the key does already: the bindings that run.
+---The whole tool's scope is every panel, so a key may run several functions there, such as one of a panel type and one everywhere else. The list is empty for a
+---key that runs nothing there, also when it is removed or clashes (DESIGN 7.8).
+---@param scope string? As ecs.key.set takes it: nil for the whole tool.
+---@param key string A key combination, such as "Ctrl+E".
+---@return ecs.KeyBinding[] bindings
+---A text that is not a key combination, or a scope of another kind, is a misuse (ecs.check).
+function ecs.key.uses(scope, key) end
 
 ---Changes a key for every tool, in the user's settings file, and writes the file. A key that the user's file for this tool has in the scope is changed there,
 ---as that file wins.

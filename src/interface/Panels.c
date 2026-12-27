@@ -240,6 +240,7 @@ static void ECSIPanel_ForgetRequests(ECSPanel panel)
     ECSIPanel_ClearAccepts(panel);
     arrfree(panel->controls);
     panel->textInput = false;
+    panel->nextKey = false;
     panel->pointerLock = false;
     panel->cursor = ECSCursor_Default;
 
@@ -934,6 +935,14 @@ void ECSPanel_SetTextInput(ECSPanel panel, bool accept, f32 x, f32 y, f32 width,
 
     panel->textInput = accept;
     panel->textArea = (SDL_FRect){x, y, width, height};
+}
+
+void ECSPanel_TakeNextKey(ECSPanel panel, bool take)
+{
+    ECSILog_CheckMainThread();
+    ECSILog_Check(panel != nullptr);
+
+    panel->nextKey = take;
 }
 
 void ECSPanel_SetControls(ECSPanel panel, const ECSRect *rects, usz count)
