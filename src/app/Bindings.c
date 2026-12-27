@@ -1480,6 +1480,26 @@ static int ECSIBindings_KeyList(lua_State *state)
     return ECSIBindings_PushFilled(state, ECSKey_List);
 }
 
+/// @brief ecs.key.uses(scope, key): what a press of the key runs now, where a key of the scope works.
+static int ECSIBindings_KeyUses(lua_State *state)
+{
+    const char *scope = lua_isnoneornil(state, 1) ? nullptr : ECSILua_CheckString(state, 1);
+    const char *key = ECSILua_CheckString(state, 2);
+    ECSValue *uses = nullptr;
+    SHUResult result = ECSValue_Create(&uses);
+    result = result ? result : ECSKey_ListUses(scope, key, uses);
+
+    if (result)
+    {
+        ECSValue_Destroy(&uses);
+        ECSIServices_Raise(state, result, "what key '%s' runs cannot be told", key);
+    }
+
+    ECSILua_PushValue(state, uses);
+    ECSValue_Destroy(&uses);
+    return 1;
+}
+
 /// @brief Sets the key that the second argument names in the scope of the first to the function of the third, with the function for the file it goes to.
 static int ECSIBindings_SetKey(lua_State *state, SHUResult (*Set)(const char *scope, const char *key, const ECSValue *function))
 {
@@ -1538,6 +1558,7 @@ static int ECSIBindings_KeyText(lua_State *state)
 static const luaL_Reg OPENECS_BINDINGS_KEY[] = {
     {"bind", ECSIBindings_KeyBind},
     {"list", ECSIBindings_KeyList},
+    {"uses", ECSIBindings_KeyUses},
     {"set", ECSIBindings_KeySet},
     {"setForTool", ECSIBindings_KeySetForTool},
     {"functions", ECSIBindings_KeyFunctions},
@@ -2092,6 +2113,13 @@ static int ECSIBindings_PanelSetTextInput(lua_State *state)
     f32 width = (f32)ECSILua_OptNumber(state, 5, 0.0);
     f32 height = (f32)ECSILua_OptNumber(state, 6, 0.0);
     ECSPanel_SetTextInput(panel, accept, x, y, width, height);
+    return 0;
+}
+
+static int ECSIBindings_PanelTakeNextKey(lua_State *state)
+{
+    ECSPanel panel = ECSIBindings_CheckPanel(1);
+    ECSPanel_TakeNextKey(panel, lua_toboolean(state, 2));
     return 0;
 }
 
@@ -2954,6 +2982,7 @@ static const luaL_Reg OPENECS_BINDINGS_PANEL_TABLE_FIELDS[] = {
 static const luaL_Reg OPENECS_BINDINGS_PANEL_METHODS[] = {
     {"openPopup", ECSIBindings_PanelOpenPopup},
     {"setTextInput", ECSIBindings_PanelSetTextInput},
+    {"takeNextKey", ECSIBindings_PanelTakeNextKey},
     {"lockPointer", ECSIBindings_PanelLockPointer},
     {"unlockPointer", ECSIBindings_PanelUnlockPointer},
     {"setControls", ECSIBindings_PanelSetControls},

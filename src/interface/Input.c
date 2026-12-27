@@ -57,6 +57,7 @@ static struct
     SDL_Keycode releasedKey;          // the key of the last release
     u64 releasedAt;                   // the time of the last release
     SDL_Keycode inputMethodRepeatKey; // the key that the input method repeats now, or SDLK_UNKNOWN
+    SDL_Keycode usedKey;              // the key whose last press was the core prefix, the key after it, or one that a panel asked for, or SDLK_UNKNOWN: its repeats do nothing
     struct
     {
         SDL_Keycode key;
@@ -1162,6 +1163,7 @@ static bool ECSIInput_HandlePrefix(const SDL_Event *event)
 
         if (!ECSIInput_IsModifierKey(event->key.key) && !event->key.repeat)
         {
+            INPUT.usedKey = event->key.key;
             ECSIInput_RunPrefixKey(event->key.key, modifiers);
         }
 
@@ -1172,11 +1174,77 @@ static bool ECSIInput_HandlePrefix(const SDL_Event *event)
     if (ECSIKeys_IsPrefix(event->key.key, modifiers))
     {
         INPUT.swallowText = true;
+        INPUT.usedKey = event->key.key;
         ECSIInput_StartPrefix();
         return true;
     }
 
     return false;
+}
+
+/// @brief Tells whether a key press is a held key's repeat: SDL's, or an input method's, which looks like a press.
+static bool ECSIInput_IsRepeat(const SDL_KeyboardEvent *key)
+{
+    return key->repeat || (key->key != SDLK_UNKNOWN && key->key == INPUT.inputMethodRepeatKey);
+}
+
+/// @brief Drops the repeats of a key whose press the core used, or gave to a panel that asked for it: they are not presses of their own, so holding the key runs or types nothing more (DESIGN 7.4).
+/// @return true if the event was such a repeat.
+static bool ECSIInput_DropUsedRepeat(const SDL_Event *event)
+{
+    if (event->type != SDL_EVENT_KEY_DOWN)
+    {
+        return false;
+    }
+
+    if (!ECSIInput_IsRepeat(&event->key))
+    {
+        INPUT.usedKey = SDLK_UNKNOWN;
+        return false;
+    }
+
+    bool used = INPUT.usedKey != SDLK_UNKNOWN && event->key.key == INPUT.usedKey;
+    INPUT.swallowText = INPUT.swallowText || used;
+    return used;
+}
+
+/// @brief Gives a press to the focused panel alone, before the prefix and the bindings, when the panel asked for the next key press (ECSPanel_TakeNextKey, DESIGN 7.4). The mouse's back and
+/// forward buttons are keys here, as in keys tables. An open menu, and the key after the prefix, come first.
+/// @return true if the event was used.
+static bool ECSIInput_GiveNextKey(const SDL_Event *event)
+{
+    ECSPanel panel = ECSILayout_GetFocus();
+    bool key = event->type == SDL_EVENT_KEY_DOWN;
+    bool button = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN && ECSIInput_IsMouseKey(&event->button);
+
+    if (panel == nullptr || !panel->nextKey || panel->fault != nullptr || (!key && !button) || INPUT.prefixActive || ECSIInput_HasMenu())
+    {
+        return false;
+    }
+
+    ECSPanelEvent keyDown = {.type = ECSPanelEventType_KeyDown, .modifiers = ECSIInput_ConvertModifiers(SDL_GetModState())};
+
+    if (button)
+    {
+        keyDown.key.name = event->button.button == SDL_BUTTON_X1 ? "MouseBack" : "MouseForward";
+    }
+    else
+    {
+        INPUT.swallowText = true;
+        keyDown = ECSIInput_MakeKeyEvent(ECSPanelEventType_KeyDown, &event->key);
+
+        // a modifier alone, a key held since before, and one with AltGr, which no key combination has, are not the key that the panel waits for, and go nowhere, so its next KeyDown is that key
+        if (ECSIInput_IsModifierKey(event->key.key) || ECSIInput_IsRepeat(&event->key) || (keyDown.modifiers & ECSModifier_AltGr) != 0)
+        {
+            return true;
+        }
+
+        INPUT.usedKey = event->key.key;
+    }
+
+    panel->nextKey = false;
+    ECSIPanel_PostEvent(panel, &keyDown);
+    return true;
 }
 
 /// @brief Handles a key press: the core's keys first, then a binding, then the focused panel.
@@ -1531,8 +1599,8 @@ bool ECSIInput_Handle(const SDL_Event *event)
         ECSIPopupViews_SetEventWindow(SDL_GetWindowID(window));
     }
 
-    // the core prefix comes before open menus and plugin menu popups, closing them (DESIGN 4.6, 6.8, 7.4)
-    if (ECSIInput_HandlePrefix(event))
+    // a panel that asked for the next key press gets it before the core prefix, which comes before open menus and plugin menu popups, closing them (DESIGN 4.6, 6.8, 7.4)
+    if (ECSIInput_DropUsedRepeat(event) || ECSIInput_GiveNextKey(event) || ECSIInput_HandlePrefix(event))
     {
         return true;
     }

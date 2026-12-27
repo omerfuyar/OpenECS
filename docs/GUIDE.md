@@ -76,7 +76,7 @@ OpenECS global commands use a **prefix** key (default `Alt+W`) followed by one k
 | W                | Open workspaces menu              |
 | A                | Open title bar menus              |
 | ,                | Open Settings window              |
-| K                | Open keybindings list             |
+| K                | Open the Keys panel               |
 | .                | Open panels list                  |
 | ;                | Open plugins list                 |
 | /                | Open launcher                     |
@@ -84,9 +84,9 @@ OpenECS global commands use a **prefix** key (default `Alt+W`) followed by one k
 | H                | Open undo/redo history            |
 | Q                | Quit                              |
 
-Keys follow your keyboard's layout: `Ctrl+Z` is the key labelled Z on every keyboard. A character that yours types only with Shift, or not at all, is the key where a US keyboard has it: on a German keyboard, the launcher's `/` is the key `-`. Menus, tooltips and the keybindings panel show every key as your keyboard labels it.
+Keys follow your keyboard's layout: `Ctrl+Z` is the key labelled Z on every keyboard. A character that yours types only with Shift, or not at all, is the key where a US keyboard has it: on a German keyboard, the launcher's `/` is the key `-`. Menus, tooltips and the Keys panel show every key as your keyboard labels it.
 
-`Ctrl+Z` undoes and `Ctrl+Y` / `Ctrl+Shift+Z` redoes in the focused panel. Panel-specific keys work when that panel is focused (click to focus, or set `ecs.focus` to `"hover"`). Use the keybindings panel (`Alt+W`, `K`) to inspect, add, remove, or resolve conflicting keys (**Use this one**).
+`Ctrl+Z` undoes and `Ctrl+Y` / `Ctrl+Shift+Z` redoes in the focused panel. Panel-specific keys work when that panel is focused (click to focus, or set `ecs.focus` to `"hover"`). Use the Keys panel (`Alt+W`, `K`) to see, add, change or remove keys. To change one, click it and press the new key. If that key does something already, the row says what, and **Use it here** gives it to the row. When two plugins want the same key, neither has it until you choose **Use this one**.
 
 A panel may hide the pointer while it turns a view with the mouse. The prefix gives the pointer back.
 

@@ -321,6 +321,8 @@ static void ECSILayout_TellFocus(ECSPanel old, ECSPanel focus)
 
     if (old != nullptr)
     {
+        // a key pressed once the panel has the focus again is none that it waits for (DESIGN 7.4)
+        old->nextKey = false;
         ECSIPanel_PostEvent(old, &event);
     }
 

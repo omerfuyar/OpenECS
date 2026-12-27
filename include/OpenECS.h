@@ -336,7 +336,7 @@ typedef struct ECSPanelEvent
         // KeyDown and KeyUp
         struct
         {
-            const char *name; // the key's name, as Lua's events give it, such as "Return" or "A"; valid until the program exits
+            const char *name; // the key's name, as Lua's events give it, such as "Return" or "A", or a button of the mouse that ECSPanel_TakeNextKey gives; valid until the program exits
         } key;
 
         // Shown and Resized
@@ -1194,6 +1194,16 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope,
 /// @lua ecs.key.list
 OPENECS_EXPORT SHUWUR SHUResult ECSKey_List(ECSValue *retList);
 
+/// @brief Lists what a press of a key runs now where a key of a scope works (DESIGN 7.8), so a control that binds a key can say what the key does already: the bindings that run, each as in
+/// ECSKey_List. The whole tool's scope is every panel, so a key may run several functions there, such as one of a panel type and one everywhere else. The list is empty for a key that runs nothing
+/// there, also when it is removed or clashes. Main thread only.
+/// @param scope The scope, as ECSKey_Set takes it: nullptr for the whole tool, "prefix", a plugin's name or a panel type.
+/// @param key A key combination, such as "Ctrl+E".
+/// @param retList The value to fill with the list.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the key is not a key combination or the scope is none of those, or SHUResult_ErrAllocation.
+/// @lua ecs.key.uses
+OPENECS_EXPORT SHUWUR SHUResult ECSKey_ListUses(const char *scope, const char *key, ECSValue *retList);
+
 /// @brief Changes a key for every tool, in the user's settings file, and writes the file (DESIGN 7.8). A key that the user's file for this tool has in the
 /// scope is changed there, as that file wins. Main thread only.
 /// @param scope nullptr for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, such as "canvas",
@@ -1758,6 +1768,15 @@ OPENECS_EXPORT bool ECSPanel_FindTitleButton(ECSPanel panel, const char *functio
 /// @param height Height of the rectangle, in surface pixels.
 /// @lua panel:setTextInput
 OPENECS_EXPORT void ECSPanel_SetTextInput(ECSPanel panel, bool accept, f32 x, f32 y, f32 width, f32 height);
+
+/// @brief Asks for the next key press, so a control that waits for a key, such as a row of a list of keys, gets one that runs something too (DESIGN 7.4): while the panel has the focus, the press goes
+/// to it alone, as a KeyDown event, before the core prefix and the bindings, and types no text. It is the panel's next KeyDown, as a modifier alone, a key that is held since before and one with AltGr,
+/// which no key combination has, go nowhere meanwhile. The mouse's back and forward buttons count too: the event names them "MouseBack" and "MouseForward", as keys tables do. A menu that is open keeps
+/// the keys. The panel waits no more once it got the press or lost the focus. Main thread only.
+/// @param panel The panel.
+/// @param take true to ask for the next key press, or false to wait for it no more.
+/// @lua panel:takeNextKey
+OPENECS_EXPORT void ECSPanel_TakeNextKey(ECSPanel panel, bool take);
 
 /// @brief A rectangle of a panel, from its corner, in its surface pixels, such as one of its controls (ECSPanel_SetControls).
 typedef struct ECSRect
