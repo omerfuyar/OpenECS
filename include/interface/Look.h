@@ -56,8 +56,12 @@ typedef struct ECSILook
     f32 titleBarHeight;
 } ECSILook;
 
-/// @brief Declares the settings of the core's interface, reads them, and opens its font.
-/// @return SHUResult_Ok, SHUResult_ErrBadData if the core's settings file gives a setting no valid value, SHUResult_ErrFile if the font cannot be loaded, SHUResult_ErrInternal if SDL_ttf fails, or SHUResult_ErrAllocation.
+/// @brief Starts SDL_ttf, which checks ecs.font, and declares the settings of the core's interface but its colours, which ECSILook_Initialize declares. Once ECSILook_Terminate releases it.
+/// @return SHUResult_Ok, SHUResult_ErrBadData if the core's settings file gives a setting no valid value, SHUResult_ErrInternal if SDL_ttf fails, or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSILook_DeclareSettings(void);
+
+/// @brief Declares the core's colours, reads the settings of its interface, and opens its font. ECSILook_DeclareSettings comes before it.
+/// @return SHUResult_Ok, SHUResult_ErrBadData if the core's settings file gives a setting no valid value, SHUResult_ErrFile if the font cannot be loaded, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSILook_Initialize(void);
 
 /// @brief Closes the font, after everything that was laid out with it is freed. Also releases what a failed ECSILook_Initialize made.

@@ -128,6 +128,27 @@ static void ECSIApp_ReadProfileSetting(void *data)
     ECSIProfile_SetOn(ECSValue_GetBool(ECSSetting_Get(OPENECS_PROFILE), false));
 }
 
+/// @brief Declares the program's own settings: whether the session is kept, how plugins reload, and whether the time is measured.
+static SHUResult ECSIApp_DeclareSettings(void)
+{
+    const ECSSettingDesc settings[] = {
+        {.name = OPENECS_KEEP_SESSION, .type = ECSSettingType_Bool, .description = "Restore the previous session layout and panel state on startup"},
+        {.name = OPENECS_RELOAD_PLUGINS, .type = ECSSettingType_Bool, .description = "Automatically reload a plugin when its files change on disk", .Changed = ECSIApp_ReadReloadSettings},
+        {.name = OPENECS_RELOAD_INTERVAL, .type = ECSSettingType_Number, .description = "Interval in seconds to poll plugin files when ecs.reloadPlugins is enabled", .min = 0.1, .max = 3600.0, .step = 0.1, .Changed = ECSIApp_ReadReloadSettings},
+        {.name = OPENECS_PROFILE, .type = ECSSettingType_Bool, .description = "Collect frame, plugin, panel, and Lua profiling timings", .Changed = ECSIApp_ReadProfileSetting},
+    };
+
+    for (usz i = 0; i < SDL_arraysize(settings); i++)
+    {
+        SHU_ReturnResult(ECSISettings_DeclareCore(&settings[i]));
+    }
+
+    ECSIApp_ReadReloadSettings(nullptr);
+    ECSIProfile_SetPluginFinder(ECSIPlugin_FindByFile);
+    ECSIApp_ReadProfileSetting(nullptr);
+    return SHUResult_Ok;
+}
+
 /// @brief Finds OpenECS's folder, which holds everything of the user's (DESIGN 16): $XDG_DATA_HOME/OpenECS/, or ~/.local/share/OpenECS/ if the variable
 /// is not set; on Windows, SDL's pref path, %APPDATA%\OpenECS\. A test's is in its own home.
 /// @return The folder, ending with a separator, or nullptr if neither the variable nor HOME is set. Free it with SDL_free.
@@ -1022,18 +1043,6 @@ void ECSIApp_Start(const ECSIArguments *arguments)
         ECSIApp_ExitOnFailure(ECSISettings_SetPreset(ECSValue_GetTableField(APP.preset.file, "settings"), ECSValue_GetTableField(APP.preset.file, "themes"), ECSIApp_GetPresetSource()), "reading the session's settings", APP.sessionPath);
     }
 
-    ECSSettingDesc keepSession = {.name = OPENECS_KEEP_SESSION, .type = ECSSettingType_Bool, .description = "Restore the previous session layout and panel state on startup"};
-    ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&keepSession), "declaring the session settings", nullptr);
-    ECSIApp_ExitOnFailure(ECSIServices_DeclareSettings(), "declaring the services' settings", nullptr);
-    ECSSettingDesc reloadPlugins = {.name = OPENECS_RELOAD_PLUGINS, .type = ECSSettingType_Bool, .description = "Automatically reload a plugin when its files change on disk", .Changed = ECSIApp_ReadReloadSettings};
-    ECSSettingDesc reloadInterval = {.name = OPENECS_RELOAD_INTERVAL, .type = ECSSettingType_Number, .description = "Interval in seconds to poll plugin files when ecs.reloadPlugins is enabled", .min = 0.1, .max = 3600.0, .step = 0.1, .Changed = ECSIApp_ReadReloadSettings};
-    ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&reloadPlugins), "declaring the reload settings", nullptr);
-    ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&reloadInterval), "declaring the reload settings", nullptr);
-    ECSIApp_ReadReloadSettings(nullptr);
-    ECSSettingDesc profile = {.name = OPENECS_PROFILE, .type = ECSSettingType_Bool, .description = "Collect frame, plugin, panel, and Lua profiling timings", .Changed = ECSIApp_ReadProfileSetting};
-    ECSIApp_ExitOnFailure(ECSISettings_DeclareCore(&profile), "declaring the profile setting", nullptr);
-    ECSIProfile_SetPluginFinder(ECSIPlugin_FindByFile);
-    ECSIApp_ReadProfileSetting(nullptr);
     const char *sourcePath = APP.sessionPath != nullptr ? APP.sessionPath : APP.presetPath;
 
     SDL_SetAppMetadata(APP.preset.appName, nullptr, APP.preset.appID);
@@ -1043,8 +1052,17 @@ void ECSIApp_Start(const ECSIArguments *arguments)
 
     // the system's theme is known once SDL has started
     ECSISettings_ApplyTheme();
+
+    // the settings window lists the core's settings in this order: what most users look for first, and the colours, which are many, last
+    ECSIApp_ExitOnFailure(ECSILook_DeclareSettings(), "declaring the interface's settings", nullptr);
     ECSIApp_ExitOnFailure(ECSILayout_Initialize(APP.headless), "declaring the layout settings", nullptr);
+    ECSIApp_ExitOnFailure(ECSIFrames_DeclareSettings(), "declaring the frames' settings", nullptr);
+    ECSIApp_ExitOnFailure(ECSIInput_Initialize(), "declaring the input settings", nullptr);
+    ECSIApp_ExitOnFailure(ECSIKeys_Initialize(), "reading the keys", nullptr);
+    ECSIApp_ExitOnFailure(ECSIApp_DeclareSettings(), "declaring the program's settings", nullptr);
+    ECSIApp_ExitOnFailure(ECSIServices_DeclareSettings(), "declaring the services' settings", nullptr);
     ECSIApp_ExitOnFailure(ECSILook_Initialize(), "reading the interface's settings and font", nullptr);
+
     ECSIApp_ExitOnFailure(ECSIWindow_Initialize(APP.preset.appName), "preparing the window", nullptr);
     ECSIPopupViews_Initialize();
     ECSIPointer_Initialize();
@@ -1060,9 +1078,7 @@ void ECSIApp_Start(const ECSIArguments *arguments)
     ECSIWindow_SetIcon(icon);
     SDL_free(icon);
     ECSITooltips_Initialize();
-    ECSIApp_ExitOnFailure(ECSIKeys_Initialize(), "reading the keys", nullptr);
     ECSIApp_ExitOnFailure(ECSIMenus_Initialize(), "registering the core's functions", nullptr);
-    ECSIApp_ExitOnFailure(ECSIInput_Initialize(), "declaring the input settings", nullptr);
     ECSIDialogs_Initialize();
 
     // the layout is reset from the preset, or from the session the command line or the test named
