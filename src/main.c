@@ -198,14 +198,36 @@ static bool ECSIMain_ReadArguments(int argc, char **argv, ECSIArguments *retArgu
 }
 
 #if defined(SDL_PLATFORM_WINDOWS)
-/// @brief A Windows build other than Debug has no console of its own (DESIGN 14.4). Started from a console, it writes to that console, unless its output goes somewhere already, such as a pipe.
+/// @brief A Windows build other than Debug has no console of its own (DESIGN 14.4). Started from a console, its output and its errors go to that console, each unless it goes somewhere already, such as a file or a pipe.
 static void ECSIMain_AttachConsole(void)
 {
-    if (GetStdHandle(STD_ERROR_HANDLE) == nullptr && AttachConsole(ATTACH_PARENT_PROCESS))
+    // asked before the console is there, which may give the handles that are missing
+    bool output = GetStdHandle(STD_OUTPUT_HANDLE) == nullptr;
+    bool errors = GetStdHandle(STD_ERROR_HANDLE) == nullptr;
+
+    if ((!output && !errors) || !AttachConsole(ATTACH_PARENT_PROCESS))
+    {
+        return;
+    }
+
+    if (output)
     {
         (void)freopen("CONOUT$", "w", stdout);
+    }
+
+    if (errors)
+    {
         (void)freopen("CONOUT$", "w", stderr);
     }
+}
+
+/// @brief Gives the path of this program in UTF-8, as SDL takes it, or nullptr. Free it with SDL_free.
+static char *ECSIMain_GetProgramPath(void)
+{
+    // Windows cuts a path that does not fit, and gives the buffer's size then
+    WCHAR path[32768];
+    DWORD length = GetModuleFileNameW(nullptr, path, SDL_arraysize(path));
+    return length == 0 || length == SDL_arraysize(path) ? nullptr : SDL_iconv_string("UTF-8", "UTF-16LE", (const char *)path, ((size_t)length + 1) * sizeof(WCHAR));
 }
 #endif
 
@@ -255,8 +277,9 @@ int main(int argc, char **argv)
     {
 #if defined(SDL_PLATFORM_WINDOWS)
         // Windows cannot replace a process either, so the new one starts and this one ends; SDL quotes its arguments for the command line
-        char *program = nullptr;
-        SDL_Process *process = _get_pgmptr(&program) == 0 ? SDL_CreateProcess((const char *[]){program, restart.option, restart.path, restart.fresh ? "--fresh" : nullptr, nullptr}, false) : nullptr;
+        char *program = ECSIMain_GetProgramPath();
+        SDL_Process *process = program == nullptr ? nullptr : SDL_CreateProcess((const char *[]){program, restart.option, restart.path, restart.fresh ? "--fresh" : nullptr, nullptr}, false);
+        SDL_free(program);
 
         if (process != nullptr)
         {

@@ -384,12 +384,12 @@ void ECSITasks_ForgetPlugin(ECSPlugin plugin)
 
 void ECSITasks_Stop(void)
 {
-    if (TASKS.lock == nullptr || SDL_GetAtomicInt(&TASKS.stopped))
+    if (TASKS.lock == nullptr || TASKS.stopping)
     {
         return;
     }
 
-    // running work finishes, waiting work is dropped, each done function runs once, and no task reaches the main thread after that
+    // running work finishes, waiting work is dropped, and each done function runs once
     SDL_LockMutex(TASKS.lock);
     TASKS.stopping = true;
     ECSIWork *dropped = ECSITasks_TakeWaiting(nullptr);
@@ -405,13 +405,24 @@ void ECSITasks_Stop(void)
 
     // the done functions of the work that finished meanwhile run while the plugins' code is loaded
     ECSITasks_RunMain();
-    SDL_SetAtomicInt(&TASKS.stopped, 1);
     arrfree(TASKS.workers);
+}
+
+void ECSITasks_End(void)
+{
+    if (TASKS.mainLock == nullptr || SDL_GetAtomicInt(&TASKS.stopped))
+    {
+        return;
+    }
+
+    ECSITasks_RunMain();
+    SDL_SetAtomicInt(&TASKS.stopped, 1);
 }
 
 void ECSITasks_Terminate(void)
 {
     ECSITasks_Stop();
+    ECSITasks_End();
     arrfree(TASKS.queue);
     arrfree(TASKS.busy);
     arrfree(TASKS.mainQueue);

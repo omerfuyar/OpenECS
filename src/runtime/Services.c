@@ -48,6 +48,7 @@ typedef struct ECSIHandleObject
 {
     ECSIHandleType *type;
     ECSIHandle **handles; // stb_ds array; a userdata's memory does not move
+    u32 held;             // how many handles of it are being made now, while the collection of the others does not destroy it
     bool lent;            // C keeps the object, and frees it
 } ECSIHandleObject;
 
@@ -1640,6 +1641,21 @@ static ECSIHandleType *ECSIServices_DropObject(void *object)
     return ECSIServices_DropRecord(object);
 }
 
+/// @brief Holds an object while a handle of it is made, so the collection of its other handles does not destroy it, or lets it go.
+static void ECSIServices_HoldObject(void *object, bool hold)
+{
+    ECSIHandleObject *record = SERVICES.objects == nullptr ? nullptr : hmget(SERVICES.objects, object);
+
+    if (record != nullptr && hold)
+    {
+        record->held++;
+    }
+    else if (record != nullptr && record->held > 0)
+    {
+        record->held--;
+    }
+}
+
 /// @brief Makes an object that C lent before, and gives now, Lua's own, so it is destroyed with its last handle.
 static void ECSIServices_OwnObject(void *object)
 {
@@ -1701,8 +1717,8 @@ static int ECSIServices_HandleCollect(lua_State *state)
         }
     }
 
-    // another handle of the object, made while this one waited for its finalizer, still stands for it
-    if (arrlenu(record->handles) > 0)
+    // another handle of the object, made while this one waited for its finalizer or being made now, still stands for it
+    if (arrlenu(record->handles) > 0 || record->held > 0)
     {
         return 0;
     }
@@ -3588,27 +3604,29 @@ static void ECSIServices_PushHandleOf(lua_State *state, ECSIHandleType *handleTy
         return;
     }
 
-    if (!lent && handleType->lent > 0)
-    {
-        ECSIServices_OwnObject(object);
-    }
-
     lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.handles);
 
     const ECSIHandle *cached = lua_rawgetp(state, -1, object) == OPENECS_LUA_TCDATA ? lua_topointer(state, -1) : nullptr;
 
     if (cached != nullptr && cached->type == handleType && cached->object == object)
     {
+        if (!lent && handleType->lent > 0)
+        {
+            ECSIServices_OwnObject(object);
+        }
+
         lua_remove(state, -2);
         return;
     }
 
     lua_pop(state, 1);
 
-    // the cdata is made before the object's record is found: making it may run the garbage collector, whose finalizer of the object's last
-    // other handle frees the record. A cdata's memory does not move, so the record keeps its address
+    // making the cdata may run the garbage collector, whose finalizer of the object's last other handle would destroy the object: it is held
+    // meanwhile. A cdata's memory does not move, so the record keeps its address
+    ECSIServices_HoldObject(object, true);
     ECSIServices_PushHandleCType(state, handleType);
     lua_call(state, 0, 1);
+    ECSIServices_HoldObject(object, false);
     ECSIHandle *handle = (ECSIHandle *)lua_topointer(state, -1);
     *handle = (ECSIHandle){0};
     hmput(SERVICES.liveHandles, handle, true);
@@ -3637,6 +3655,11 @@ static void ECSIServices_PushHandleOf(lua_State *state, ECSIHandleType *handleTy
         record->lent = lent;
         handleType->lent += lent ? 1 : 0;
         hmput(SERVICES.objects, object, record);
+    }
+
+    if (!lent && record->lent)
+    {
+        ECSIServices_OwnObject(object);
     }
 
     *handle = (ECSIHandle){.object = object, .type = handleType};

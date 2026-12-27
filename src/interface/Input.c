@@ -49,9 +49,9 @@ static struct
     bool textOn;         // text input is on, for the panel below
     ECSPanel textPanel;
     u32 textPanelID;
-    SDL_Window *textWindow; // the OS window text input is on in
-    SDL_Rect textArea;      // where the input method shows its window, in the OS window
-    ECSPopup textPopup;     // the menu that text input is on for, instead of the panel, or nullptr
+    SDL_WindowID textWindow; // the OS window text input is on in, which may be closed by now
+    SDL_Rect textArea;       // where the input method shows its window, in the OS window
+    ECSPopup textPopup;      // the menu that text input is on for, instead of the panel, or nullptr
     u32 textPopupID;
     // an input method, such as fcitx5, may repeat a held key itself: it sends a release and a press with the first press's time, again and again
     SDL_Keycode releasedKey;          // the key of the last release
@@ -1638,9 +1638,15 @@ void ECSIInput_UpdateTextInput(void)
     }
 
     // text input follows the focus into another OS window
-    if (INPUT.textOn && INPUT.textWindow != window)
+    if (INPUT.textOn && INPUT.textWindow != SDL_GetWindowID(window))
     {
-        SDL_StopTextInput(INPUT.textWindow);
+        SDL_Window *last = SDL_GetWindowFromID(INPUT.textWindow);
+
+        if (last != nullptr)
+        {
+            SDL_StopTextInput(last);
+        }
+
         INPUT.textOn = false;
     }
 
@@ -1669,7 +1675,7 @@ void ECSIInput_UpdateTextInput(void)
     }
 
     INPUT.textOn = enable;
-    INPUT.textWindow = window;
+    INPUT.textWindow = SDL_GetWindowID(window);
     INPUT.textPanel = panel;
     INPUT.textPanelID = panel != nullptr ? panel->id : 0;
     INPUT.textPopup = popup;

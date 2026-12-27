@@ -166,8 +166,8 @@ typedef struct ECSGpuShaderDesc
     ECSGpuShaderCode code; // the kind of the bytes, one that ECSGpu_GetShaderCodes gives
     SHUSliceView bytes;    // the code
     const char *entry;     // the function that the stage starts in, or nullptr for "main"
-    u32 uniformCount;      // how many uniform blocks it reads
-    u32 samplerCount;      // how many textures it samples
+    u32 uniformCount;      // how many uniform blocks it reads, one at most
+    u32 samplerCount;      // how many textures it samples, one at most, and none in a vertex shader
 } ECSGpuShaderDesc;
 
 /// @brief A value of each vertex, which the vertex shader reads.
@@ -1642,7 +1642,7 @@ OPENECS_EXPORT void ECSGpu_DestroyTexture(ECSGpuTexture *texture);
 /// @param retShader The new shader.
 /// @param desc Description of the shader.
 /// @param retError Why it fails, for a service's out string error, as ECS_Fail writes it; or nullptr, and the log says why.
-/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if there is no code, or of a kind that the GPU's driver does not take, SHUResult_ErrNotFound without a GPU device, SHUResult_Err if the driver refuses the code, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if there is no code, or of a kind that the GPU's driver does not take, or it reads more than a draw gives, SHUResult_ErrNotFound without a GPU device, SHUResult_Err if the driver refuses the code, or SHUResult_ErrAllocation.
 /// @lua none: the gpu standard plugin draws with the GPU from Lua
 OPENECS_EXPORT SHUWUR SHUResult ECSGpu_CreateShader(ECSPlugin plugin, ECSGpuShader *retShader, const ECSGpuShaderDesc *desc, const char **retError);
 
@@ -1674,9 +1674,9 @@ OPENECS_EXPORT void ECSGpu_Clear(ECSSurface *surface, ECSColor color);
 /// @brief Draws into a GPU surface, over what was drawn before. The core sends a surface's draws to the GPU together, once its Draw returns. Main thread only.
 /// @param surface A GPU surface from a Draw function, which is still running, or from a function that ECSSurface_OnDrawn was given for it.
 /// @param draw What is drawn, and how. A count above what the buffers hold draws all. An index above the vertices reads whatever is there.
-/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the pipeline or the vertices are missing, or a buffer is of the other usage, or SHUResult_ErrAllocation.
+/// @return SHUResult_Ok, SHUResult_ErrAssertion, a misuse, if the pipeline, the vertices, or the texture that its fragment shader samples are missing, or a buffer is of the other usage, or SHUResult_ErrAllocation.
 /// @lua none: the gpu standard plugin draws with the GPU from Lua
-OPENECS_EXPORT SHUResult ECSGpu_Draw(ECSSurface *surface, const ECSGpuDraw *draw);
+OPENECS_EXPORT SHUWUR SHUResult ECSGpu_Draw(ECSSurface *surface, const ECSGpuDraw *draw);
 
 /// @brief Reads a colour as Lua and settings write it: "#RRGGBB", "#RRGGBBAA" with opacity, or the name of a colour of the theme, such as "text" for ecs.colorText. Main thread only.
 /// @param text The text.

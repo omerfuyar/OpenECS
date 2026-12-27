@@ -14,10 +14,13 @@ typedef void (*ECSITasksEndThreadFunction)(void);
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSITasks_Initialize(ECSITasksEndThreadFunction EndThread);
 
-/// @brief Waits for running background work and drops waiting work, before the plugins are destroyed, then runs the functions that wait for the main thread. Tasks that reach the main thread after this are dropped; those the main thread queued for itself are freed with the event queue. Background work that is asked for after it fails.
+/// @brief Waits for running background work and drops waiting work, before the plugins are destroyed, then runs the functions that wait for the main thread. Background work that is asked for after it fails.
 void ECSITasks_Stop(void);
 
-/// @brief Stops the work as ECSITasks_Stop does, if it still runs, and frees the lock and conditions.
+/// @brief Runs the functions that the plugins' own threads sent until the plugins were destroyed, before their libraries are unloaded. Tasks that reach the main thread after this are dropped; those the main thread queued for itself are freed with the event queue.
+void ECSITasks_End(void);
+
+/// @brief Stops the work and ends the main thread's queue as ECSITasks_Stop and ECSITasks_End do, if they did not run, and frees the lock and conditions.
 void ECSITasks_Terminate(void);
 
 /// @brief Drops a plugin's waiting background work and waits for its running work, for a plugin that is disabled, then runs the done functions of
