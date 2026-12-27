@@ -10,8 +10,24 @@
 
 #pragma region Source Only
 
-/// @brief The settings of the core's interface; their values are in the core's settings file. The colours come first, in the order of ECSIColor.
+/// @brief The settings of the core's interface but its colours and its theme, in the order that the settings window lists them; their values are in the core's settings file.
 static const ECSSettingDesc OPENECS_LOOK_SETTINGS[] = {
+    {.name = "ecs.font", .type = ECSSettingType_Path, .description = "TrueType font for the UI; relative paths start at the executable's folder"},
+    {.name = "ecs.fontSize", .type = ECSSettingType_Number, .description = "Base UI font size (in layout units)", .min = 6.0, .max = 40.0},
+    {.name = "ecs.scale", .type = ECSSettingType_Number, .description = "UI scale factor (e.g. 1.25)", .min = 0.5, .max = 4.0, .step = 0.05},
+    {.name = "ecs.windowWidth", .type = ECSSettingType_Integer, .description = "Initial window width (in layout units), no wider than the screen", .min = 100.0, .max = 16384.0},
+    {.name = "ecs.windowHeight", .type = ECSSettingType_Integer, .description = "Initial window height (in layout units), no taller than the screen", .min = 100.0, .max = 16384.0},
+    {.name = "ecs.titleBar", .type = ECSSettingType_Bool, .description = "Draw a custom OpenECS title bar and window frame (disable to use the OS frame)"},
+    {.name = "ecs.titleBarHeight", .type = ECSSettingType_Number, .description = "Height of the custom title bar (in layout units)", .min = 16.0, .max = 100.0},
+    {.name = "ecs.gripHeight", .type = ECSSettingType_Number, .description = "Height of panel drag grips (in layout units)", .min = 8.0, .max = 100.0},
+    {.name = "ecs.gripZone", .type = ECSSettingType_Number, .description = "Top-edge hover distance that reveals a panel grip (in layout units)", .min = 0.0, .max = 200.0},
+    {.name = "ecs.dragThreshold", .type = ECSSettingType_Number, .description = "Drag threshold in layout units before detaching a tab or panel", .min = 0.0, .max = 100.0},
+    {.name = "ecs.dockEdge", .type = ECSSettingType_Number, .description = "Window-edge snap distance when docking panels (in layout units)", .min = 0.0, .max = 200.0},
+    {.name = "ecs.splitDepth", .type = ECSSettingType_Number, .description = "Panel-edge band width for splitting when docking (in layout units)", .min = 0.0, .max = 1000.0},
+};
+
+/// @brief The core's colours, in the order of ECSIColor; their values are in the themes of the core's settings file.
+static const ECSSettingDesc OPENECS_COLOR_SETTINGS[] = {
     {.name = "ecs.colorBackground", .type = ECSSettingType_Color, .description = "Background colour of the title bar and gaps between panels (e.g. \"#1B1B1B\")"},
     {.name = "ecs.colorTabRow", .type = ECSSettingType_Color, .description = "Background colour of tab rows and panel headers"},
     {.name = "ecs.colorTab", .type = ECSSettingType_Color, .description = "Background colour of inactive tabs"},
@@ -33,18 +49,6 @@ static const ECSSettingDesc OPENECS_LOOK_SETTINGS[] = {
     {.name = "ecs.colorError", .type = ECSSettingType_Color, .description = "Highlight colour for errors and invalid values"},
     {.name = "ecs.colorWarning", .type = ECSSettingType_Color, .description = "Highlight colour for warnings"},
     {.name = "ecs.colorInfo", .type = ECSSettingType_Color, .description = "Highlight colour for info notices and log entries"},
-    {.name = "ecs.windowWidth", .type = ECSSettingType_Integer, .description = "Initial window width (in layout units), no wider than the screen", .min = 100.0, .max = 16384.0},
-    {.name = "ecs.windowHeight", .type = ECSSettingType_Integer, .description = "Initial window height (in layout units), no taller than the screen", .min = 100.0, .max = 16384.0},
-    {.name = "ecs.font", .type = ECSSettingType_Path, .description = "TrueType font for the UI; relative paths start at the executable's folder"},
-    {.name = "ecs.fontSize", .type = ECSSettingType_Number, .description = "Base UI font size (in layout units)", .min = 6.0, .max = 40.0},
-    {.name = "ecs.scale", .type = ECSSettingType_Number, .description = "UI scale factor (e.g. 1.25)", .min = 0.5, .max = 4.0, .step = 0.05},
-    {.name = "ecs.gripHeight", .type = ECSSettingType_Number, .description = "Height of panel drag grips (in layout units)", .min = 8.0, .max = 100.0},
-    {.name = "ecs.gripZone", .type = ECSSettingType_Number, .description = "Top-edge hover distance that reveals a panel grip (in layout units)", .min = 0.0, .max = 200.0},
-    {.name = "ecs.dragThreshold", .type = ECSSettingType_Number, .description = "Drag threshold in layout units before detaching a tab or panel", .min = 0.0, .max = 100.0},
-    {.name = "ecs.dockEdge", .type = ECSSettingType_Number, .description = "Window-edge snap distance when docking panels (in layout units)", .min = 0.0, .max = 200.0},
-    {.name = "ecs.splitDepth", .type = ECSSettingType_Number, .description = "Panel-edge band width for splitting when docking (in layout units)", .min = 0.0, .max = 1000.0},
-    {.name = "ecs.titleBar", .type = ECSSettingType_Bool, .description = "Draw a custom OpenECS title bar and window frame (disable to use the OS frame)"},
-    {.name = "ecs.titleBarHeight", .type = ECSSettingType_Number, .description = "Height of the custom title bar (in layout units)", .min = 16.0, .max = 100.0},
 };
 
 static struct
@@ -154,7 +158,7 @@ static void ECSILook_Read(void)
 
     for (usz i = 0; i < ECSIColor_Count; i++)
     {
-        look->colors[i] = ECSILook_ReadColor(OPENECS_LOOK_SETTINGS[i].name);
+        look->colors[i] = ECSILook_ReadColor(OPENECS_COLOR_SETTINGS[i].name);
     }
 
     // the sizes are kept in pixels, so ecs.scale is read first
@@ -219,7 +223,7 @@ static SHUResult ECSILook_DeclareTheme(void)
 
 #pragma endregion Source Only
 
-SHUResult ECSILook_Initialize(void)
+SHUResult ECSILook_DeclareSettings(void)
 {
     // ecs.font is checked when it is declared
     if (!TTF_Init())
@@ -227,6 +231,8 @@ SHUResult ECSILook_Initialize(void)
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_ttf failed to start: %s", SDL_GetError());
         return SHUResult_ErrInternal;
     }
+
+    SHU_ReturnResult(ECSILook_DeclareTheme(), ECSILook_Terminate(););
 
     for (usz i = 0; i < SDL_arraysize(OPENECS_LOOK_SETTINGS); i++)
     {
@@ -237,9 +243,22 @@ SHUResult ECSILook_Initialize(void)
         SHU_ReturnResult(ECSISettings_DeclareCore(&desc), ECSILook_Terminate(););
     }
 
+    return SHUResult_Ok;
+}
+
+SHUResult ECSILook_Initialize(void)
+{
+    SDL_assert(TTF_WasInit() > 0);
+
+    for (usz i = 0; i < SDL_arraysize(OPENECS_COLOR_SETTINGS); i++)
+    {
+        ECSSettingDesc desc = OPENECS_COLOR_SETTINGS[i];
+        desc.Changed = ECSILook_Changed;
+        SHU_ReturnResult(ECSISettings_DeclareCore(&desc), ECSILook_Terminate(););
+    }
+
     ECSILook_Read();
     SHU_ReturnResult(ECSILook_OpenFont() ? SHUResult_Ok : SHUResult_ErrFile, ECSILook_Terminate(););
-    SHU_ReturnResult(ECSILook_DeclareTheme(), ECSILook_Terminate(););
     return SHUResult_Ok;
 }
 

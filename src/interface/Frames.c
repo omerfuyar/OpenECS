@@ -386,6 +386,20 @@ static SDL_Surface *ECSIFrames_Read(usz number, f32 *retScale)
 
 #pragma endregion Source Only
 
+SHUResult ECSIFrames_DeclareSettings(void)
+{
+    const ECSSettingDesc vsync = {
+        .name = "ecs.vsync",
+        .type = ECSSettingType_Integer,
+        .description = "VSync rate as a percentage of display refresh (100 = full, 50 = half, 0 = off)",
+        .min = 0.0,
+        .max = 100.0,
+        .Changed = ECSIFrames_ReadVsync,
+    };
+
+    return ECSISettings_DeclareCore(&vsync);
+}
+
 SHUResult ECSIFrames_Initialize(void)
 {
     // the settings are in layout units, so the window shows as much at each ecs.scale
@@ -397,16 +411,6 @@ SHUResult ECSIFrames_Initialize(void)
         return SHUResult_ErrInternal;
     }
 
-    const ECSSettingDesc vsync = {
-        .name = "ecs.vsync",
-        .type = ECSSettingType_Integer,
-        .description = "VSync rate as a percentage of display refresh (100 = full, 50 = half, 0 = off)",
-        .min = 0.0,
-        .max = 100.0,
-        .Changed = ECSIFrames_ReadVsync,
-    };
-
-    SHU_ReturnResult(ECSISettings_DeclareCore(&vsync), ECSIFrames_Terminate(););
     ECSIFrames_ReadVsync(nullptr);
     SDL_AddEventWatch(ECSIFrames_WatchLiveResize, nullptr);
     return SHUResult_Ok;

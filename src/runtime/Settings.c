@@ -39,6 +39,7 @@ typedef struct ECSISetting
     ECSSettingType type;
     bool hidden;
     ECSPlugin owner; // nullptr for the core
+    u64 order;       // the order of its declaration among all, as the map loses it when a plugin's settings are removed
     ECSValue *defaultValue;
     char **choices; // stb_ds array; choice settings only
     bool limited;   // integer and number settings: min and max hold
@@ -76,7 +77,8 @@ static struct
     {
         char *key; // the setting's own copy of its name
         ECSISetting *value;
-    } *settings;                               // stb_ds hash map, in declaration order
+    } *settings;                               // stb_ds hash map
+    u64 declared;                              // how many settings were declared, those removed too
     ECSValue *layers[ECSISettingsLayer_Count]; // tables of setting names and values; the core's, the user's and the tool's are their files' whole tables
     char *paths[ECSISettingsLayer_Count];      // the file of each of those layers, or nullptr
     bool unread[ECSISettingsLayer_Count];      // the user's or the tool's file is there but cannot be read, so it is never written over
@@ -93,6 +95,14 @@ static struct
     char *refusal;    // why a setting was last not set to a value, or nullptr
     bool checking;    // a setting's Check runs
 } SETTINGS = {0};
+
+/// @brief Compares two settings by when they were declared, for SDL_qsort.
+static int SDLCALL ECSISetting_CompareOrder(const void *left, const void *right)
+{
+    u64 first = (*(ECSISetting *const *)left)->order;
+    u64 second = (*(ECSISetting *const *)right)->order;
+    return (first > second) - (first < second);
+}
 
 /// @brief Checks that a number is within a setting's limits; every number is when it has none, and none is that is no number, NaN.
 static bool ECSISetting_IsWithin(const ECSISetting *setting, const ECSValue *value)
@@ -400,6 +410,7 @@ static SHUResult ECSISettings_Declare(ECSPlugin owner, const ECSSettingDesc *des
     setting->max = desc->max;
     setting->step = desc->step;
     setting->owner = owner;
+    setting->order = SETTINGS.declared++;
     setting->Check = desc->Check;
     setting->Changed = desc->Changed;
     setting->data = desc->data;
@@ -1292,14 +1303,23 @@ SHUResult ECSSetting_List(ECSValue *retList)
     ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
 
     ECSValue_SetTable(retList);
+    ECSISetting **settings = nullptr;
 
     for (usz i = 0; i < shlenu(SETTINGS.settings); i++)
     {
-        ECSValue *item = nullptr;
-        SHU_ReturnResult(ECSValue_AddListItem(retList, &item));
-        SHU_ReturnResult(ECSValue_SetString(item, SETTINGS.settings[i].key));
+        arrput(settings, SETTINGS.settings[i].value);
     }
 
+    SDL_qsort(settings, arrlenu(settings), sizeof(ECSISetting *), ECSISetting_CompareOrder);
+
+    for (usz i = 0; i < arrlenu(settings); i++)
+    {
+        ECSValue *item = nullptr;
+        SHU_ReturnResult(ECSValue_AddListItem(retList, &item), arrfree(settings););
+        SHU_ReturnResult(ECSValue_SetString(item, settings[i]->name), arrfree(settings););
+    }
+
+    arrfree(settings);
     return SHUResult_Ok;
 }
 

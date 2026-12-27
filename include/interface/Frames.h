@@ -6,8 +6,12 @@
 
 #pragma region Declarations
 
-/// @brief Opens the main OS window, with the size that the settings give, unless this is a headless run, and declares ecs.vsync.
-/// @return SHUResult_Ok, SHUResult_ErrInternal if the window cannot be opened, which is logged, SHUResult_ErrBadData if the core's settings file gives ecs.vsync no valid value, or SHUResult_ErrAllocation.
+/// @brief Declares ecs.vsync, which ECSIFrames_Initialize reads.
+/// @return SHUResult_Ok, SHUResult_ErrBadData if the core's settings file gives it no valid value, or SHUResult_ErrAllocation.
+SHUWUR SHUResult ECSIFrames_DeclareSettings(void);
+
+/// @brief Opens the main OS window, with the size that the settings give, unless this is a headless run.
+/// @return SHUResult_Ok, or SHUResult_ErrInternal if the window cannot be opened, which is logged.
 SHUWUR SHUResult ECSIFrames_Initialize(void);
 
 /// @brief Closes every OS window, the pop-out windows first.
