@@ -185,7 +185,13 @@ SHUResult ECSDialog_Show(ECSPlugin plugin, const ECSDialogDesc *desc)
     ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(plugin != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(desc != nullptr && desc->Done != nullptr, SHUResult_ErrAssertion);
+    ECSILog_Check(desc->type <= ECSDialogType_OpenFolder, SHUResult_ErrAssertion);
     ECSILog_Check(desc->filters != nullptr || desc->filterCount == 0, SHUResult_ErrAssertion);
+
+    for (usz i = 0; i < desc->filterCount; i++)
+    {
+        ECSILog_Check(desc->filters[i].name != nullptr && desc->filters[i].pattern != nullptr, SHUResult_ErrAssertion);
+    }
 
     // the system would show its dialog without a window of the tool too
     if (ECSILayout_IsHeadless())
@@ -488,6 +494,11 @@ SHUResult ECSDialog_ShowMessage(const char *title, const char *message, const ch
     ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(title != nullptr && message != nullptr && retButton != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(buttons != nullptr && buttonCount > 0, SHUResult_ErrAssertion);
+
+    for (usz i = 0; i < buttonCount; i++)
+    {
+        ECSILog_Check(buttons[i] != nullptr, SHUResult_ErrAssertion);
+    }
 
     if (ECSILayout_IsHeadless())
     {

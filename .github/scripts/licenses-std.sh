@@ -1,11 +1,19 @@
 #!/bin/sh
 # Copies the licenses of the works that the standard plugins include or link into a folder,
-# and prints a line for each, for the folder's README.txt. OpenECS's release and OpenECS-std's ship them.
+# and prints a line for each, for the folder's README.txt. OpenECS's release and OpenECS-std's ship them. The works that the core links too, such as
+# SDL, have the same files and lines as in package.sh.
 set -eu
 
 folder="$1"
 std=std/dependencies
 
+cp $std/SDL/LICENSE.txt "$folder/SDL.txt"
+cp $std/SDL_ttf/LICENSE.txt "$folder/SDL_ttf.txt"
+cp $std/SDL_ttf/external/freetype/docs/FTL.TXT "$folder/FreeType.txt"
+cp $std/SDL_ttf/external/harfbuzz/COPYING "$folder/HarfBuzz.txt"
+cp $std/SDL_ttf/external/plutosvg/LICENSE "$folder/PlutoSVG.txt"
+cp $std/SDL_ttf/external/plutovg/LICENSE "$folder/PlutoVG.txt"
+cp $std/stb/LICENSE "$folder/stb.txt"
 cp $std/SDL_net/LICENSE.txt "$folder/SDL_net.txt"
 cp $std/nanosvg/LICENSE.txt "$folder/nanosvg.txt"
 cp $std/dr_libs/LICENSE "$folder/dr_libs.txt"
@@ -32,6 +40,11 @@ cp $std/tree-sitter-glsl/LICENSE "$folder/tree-sitter-glsl.txt"
 sed -n '2,5p' $std/pl_mpeg/pl_mpeg.h > "$folder/pl_mpeg.txt"
 
 cat << NOTICE
+SDL, SDL_ttf: zlib license
+FreeType: FreeType License. Portions of this software are copyright (c) The FreeType Project (www.freetype.org). All rights reserved.
+HarfBuzz: MIT license
+PlutoSVG, PlutoVG: MIT license
+stb (stb_ds, stb_image, stb_vorbis): MIT license or public domain
 SDL_net: zlib license
 nanosvg: zlib license
 dr_libs (dr_wav, dr_mp3, dr_flac): MIT No Attribution license or public domain

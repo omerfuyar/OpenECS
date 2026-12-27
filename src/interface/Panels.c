@@ -632,14 +632,15 @@ static void ECSIPanel_DrawPixels(ECSPanel panel, bool upload, u64 nowTicks, f64 
     u64 drawStart = ECSIProfile_BeginDraw();
     ECSIPlugin_Enter(&callback, panel->type->plugin, panel, ECSICallbackType_Panel);
     panel->type->desc.Draw(panel->state, &surface, seconds);
+
+    // the services that drew into the surface finish, as a part of the draw, and its Lua handle goes
+    ECSIServices_EndSurface(&surface);
     (void)ECSIPlugin_Leave(&callback);
     panel->drawn = true;
     panel->drawnScale = PANELS.scale;
     panel->drawnLook = PANELS.look;
     panel->drawnHeard = ECSIPanel_TypeHeard(panel);
 
-    // the services that drew into the surface finish, and its Lua handle goes
-    ECSIServices_EndSurface(&surface);
     ECSIProfile_EndDraw(drawStart, panel->id, panel->typeName);
 
     // only the rectangle around what changed goes to the texture, if the panel told it and the texture has the rest
@@ -705,8 +706,8 @@ void ECSIPanel_Draw(ECSPanel panel, SDL_Renderer *renderer, u64 nowTicks)
         ECSIGpu_BeginSurface(&surface, &panel->gpu);
         ECSIPlugin_Enter(&callback, panel->type->plugin, panel, ECSICallbackType_Panel);
         panel->type->desc.Draw(panel->state, &surface, seconds);
-        (void)ECSIPlugin_Leave(&callback);
         ECSIServices_EndSurface(&surface);
+        (void)ECSIPlugin_Leave(&callback);
         ECSIGpu_EndSurface();
         ECSIProfile_EndDraw(drawStart, panel->id, panel->typeName);
 
@@ -955,11 +956,15 @@ SHUResult ECSPanel_AcceptDrops(ECSPanel panel, const char *const *types, usz cou
     ECSILog_Check(panel != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(types != nullptr || count == 0, SHUResult_ErrAssertion);
 
+    for (usz i = 0; i < count; i++)
+    {
+        ECSILog_Check(types[i] != nullptr, SHUResult_ErrAssertion);
+    }
+
     ECSIPanel_ClearAccepts(panel);
 
     for (usz i = 0; i < count; i++)
     {
-        SDL_assert(types[i] != nullptr);
         char *copy = SDL_strdup(types[i]);
 
         if (copy == nullptr)

@@ -168,6 +168,7 @@ void ECSIServices_PushHandle(const char *type, void *object);
 void *ECSIServices_CheckHandle(int index, const char *type);
 
 /// @brief Ends a surface once its Draw returns: runs the functions given with ECSSurface_OnDrawn for it, then makes its Lua handle invalid.
+/// It is called before ECSIPlugin_Leave, so a misuse in those functions costs what one in the Draw does.
 /// @param surface The surface.
 void ECSIServices_EndSurface(ECSSurface *surface);
 

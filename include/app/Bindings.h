@@ -9,6 +9,10 @@
 /// @brief Prepares the types of values that the ecs table gives to Lua, such as timers.
 void ECSIBindings_Initialize(void);
 
+/// @brief Frees what the bindings keep of a plugin's Lua code, whose panel types and settings are removed already: their functions, and those of its last menu.
+/// @param plugin The plugin, or nullptr for every plugin.
+void ECSIBindings_RemovePlugin(ECSPlugin plugin);
+
 /// @brief Frees what the bindings keep. Call it while Lua still runs.
 void ECSIBindings_Terminate(void);
 

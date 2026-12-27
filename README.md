@@ -223,7 +223,7 @@ You can also run a single test file directly:
 GitHub CI checks every pull request across:
 
 - **Format:** checks C formatting with `clang-format` 18 (`.clang-format`).
-- **Linux Debug:** builds with the static analyzer and sanitizers, checks C with `clang-tidy` (`.clang-tidy`), runs tests offscreen and on Wayland (`-j 1`), verifies `--install`/`--uninstall`, and compiles generated `--definitions`.
+- **Linux Debug:** builds with the static analyzer and sanitizers, runs tests offscreen and on Wayland, verifies `--install`/`--uninstall`, and compiles generated `--definitions`.
 - **Windows:** builds Debug with LLVM-MinGW `clang`, runs tests, and verifies desktop install/definitions.
 - **Lua:** checks Lua files with [LuaLS](https://luals.github.io) (`.github/luarc.json`).
 - **Release:** builds Release targets on Linux and Windows for `main` and release runs.

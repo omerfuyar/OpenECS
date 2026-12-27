@@ -89,6 +89,17 @@ static const char *ECSIOffers_FindUnfitData(const ECSISignature *signature, cons
             return "each of its parameters and outputs needs a name";
         }
 
+        // a table holds the arguments by their names, and another what the function gives
+        for (usz j = 0; j < i; j++)
+        {
+            const ECSIParameter *other = &signature->parameters[j];
+
+            if (other != done && other->out == parameter->out && SDL_strcmp(other->name, parameter->name) == 0)
+            {
+                return "two of its parameters, or two of its outputs, have the same name";
+            }
+        }
+
         // the function's own result, which has no name, is called so
         if (parameter->out && signature->result.type != ECSIParameterType_Void && SDL_strcmp(parameter->name, "result") == 0)
         {
@@ -569,6 +580,14 @@ static void ECSIOffers_End(u32 id, const ECSValue *result, char *why)
     SDL_free(why);
 }
 
+/// @brief Ends a call whose function gave something other than a text where it says why it failed.
+static void ECSIOffers_EndWithoutReason(const ECSIOfferedCall *call)
+{
+    char *why = nullptr;
+    (void)SDL_asprintf(&why, "'%s' failed, but what it gave as the reason is not a text", call->offer->function->name);
+    ECSIOffers_End(call->id, nullptr, why);
+}
+
 /// @brief Ends a call with what its function, or its done, gave on the Lua stack: the results, and after them why it failed, if it can fail.
 /// @param first Index of the first result on the stack.
 /// @return false if a result is not of its type; the call failed then.
@@ -583,12 +602,21 @@ static bool ECSIOffers_EndWithResults(lua_State *state, const ECSIOfferedCall *c
         return true;
     }
 
+    if (offer->fails && !lua_isnoneornil(state, last))
+    {
+        ECSIOffers_EndWithoutReason(call);
+        return false;
+    }
+
     ECSValue *result = nullptr;
     char *why = nullptr;
     bool given = ECSValue_Create(&result) == SHUResult_Ok && ECSIOffers_ReadResults(state, first, offer, result, &why);
+
+    // without memory there is no reason either, which is not the function's fault
+    bool typed = given || why == nullptr;
     ECSIOffers_End(call->id, given ? result : nullptr, why);
     ECSValue_Destroy(&result);
-    return given;
+    return typed;
 }
 
 /// @brief The done that an offered function gets, a Lua function whose upvalue is the call's id: it ends the call. Called again, it does nothing.
@@ -689,6 +717,10 @@ static bool ECSIOffers_Run(const ECSIOfferedCall *call, const ECSValue *argument
     {
         // the work did not start, so its done never comes
         ECSIOffers_End(call->id, nullptr, SDL_strdup(lua_tostring(state, -1)));
+    }
+    else if (function->signature.fails && !lua_isnil(state, -1))
+    {
+        ECSIOffers_EndWithoutReason(call);
     }
 
     lua_settop(state, top);

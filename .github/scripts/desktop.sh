@@ -74,6 +74,10 @@ MINGW* | MSYS* | CYGWIN*) ;;
     XDG_DATA_HOME="$home/data" TMPDIR="$home/tmp" "$executable" --fresh --definitions "$home/definitions" >> build/desktop.log 2>&1 || fail "--fresh failed."
     [ -z "$(ls -A "$home/data")" ] || fail "--fresh wrote into OpenECS's folder."
     [ -z "$(ls -A "$home/tmp")" ] || fail "--fresh left its folder."
+    if XDG_DATA_HOME="$home/data" TMPDIR="$home/tmp" "$executable" --fresh --headless --preset "$home/none.lua" >> build/desktop.log 2>&1; then
+        fail "--fresh started from a preset that is not there."
+    fi
+    [ -z "$(ls -A "$home/tmp")" ] || fail "--fresh left its folder after a start that failed."
 
     # a plugin tells which settings a tool has, and changes some; a test reads no file of the user's, so no example does this
     every="$home/data/OpenECS/settings.lua"

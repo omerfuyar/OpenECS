@@ -92,7 +92,7 @@ void ECSIPanels_ClearTabsChanged(void);
 /// @return SHUResult_Ok, SHUResult_ErrBadData if the description is invalid, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIPanelType_Register(ECSPlugin plugin, const ECSPanelTypeDesc *desc, void *typeData);
 
-/// @brief Asks the user with a message dialog and waits for a button, as ECSIInput_Ask does.
+/// @brief Asks the user with a message dialog and waits for a button.
 /// @return The index of the pressed button, or -1 if no dialog can be shown.
 typedef i32 (*ECSIAskFunction)(const char *title, const char *message, const char *const *buttons, usz count);
 

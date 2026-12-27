@@ -874,7 +874,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSMenu_Add(ECSPlugin plugin, const ECSMenuItemD
 OPENECS_EXPORT const char *ECSMenu_GetSearch(void);
 
 /// @brief Lists the registered panel types, so a plugin can offer to open them. Main thread only.
-/// @param retList The value to set to a list sorted by plugin, then by title. Each entry is a table: name, title, plugin (the name of the plugin that registered it), and description (that plugin's description, from its manifest).
+/// @param retList The value to set to a list sorted by plugin, then by title. Each entry is a table: name, title, plugin (the name of the plugin that registered it), category (missing for a type without one), and description (that plugin's description, from its manifest).
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 /// @lua ecs.panel.listTypes
 OPENECS_EXPORT SHUWUR SHUResult ECSPanelType_List(ECSValue *retList);
@@ -1186,8 +1186,8 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope,
 
 /// @brief Lists every key binding of the keys tables in effect (DESIGN 7.8): the core's settings file, the plugins' keys for their panel types, the
 /// preset, the current workspace and the user's settings. Each is a table of its key, as written; its function, or false for a key that the binding
-/// removes; its scope, missing for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, or a panel type; its layer, "default", "preset" or
-/// "user"; workspace, whether it comes from the current workspace; active, whether it is the binding of its key that runs in its scope; and clash, true for a
+/// removes; its scope, missing for the whole tool, "prefix" for the keys after the core prefix, a plugin's name for all of its panel types, or a panel type; its layer, "default", "preset",
+/// "user" or "tool", the user's file for this tool; workspace, whether it comes from the current workspace; active, whether it is the binding of its key that runs in its scope; and clash, true for a
 /// plugin's key for the whole tool or after the prefix that another plugin binds too, so neither runs. Main thread only.
 /// @param retList The value to fill with the list.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.

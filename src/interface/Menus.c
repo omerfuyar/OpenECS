@@ -1595,8 +1595,8 @@ static SHUResult ECSIMenus_PutItem(ECSPlugin plugin, const ECSMenuItemDesc *desc
 
 SHUResult ECSIMenus_AddItem(ECSPlugin plugin, const ECSMenuItemDesc *desc, void (*Destroy)(void *data))
 {
-    ECSILog_Check(plugin != nullptr && desc != nullptr, SHUResult_ErrAssertion);
     ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(plugin != nullptr && desc != nullptr, SHUResult_ErrAssertion);
 
     if (!ECS_Check(nullptr, desc->menu != nullptr && desc->menu[0] != '\0', "A menu's item names its menu.") ||
         !ECS_Check(nullptr, (desc->function != nullptr) != (desc->Entries != nullptr), "An item of the menu '%s' runs a function or gives entries, one of the two.", desc->menu))
