@@ -66,6 +66,9 @@ void ECSIPopups_CloseHidden(void);
 /// @brief Frees the closed popups whose Closed function has run.
 void ECSIPopups_DestroyClosed(void);
 
+/// @brief Takes every popup off the screen, also one that closed and is not freed yet, while a message dialog waits. An open popup shows again at the next frame that updates the popups' views.
+void ECSIPopups_HideAll(void);
+
 /// @brief Checks whether an open popup needs to be drawn.
 bool ECSIPopups_WantsFrame(void);
 

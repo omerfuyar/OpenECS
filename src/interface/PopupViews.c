@@ -195,6 +195,12 @@ static void ECSIPopupViews_UpdateOne(ECSPopup popup)
     bool drawn = ECSIPopup_Draw(popup);
     ECSILayout_SetFrozen(false);
 
+    // its Draw asked with a message dialog, which took it off the screen, so it shows anew at the next frame
+    if (popup->view == nullptr)
+    {
+        return;
+    }
+
     if (popup->pixels != nullptr)
     {
         ECSIPopupViews_Upload(view, renderer, popup->pixels, drawn);

@@ -201,6 +201,24 @@ void ECSIPopups_DestroyClosed(void)
     }
 }
 
+void ECSIPopups_HideAll(void)
+{
+    if (POPUPS.Release == nullptr)
+    {
+        return;
+    }
+
+    for (usz i = 0; i < arrlenu(POPUPS.open); i++)
+    {
+        POPUPS.Release(POPUPS.open[i]);
+    }
+
+    for (usz i = 0; i < arrlenu(POPUPS.closed); i++)
+    {
+        POPUPS.Release(POPUPS.closed[i]);
+    }
+}
+
 void ECSIPopups_RedrawAll(void)
 {
     for (usz i = 0; i < arrlenu(POPUPS.open); i++)

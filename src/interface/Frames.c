@@ -278,7 +278,14 @@ static void ECSIFrames_Draw(u64 nowTicks, bool all)
     ECSIFrames_Sync();
     bool requested = ECSILayout_IsFrameRequested();
     ECSILayout_Update();
-    ECSIPopupViews_Update();
+    ECSIOSWindow *dialogWindow = nullptr;
+
+    // the popups are off the screen while a message dialog waits, also in the picture that a test takes then
+    if (ECSIDialogViews_Get(&dialogWindow) == nullptr)
+    {
+        ECSIPopupViews_Update();
+    }
+
     usz count = 0;
     ECSIOSWindow *const *windows = ECSIWindow_GetAll(&count);
 
@@ -490,6 +497,8 @@ void ECSIFrames_RenderDialog(void)
         return;
     }
 
+    // a popup, such as the one that asks, is above its OS window, so it would cover the dialog; an open one shows again at the first frame after the answer
+    ECSIPopups_HideAll();
     ECSIWindow_ReadSize(osWindow);
     ECSIFrames_Compose(osWindow);
     SDL_RenderPresent(osWindow->renderer);
