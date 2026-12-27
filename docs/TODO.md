@@ -104,10 +104,6 @@ Recommendations from reviews of the code (updated 2026-12-27 at `9d65e06` / `std
 - **P3 · A C panel's elements are copied three or four times on each draw.** `std/plugins/ui/header.h:482` The value tree is made and freed each draw, converted to Lua tables, copied again by `build` (`parts/describe.lua`), and once more by `element`. Measured with c3_ui's panels, a hover each draw: the C panel's draw takes 493.4 µs and the Lua twin's 400.8 µs, and `build` 77 µs of the difference, or 28 µs when it runs in a loop. Keeping the callbacks by panel and id, and giving `element` the description's props as they are where nothing changes them, took it to 493.6 µs: no gain, within the runs' spread of 43 µs, so it was not done. A Lua panel may keep its description and show it again, as s19_markdown does, so `build` cannot change the given props in place. Size: M.
 - **P3 · A long table is built whole on each show.** `std/plugins/ui/parts/elements.lua` `elements.table`: a list and a tree build only the items in view (std DESIGN 5), but a table builds every row: it is a list inside, so it could take `count` and `first` the same way, with `ui.range`. Profiler's table is short; do it when a tool shows a long one. Size: S.
 
-### std: other standard plugins
-
-- **P3 · The list of keys takes no arrow keys.** `std/plugins/keys/init.lua` Its rows are not a `ui.list`, so Up and Down do not go from one binding to the next as in the settings window's list, only Tab does, through each of a row's controls. Give it what the settings have (std DESIGN 12). Size: S.
-
 ### The core and the windows that every tool has
 
 - **P3 · Design · The key of the settings reads as a slip.** `src/interface/Keys.c`, `ECSKey_GetLabel` A key after the prefix is written "Alt+W, /", so the comma's is "Alt+W, ,", as in the hint "Alt+W, , opens the settings". Ways: a comma is shown as "Comma" (recommended); or the prefix and its key are joined by "then", everywhere: "Alt+W then ,". Size: S.

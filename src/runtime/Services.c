@@ -642,6 +642,9 @@ static void ECSIFunction_Free(ECSIFunction *function)
         ffi_closure_free(function->closure);
     }
 
+    // a reference to a Lua function holds all the code of its plugin
+    luaL_unref(ECSILua_GetState(), LUA_REGISTRYINDEX, function->lua);
+    luaL_unref(ECSILua_GetState(), LUA_REGISTRYINDEX, function->anchors);
     ECSValue_Destroy(&function->result);
     ECSISignature_Free(&function->signature);
     SDL_free(function->name);
@@ -2493,6 +2496,12 @@ static const char OPENECS_FFI_HELPERS[] =
     "local format, floor = string.format, math.floor\n"
     "function H.text(color) return format('#%06X%02X', color % 16777216, floor(color / 16777216)) end\n"
     "H.bytesOf = C.bytesOf\n"
+    // LuaJIT makes new C types each time that it reads a function's, frees none, and has room for 65536, so a plugin that reloads would fill it: each is read once
+    "local functions = {}\n"
+    "function H.functionType(text)\n"
+    "  functions[text] = functions[text] or ffi.typeof(text)\n"
+    "  return functions[text]\n"
+    "end\n"
     "function H.copy(text)\n"
     "  local length = #text\n"
     "  local bytes = H.bytes(length + 1)\n"
@@ -2977,7 +2986,7 @@ static void ECSIFfi_AddHeader(ECSIText *text, const ECSISignature *signature)
 {
     ECSIText_Add(text, "local H, F = ...\nlocal ffi, cast, istype, copy, text, parseColor = H.ffi, H.ffi.cast, H.ffi.istype, H.copy, H.text, H.parseColor\n");
     ECSIText_Add(text, "local current, misuses, profiling, enter, leave = H.current, H.misuses, H.profiling, H.enter, H.leave\n");
-    ECSIText_Add(text, "local call = cast(F.ctype, F.pointer)\nlocal FUNCTION, PLUGIN, NAME = cast('void *', F.called), cast('void *', F.plugin), cast('const char *', F.name)\n");
+    ECSIText_Add(text, "local call = cast(H.functionType(F.ctype), F.pointer)\nlocal FUNCTION, PLUGIN, NAME = cast('void *', F.called), cast('void *', F.plugin), cast('const char *', F.name)\n");
     ECSIText_Add(text, "local scope, color = H.bytes(F.scope), ffi.new('uint32_t[1]')\nlocal M, T, C = F.metatables, F.types, F.ctypes\nlocal TR = T[0]\n");
 
     for (usz i = 0; i < arrlenu(signature->parameters); i++)
