@@ -5,6 +5,9 @@
 
 #pragma region Source Only
 
+/// @brief How the comma's key is written, as a text separates its keys with commas: "Alt+W, Comma", where "Alt+W, ," reads as a slip (DESIGN 7.3).
+#define OPENECS_KEYBOARD_COMMA "Comma"
+
 /// @brief The characters that a US keyboard types with Shift, each before the one that its key types by itself.
 static const char OPENECS_KEYBOARD_SHIFTED[] = "~`!1@2#3$4%5^6&7*8(9)0_-+={[}]|\\:;\"'<,>.?/";
 
@@ -135,6 +138,8 @@ SHUResult ECSIKeyboard_Read(const char *text, ECSIKey *retKey)
         return SHUResult_Ok;
     }
 
+    name = SDL_strcasecmp(name, OPENECS_KEYBOARD_COMMA) == 0 ? "," : name;
+
     // a word before a + that is not a modifier, as in "Ctlr+A", names no key, so the text is not valid
     retKey->code = SDL_GetKeyFromName(name);
 
@@ -165,6 +170,7 @@ void ECSIKeyboard_Write(const ECSIKey *key, SHUSlice retText)
 
     const char *name = key->code == OPENECS_KEY_MOUSE_BACK      ? "MouseBack"
                        : key->code == OPENECS_KEY_MOUSE_FORWARD ? "MouseForward"
+                       : key->code == SDLK_COMMA                ? OPENECS_KEYBOARD_COMMA
                                                                 : SDL_GetKeyName(key->code);
 
     // the modifiers in the order that the keys' texts use, as in "Ctrl+Shift+P"

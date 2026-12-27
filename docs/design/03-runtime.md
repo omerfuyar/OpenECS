@@ -395,6 +395,15 @@ Every call from the core into Lua is a protected call. A caught error becomes an
 
 - The documentation of each public function in `OpenECS.h` ends with a line that names its Lua counterparts in `include/ecs.lua`, such as `/// @lua panel.title`, or says `none:` and why.
 - The functions of values (10.3) have no `@lua` line, because Lua passes its own values.
+- `none:` stands for one of two things. Lua may do the same without a function: with a field, such as `ecs.app.name`, or with its garbage collector, which frees what C frees itself. Or the function is raw, a floor for plugins to build on, and is C's alone, as the owner decided on 2026-12-27; Lua then has what is built on it:
+
+  | C's alone                                                    | In Lua                                                                              |
+  | ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+  | The GPU itself, `ECSGpu_*` (5.5)                             | The standard plugin gpu: shapes, text, textures, and pipelines with shaders in GLSL |
+  | A surface's memory, `pixels`, and `ECSSurface_OnDrawn` (5.4) | `surface:setRow`, `setPixel`, `getPixel` and `fill`, and the standard plugin draw   |
+  | `ECS_RunInBackground`, `ECS_RunOnMainThread` (3.3)           | Workers, `ecs.worker` (3.4), and services that work in the background               |
+
+  A Lua state runs on one thread, and nothing checks in Lua the bytes and the lifetimes that a raw draw or a pointer takes. A new function is C's alone only when it is of these kinds, and then the core or a standard plugin does the same work for Lua.
 - A function of `ecs.lua` that C does not have says `Lua only:` and why in its documentation, or `Keys can run it.` when it is a core function that C runs by name (7.8).
 - A change that renames or changes anything plugins use changes both files, and every reference to it in code, presets, examples, settings files and documents, in the same commit.
 

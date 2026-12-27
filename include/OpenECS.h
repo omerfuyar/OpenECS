@@ -1223,6 +1223,7 @@ OPENECS_EXPORT SHUWUR SHUResult ECSKey_SetForTool(const char *scope, const char 
 OPENECS_EXPORT SHUWUR SHUResult ECSKey_ListFunctions(ECSValue *retList);
 
 /// @brief Gives keys as the user's keyboard labels them, to show them (DESIGN 7.3): on a German keyboard, "Alt+W, /" is "Alt+W, -", the key at the place of a US keyboard's /.
+/// The comma's key is a word, as in "Alt+W, Comma".
 /// The core shows the keys of its menus, of a plugin's menu entries and of tooltips so itself. A panel that shows keys draws again when a key or the keyboard layout changes.
 /// Main thread only.
 /// @param keys A key combination as its binding has it, such as "Ctrl+E"; a function in braces, such as "{canvas.clear}", for the key that runs it now, as in ECSKey_GetText; or several with ", "

@@ -20,7 +20,7 @@ typedef struct ECSIKey
 } ECSIKey;
 
 /// @brief Reads a key combination written as text, such as "Ctrl+Shift+P". Its key is named by SDL's name, such as "Return" or "F5", "MouseBack", "MouseForward", or a
-/// character: the key that types it by itself on the user's layout, else the key at its place on a US keyboard.
+/// character, the comma also as "Comma": the key that types it by itself on the user's layout, else the key at its place on a US keyboard.
 /// @param text The text.
 /// @param retKey Gets the key combination.
 /// @return SHUResult_Ok, or SHUResult_ErrBadData if the text is not a key combination, whatever the layout.
@@ -29,7 +29,7 @@ SHUResult ECSIKeyboard_Read(const char *text, ECSIKey *retKey);
 /// @brief Checks whether two key combinations are the same key press, whatever each was named by.
 bool ECSIKeyboard_IsSame(const ECSIKey *first, const ECSIKey *second);
 
-/// @brief Writes a key combination as the user's keyboard labels it, such as "Ctrl+Shift+P", which ECSIKeyboard_Read reads.
+/// @brief Writes a key combination as the user's keyboard labels it, such as "Ctrl+Shift+P", or "Comma" for the comma's key, which ECSIKeyboard_Read reads.
 /// @param key The key combination.
 /// @param retText The text, cut to its size.
 void ECSIKeyboard_Write(const ECSIKey *key, SHUSlice retText);
