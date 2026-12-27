@@ -130,6 +130,7 @@ void ECSValue_Destroy(ECSValue **value)
 
 SHUResult ECSValue_Copy(ECSValue *retCopy, const ECSValue *source)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(retCopy != nullptr && retCopy != source, SHUResult_ErrAssertion);
 
     switch (ECSValue_GetType(source))
@@ -389,16 +390,22 @@ bool ECSIValue_IsInteger(const ECSValue *value)
 
 ECSValueType ECSValue_GetType(const ECSValue *value)
 {
+    ECSILog_CheckMainThread(ECSValueType_Nil);
+
     return value == nullptr ? ECSValueType_Nil : value->type;
 }
 
 bool ECSValue_GetBool(const ECSValue *value, bool fallback)
 {
+    ECSILog_CheckMainThread(fallback);
+
     return ECSValue_GetType(value) == ECSValueType_Bool ? value->boolean : fallback;
 }
 
 i64 ECSValue_GetInteger(const ECSValue *value, i64 fallback)
 {
+    ECSILog_CheckMainThread(fallback);
+
     switch (ECSValue_GetType(value))
     {
     case ECSValueType_Integer:
@@ -412,6 +419,8 @@ i64 ECSValue_GetInteger(const ECSValue *value, i64 fallback)
 
 f64 ECSValue_GetNumber(const ECSValue *value, f64 fallback)
 {
+    ECSILog_CheckMainThread(fallback);
+
     switch (ECSValue_GetType(value))
     {
     case ECSValueType_Integer:
@@ -425,11 +434,15 @@ f64 ECSValue_GetNumber(const ECSValue *value, f64 fallback)
 
 const char *ECSValue_GetString(const ECSValue *value, const char *fallback)
 {
+    ECSILog_CheckMainThread(fallback);
+
     return ECSValue_GetType(value) == ECSValueType_String ? value->string : fallback;
 }
 
 SHUSlice ECSValue_GetBuffer(const ECSValue *value, SHUSlice fallback)
 {
+    ECSILog_CheckMainThread(fallback);
+
     switch (ECSValue_GetType(value))
     {
     case ECSValueType_Buffer:
@@ -448,6 +461,7 @@ const char *ECSIValue_GetHandleType(const ECSValue *value)
 
 void *ECSValue_GetHandle(const ECSValue *value, const char *type)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(type != nullptr, nullptr);
 
     if (ECSValue_GetType(value) != ECSValueType_Handle || SDL_strcmp(value->handleType, type) != 0)
@@ -500,16 +514,21 @@ void ECSIValue_ForgetObject(ECSValue *value, const void *object)
 
 usz ECSValue_GetListCount(const ECSValue *table)
 {
+    ECSILog_CheckMainThread(0);
+
     return ECSValue_GetType(table) == ECSValueType_Table ? arrlenu(table->items) : 0;
 }
 
 const ECSValue *ECSValue_GetListItem(const ECSValue *table, usz index)
 {
+    ECSILog_CheckMainThread(nullptr);
+
     return index < ECSValue_GetListCount(table) ? table->items[index] : nullptr;
 }
 
 const ECSValue *ECSValue_GetTableField(const ECSValue *table, const char *name)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(name != nullptr, nullptr);
 
     // shget would allocate a map that is missing
@@ -524,11 +543,14 @@ const ECSValue *ECSValue_GetTableField(const ECSValue *table, const char *name)
 
 usz ECSValue_GetTableFieldCount(const ECSValue *table)
 {
+    ECSILog_CheckMainThread(0);
+
     return ECSValue_GetType(table) == ECSValueType_Table ? shlenu(table->fields) : 0;
 }
 
 const ECSValue *ECSValue_GetTableFieldAt(const ECSValue *table, usz index, const char **retName)
 {
+    ECSILog_CheckMainThread(nullptr);
     ECSILog_Check(retName != nullptr, nullptr);
 
     if (index >= ECSValue_GetTableFieldCount(table))
@@ -543,6 +565,7 @@ const ECSValue *ECSValue_GetTableFieldAt(const ECSValue *table, usz index, const
 
 void ECSValue_SetNil(ECSValue *value)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(value != nullptr);
 
     ECSIValue_Clear(value);
@@ -550,6 +573,7 @@ void ECSValue_SetNil(ECSValue *value)
 
 void ECSValue_SetBool(ECSValue *value, bool boolean)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(value != nullptr);
 
     ECSIValue_Clear(value);
@@ -559,6 +583,7 @@ void ECSValue_SetBool(ECSValue *value, bool boolean)
 
 void ECSValue_SetInteger(ECSValue *value, i64 integer)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(value != nullptr);
 
     ECSIValue_Clear(value);
@@ -568,6 +593,7 @@ void ECSValue_SetInteger(ECSValue *value, i64 integer)
 
 void ECSValue_SetNumber(ECSValue *value, f64 number)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(value != nullptr);
 
     ECSIValue_Clear(value);
@@ -577,6 +603,7 @@ void ECSValue_SetNumber(ECSValue *value, f64 number)
 
 SHUResult ECSValue_SetString(ECSValue *value, const char *string)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(value != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(string != nullptr, SHUResult_ErrAssertion);
 
@@ -595,6 +622,7 @@ SHUResult ECSValue_SetString(ECSValue *value, const char *string)
 
 SHUResult ECSValue_SetBuffer(ECSValue *value, SHUSliceView buffer)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(value != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(buffer.data != nullptr || buffer.size == 0, SHUResult_ErrAssertion);
 
@@ -620,6 +648,7 @@ SHUResult ECSValue_SetBuffer(ECSValue *value, SHUSliceView buffer)
 
 SHUResult ECSValue_SetHandle(ECSValue *value, const char *type, void *object)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(value != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(object != nullptr, SHUResult_ErrAssertion);
@@ -629,6 +658,7 @@ SHUResult ECSValue_SetHandle(ECSValue *value, const char *type, void *object)
 
 SHUResult ECSValue_LendHandle(ECSValue *value, const char *type, void *object)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(value != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(type != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(object != nullptr, SHUResult_ErrAssertion);
@@ -667,6 +697,7 @@ SHUResult ECSIValue_SetLuaHandle(ECSValue *value, const char *type, void *object
 
 void ECSValue_SetTable(ECSValue *value)
 {
+    ECSILog_CheckMainThread();
     ECSILog_Check(value != nullptr);
 
     ECSIValue_Clear(value);
@@ -675,6 +706,7 @@ void ECSValue_SetTable(ECSValue *value)
 
 SHUResult ECSValue_AddListItem(ECSValue *table, ECSValue **retItem)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(table != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(retItem != nullptr, SHUResult_ErrAssertion);
 
@@ -686,6 +718,7 @@ SHUResult ECSValue_AddListItem(ECSValue *table, ECSValue **retItem)
 
 SHUResult ECSValue_SetTableField(ECSValue *table, const char *name, ECSValue **retField)
 {
+    ECSILog_CheckMainThread(SHUResult_ErrAssertion);
     ECSILog_Check(table != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(name != nullptr, SHUResult_ErrAssertion);
     ECSILog_Check(retField != nullptr, SHUResult_ErrAssertion);

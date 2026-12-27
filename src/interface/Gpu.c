@@ -154,7 +154,7 @@ static u8 *ECSIGpu_Map(usz size)
     if (GPU.transferSize < size)
     {
         // it grows by twice, so a tool's largest upload settles its size
-        usz grown = SDL_max(size, 2 * GPU.transferSize);
+        usz grown = SDL_max(size, SDL_min(2 * GPU.transferSize, SDL_MAX_UINT32));
         const SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = (Uint32)grown};
         SDL_GPUTransferBuffer *made = grown > SDL_MAX_UINT32 ? nullptr : SDL_CreateGPUTransferBuffer(GPU.device, &info);
 
@@ -184,7 +184,7 @@ static bool ECSIGpu_GrowBuffer(SDL_GPUBuffer **buffer, usz *size, SDL_GPUBufferU
         return true;
     }
 
-    usz grown = SDL_max(needed, 2 * *size);
+    usz grown = SDL_max(needed, SDL_min(2 * *size, SDL_MAX_UINT32));
     const SDL_GPUBufferCreateInfo info = {.usage = usage, .size = (Uint32)grown};
     SDL_GPUBuffer *made = grown > SDL_MAX_UINT32 ? nullptr : SDL_CreateGPUBuffer(GPU.device, &info);
 

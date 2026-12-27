@@ -42,7 +42,8 @@ cp resources/Roboto-LICENSE.txt "$folder/licenses/Roboto.txt"
 # the libraries that the standard plugins include or link
 std_notices=$(.github/scripts/licenses-std.sh "$folder/licenses")
 
-cat > "$folder/licenses/README.txt" << NOTICE
+# what both link stands once
+awk '$0 == "" || !seen[$0]++' > "$folder/licenses/README.txt" << NOTICE
 OpenECS $version includes these works. Their licenses are in this folder.
 
 SDL, SDL_ttf: zlib license
@@ -52,7 +53,7 @@ PlutoSVG, PlutoVG: MIT license
 Lua: MIT license
 libffi: MIT license
 Clay: zlib license
-stb (stb_image, stb_vorbis): MIT license or public domain
+stb (stb_ds, stb_image, stb_vorbis): MIT license or public domain
 JetBrains Mono font: SIL Open Font License 1.1
 Roboto font: Apache License 2.0
 $std_notices

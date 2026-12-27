@@ -120,7 +120,7 @@ static struct
 } APP = {0};
 
 static void ECSIApp_ReadReloadSettings(void *data);
-static void ECSIApp_EnablePlugin(const char *name);
+static void ECSIApp_EnablePlugin(const char *name, bool noted);
 
 static void ECSIApp_ReadProfileSetting(void *data)
 {
@@ -224,6 +224,7 @@ static void ECSIApp_RemoveRegistrations(ECSPlugin plugin)
     ECSIKeys_RemovePlugin(plugin);
     ECSIMenus_RemovePlugin(plugin);
     ECSIGpu_ForgetPlugin(plugin);
+    ECSIBindings_RemovePlugin(plugin);
 }
 
 /// @brief Frees what the Lua code of the plugins that failed or were disabled held, such as a server, whose port the plugin's next start listens on again.
@@ -248,6 +249,16 @@ static void ECSIApp_RemoveTestHome(void)
     }
 }
 
+/// @brief Removes the folder of a fresh run, with its log file, which is closed first, as Windows removes no open file.
+static void ECSIApp_RemoveFreshFolder(void)
+{
+    if (APP.fresh && APP.folder != nullptr)
+    {
+        ECSILog_CloseFile();
+        (void)ECSIPath_RemoveTree(APP.folder);
+    }
+}
+
 /// @brief Stops the program if a start-up step failed. The dialog names the step, its file, the last error and where the log is.
 /// @param file The file the step reads, or nullptr.
 static void ECSIApp_ExitOnFailure(SHUResult result, const char *step, const char *file)
@@ -258,7 +269,7 @@ static void ECSIApp_ExitOnFailure(SHUResult result, const char *step, const char
     }
 
     const char *error = ECSILog_GetLastError();
-    const char *log = ECSILog_GetPath();
+    const char *log = APP.fresh ? nullptr : ECSILog_GetPath(); // a fresh run's goes with its folder
     char *message = nullptr;
     SDL_asprintf(&message, "Start-up failed while %s%s%s%s (%s).\n\n%s%s%s%s", step, file != nullptr ? " '" : "", file != nullptr ? file : "", file != nullptr ? "'" : "",
                  SHUResult_String(result), error != nullptr ? error : "", error != nullptr ? "\n\n" : "", log != nullptr ? "The log is in " : "The log went to standard error.", log != nullptr ? log : "");
@@ -272,6 +283,7 @@ static void ECSIApp_ExitOnFailure(SHUResult result, const char *step, const char
 
     SDL_free(message);
 
+    ECSIApp_RemoveFreshFolder();
     ECSIApp_RemoveTestHome();
     SDL_Quit();
     exit((int)result);
@@ -403,7 +415,7 @@ static void ECSIApp_LoadPluginOf(const char *function)
 
         if (found)
         {
-            ECSIApp_EnablePlugin(name);
+            ECSIApp_EnablePlugin(name, false);
         }
     }
 
@@ -1468,7 +1480,8 @@ static void ECSIApp_DisablePlugin(const char *name, const char *misuse)
 }
 
 /// @brief Enables a plugin and the plugins it depends on, and creates again the placeholders of their panels.
-static void ECSIApp_EnablePlugin(const char *name)
+/// @param noted Whether the tool's list of enabled plugins gets it, as when the user enables it; not for a reload, which leaves the list as it is.
+static void ECSIApp_EnablePlugin(const char *name, bool noted)
 {
     if (ECSIPlugins_Get(name) != nullptr)
     {
@@ -1486,7 +1499,11 @@ static void ECSIApp_EnablePlugin(const char *name)
         return;
     }
 
-    ECSIApp_NoteEnabled(name, true);
+    if (noted)
+    {
+        ECSIApp_NoteEnabled(name, true);
+    }
+
     ECSPanel *panels = ECSILayout_GetPanels();
 
     // the placeholders of the panel types that now run come back, from the state they kept; panels that failed stay as they are
@@ -1579,7 +1596,7 @@ static void ECSIApp_ReloadPlugin(const char *name)
     {
         if (names[i] != nullptr)
         {
-            ECSIApp_EnablePlugin(names[i]);
+            ECSIApp_EnablePlugin(names[i], false);
         }
     }
 
@@ -1629,7 +1646,7 @@ static void ECSIApp_ChangePlugins(void)
         }
         else if (requests[i].enable)
         {
-            ECSIApp_EnablePlugin(requests[i].name);
+            ECSIApp_EnablePlugin(requests[i].name, true);
         }
         else
         {
@@ -1913,13 +1930,7 @@ ECSIRestart ECSIApp_Stop(void)
     SDL_free(APP.savedPreset);
     SDL_free(APP.lastSession);
 
-    // a fresh run's folder goes, with its log file, which is closed first, as Windows removes no open file
-    if (APP.fresh && APP.folder != nullptr)
-    {
-        ECSILog_CloseFile();
-        (void)ECSIPath_RemoveTree(APP.folder);
-    }
-
+    ECSIApp_RemoveFreshFolder();
     ECSIApp_RemoveTestHome();
     SDL_free(APP.folder);
     SDL_free(APP.presetsFolder);

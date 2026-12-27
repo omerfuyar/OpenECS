@@ -263,10 +263,10 @@ bool ECSIPopup_Draw(ECSPopup popup)
     ECSICallback callback;
     ECSIPopup_Enter(&callback, popup, ECSICallbackType_Panel);
     popup->desc.Draw(popup->desc.data, &surface);
-    ECSIPopup_Leave(&callback);
 
-    // the services that drew into the surface finish, and its Lua handle goes
+    // the services that drew into the surface finish, as a part of the draw, and its Lua handle goes
     ECSIServices_EndSurface(&surface);
+    ECSIPopup_Leave(&callback);
     return true;
 }
 

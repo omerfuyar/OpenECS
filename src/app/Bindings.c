@@ -298,6 +298,11 @@ static int ECSIBindings_SetSetting(lua_State *state, SHUResult (*Set)(const char
     result = result ? result : Set(name, value);
     ECSValue_Destroy(&value);
 
+    if (result == SHUResult_ErrAssertion)
+    {
+        ECSIServices_Raise(state, result, "setting '%s' is not set", name);
+    }
+
     if (result)
     {
         const char *refusal = result == SHUResult_ErrBadData ? ECSISettings_GetRefusal() : nullptr;
@@ -1845,6 +1850,8 @@ static void ECSIBindings_PushEvent(lua_State *state, const ECSPanelEvent *event)
     lua_setfield(state, -2, "alt");
     lua_pushboolean(state, (event->modifiers & ECSModifier_Super) != 0);
     lua_setfield(state, -2, "super");
+    lua_pushboolean(state, (event->modifiers & ECSModifier_AltGr) != 0);
+    lua_setfield(state, -2, "altGr");
 }
 
 static void ECSIBindings_PanelEvent(void *data, const ECSPanelEvent *event)
@@ -2000,10 +2007,10 @@ static int ECSIBindings_PanelRegisterType(lua_State *state)
     return 0;
 }
 
-/// @brief A panel's fields other than its title and unsaved mark cannot be set.
+/// @brief A panel's fields other than its title, its unsaved mark and its pointer's shape cannot be set.
 static int ECSIBindings_PanelCannot(lua_State *state)
 {
-    ECSILua_Misuse(state, "a panel's field '%s' cannot be set; only title and unsaved can", lua_tostring(state, 2));
+    ECSILua_Misuse(state, "a panel's field '%s' cannot be set; only title, unsaved and cursor can", lua_tostring(state, 2));
 }
 
 static int ECSIBindings_PanelAcceptDrops(lua_State *state)
@@ -3577,21 +3584,48 @@ void ECSIBindings_Initialize(void)
     SDL_assert(!result);
 }
 
+void ECSIBindings_RemovePlugin(ECSPlugin plugin)
+{
+    lua_State *state = ECSILua_GetState();
+
+    // what the registry keeps of a plugin keeps all of its code, so a plugin that reloads would add to it each time
+    for (usz i = arrlenu(BINDINGS.types); i-- > 0;)
+    {
+        ECSILuaPanelType *type = BINDINGS.types[i];
+
+        if (plugin == nullptr || type->plugin == plugin)
+        {
+            luaL_unref(state, LUA_REGISTRYINDEX, type->table);
+            SDL_free(type);
+            arrdel(BINDINGS.types, i);
+        }
+    }
+
+    for (usz i = arrlenu(BINDINGS.settings); i-- > 0;)
+    {
+        ECSILuaSetting *setting = BINDINGS.settings[i];
+
+        if (plugin == nullptr || setting->plugin == plugin)
+        {
+            luaL_unref(state, LUA_REGISTRYINDEX, setting->changed);
+            luaL_unref(state, LUA_REGISTRYINDEX, setting->check);
+            SDL_free(setting->name);
+            SDL_free(setting->why);
+            SDL_free(setting);
+            arrdel(BINDINGS.settings, i);
+        }
+    }
+
+    // the menu is one plugin's, and closed as its plugin stops
+    if (arrlenu(OPENECS_LUA_MENU_CLICKS) > 0 && (plugin == nullptr || OPENECS_LUA_MENU_CLICKS[0]->plugin == plugin))
+    {
+        ECSIBindings_ForgetMenuClicks(state);
+    }
+}
+
 void ECSIBindings_Terminate(void)
 {
-    // the types' tables go with the Lua state
-    for (usz i = 0; i < arrlenu(BINDINGS.types); i++)
-    {
-        SDL_free(BINDINGS.types[i]);
-    }
-
-    for (usz i = 0; i < arrlenu(BINDINGS.settings); i++)
-    {
-        SDL_free(BINDINGS.settings[i]->name);
-        SDL_free(BINDINGS.settings[i]->why);
-        SDL_free(BINDINGS.settings[i]);
-    }
-
+    ECSIBindings_RemovePlugin(nullptr);
     arrfree(BINDINGS.types);
     arrfree(BINDINGS.settings);
     SDL_zero(BINDINGS);

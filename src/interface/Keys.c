@@ -807,8 +807,8 @@ SHUResult ECSKey_Bind(ECSPlugin plugin, const char *scope, const char *key, cons
 
 SHUResult ECSKey_List(ECSValue *retList)
 {
-    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
     ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
 
     ECSIKeys_ReadBindings();
     ECSValue_SetTable(retList);
@@ -840,8 +840,8 @@ static bool ECSIKeys_CheckSet(const char *scope, const char *key, const ECSValue
 
 SHUResult ECSKey_Set(const char *scope, const char *key, const ECSValue *function)
 {
-    ECSILog_Check(key != nullptr, SHUResult_ErrAssertion);
     ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(key != nullptr, SHUResult_ErrAssertion);
 
     if (!ECSIKeys_CheckSet(scope, key, function))
     {
@@ -864,8 +864,8 @@ SHUResult ECSKey_Set(const char *scope, const char *key, const ECSValue *functio
 
 SHUResult ECSKey_SetForTool(const char *scope, const char *key, const ECSValue *function)
 {
-    ECSILog_Check(key != nullptr, SHUResult_ErrAssertion);
     ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(key != nullptr, SHUResult_ErrAssertion);
 
     if (!ECSIKeys_CheckSet(scope, key, function))
     {
@@ -878,8 +878,8 @@ SHUResult ECSKey_SetForTool(const char *scope, const char *key, const ECSValue *
 
 SHUResult ECSKey_ListFunctions(ECSValue *retList)
 {
-    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
     ECSILog_CheckMainThread(SHUResult_ErrAssertion);
+    ECSILog_Check(retList != nullptr, SHUResult_ErrAssertion);
     return ECSIServices_ListBindable(retList);
 }
 

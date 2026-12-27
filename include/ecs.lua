@@ -339,7 +339,7 @@ function Panel:showTooltip(x, y, height, text, keys) end
 function Panel:hideTooltip() end
 
 ---The picture a panel draws into: a handle of type ecs.surface, which a panel can pass to a service that draws. It is valid only while draw runs.
----A GPU surface is a texture that the gpu standard plugin draws into, with gpu.frame(surface); it has no pixels, so its methods raise an error.
+---A GPU surface is a texture that the gpu standard plugin draws into; it has no pixels, so its methods raise an error.
 ---@class ecs.Surface
 ---@field width integer
 ---@field height integer
@@ -463,6 +463,7 @@ function Popup:setItems(items) end
 ---@field ctrl boolean
 ---@field alt boolean
 ---@field super boolean
+---@field altGr boolean AltGr, which is part of no key combination: a key pressed with it is text.
 ---@field x? number For pointer, wheel, dragOver and drop events.
 ---@field y? number For pointer, wheel, dragOver and drop events.
 ---@field button? integer For pointerDown and pointerUp.
@@ -1260,7 +1261,6 @@ function ecs.dialog.showMessage(title, message, buttons) end
 ---@field [string] any
 ---@field keys? ecs.Keys Keys for every tool.
 ---@field plugins? string[] Plugins that every tool loads.
----@field tools? table<string, table<string, any>> Settings for one tool, by its app id.
 ---@field themes? table<string, table<string, any>> Values of settings for each theme, by its name, "dark" or "light", which add to the core's.
 
 -- utf8, which plugins have from lua-compat-5.3 as Lua 5.3 has it, and LuaJIT lacks (DESIGN 9.6)

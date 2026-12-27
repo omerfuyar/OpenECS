@@ -125,6 +125,7 @@ User data lives under a single **OpenECS folder**: `~/.local/share/OpenECS/` on 
 | User presets          | `presets/`                     |
 | User plugins          | `plugins/`                     |
 | Log file              | `OpenECS.log`                  |
+| When tools were used  | `opened.lua`                   |
 | Per-tool folder       | `tools/<tool id>/`             |
 | Per-tool settings     | `tools/<tool id>/settings.lua` |
 | Per-tool last session | `tools/<tool id>/session.lua`  |

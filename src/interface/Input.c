@@ -1346,9 +1346,13 @@ static bool ECSIInput_HandleEvent(const SDL_Event *event)
         ECSIInput_FocusWindow(event->window.windowID);
         break;
 
-    // another window has the keyboard now, so it needs the pointer
+    // another window has the keyboard now, so it needs the pointer; when the pointer is locked in another window of the tool, that one got the keyboard and keeps it
     case SDL_EVENT_WINDOW_FOCUS_LOST:
-        ECSIInput_EndLock();
+        if (INPUT.lockPanel != nullptr && ECSIWindow_FindByID(event->window.windowID) == ECSIWindow_FindByPanel(INPUT.lockPanel))
+        {
+            ECSIInput_EndLock();
+        }
+
         break;
 
     case SDL_EVENT_WINDOW_RESIZED:
