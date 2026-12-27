@@ -108,7 +108,7 @@ Plugins talk only to the plugin API (2.2). They never receive an SDL, Lua, Clay 
 ### 0.6 Principles
 
 1. **Shallow core.** The core provides mechanisms. Plugins and settings decide what is shown and what keys do. Nothing domain-specific goes into the core.
-2. **Everything is available from Lua.** Lua can do everything that C can.
+2. **Everything is available from Lua.** What a plugin in C can do, one in Lua can do too, with the same function or with what stands on it. The functions that work on raw memory, on another thread or on the GPU itself are C's alone, and Lua does their work with a surface's functions and draw, with workers, and with gpu (11.5).
 3. **Plain functions.** Actions are plain functions that code calls directly. Settings and presets refer to them by their service name. There is no separate command system.
 4. **Calls are written out.** Code says what it calls and when. No function registers or calls other functions unseen: a panel's code calls what draws it, hands its events on and frees its state, each in its own line.
 5. **One front door.** Plugins reach the core only through the plugin API. The core checks its rules when something is used, not only when it is registered.
