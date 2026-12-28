@@ -27,9 +27,9 @@ static struct
     {
         char *key; // the type's own copy of its name
         ECSIPanelType *value;
-    } *types;         // stb_ds hash map; panels point to the types, so each type is allocated on its own
-    ECSPanel *closed; // stb_ds array
-    u32 nextPanelID;
+    } *types;            // stb_ds hash map; panels point to the types, so each type is allocated on its own
+    ECSPanel *closed;    // stb_ds array
+    u32 lastPanelID;     // the highest id so far
     ECSIAskFunction Ask; // asks about unsaved work; Input gives it
     ECSIDrawing drawing; // the pixels surface that a panel draws into now
     f32 scale;           // ecs.scale: the pixels of a layout unit of panels and popups
@@ -319,7 +319,7 @@ void ECSIPanels_ShowCursor(ECSCursor cursor)
     }
 }
 
-SHUResult ECSIPanel_Create(ECSPanel *retPanel, const char *typeName, const ECSValue *savedState, u32 stateVersion)
+SHUResult ECSIPanel_Create(ECSPanel *retPanel, const char *typeName, const ECSValue *savedState, u32 stateVersion, u32 id)
 {
     SDL_assert(retPanel != nullptr);
     SDL_assert(typeName != nullptr);
@@ -346,7 +346,9 @@ SHUResult ECSIPanel_Create(ECSPanel *retPanel, const char *typeName, const ECSVa
         SHU_ReturnResult(ECSValue_Copy(panel->savedState, savedState), ECSIPanel_Destroy(&panel););
     }
 
-    panel->id = ++PANELS.nextPanelID;
+    // the type may keep things by the panel's id while it creates the panel, so the id is set first and never changes
+    ECSIPanels_ReserveIDs(id);
+    panel->id = id != 0 ? id : ++PANELS.lastPanelID;
     panel->stateVersion = stateVersion;
     panel->needsDraw = true;
 
@@ -441,15 +443,9 @@ void ECSIPanels_DestroyClosed(void)
     arrfree(PANELS.closed);
 }
 
-void ECSIPanel_SetID(ECSPanel panel, u32 id)
+void ECSIPanels_ReserveIDs(u32 id)
 {
-    SDL_assert(panel != nullptr);
-
-    if (id != 0)
-    {
-        panel->id = id;
-        PANELS.nextPanelID = SDL_max(PANELS.nextPanelID, id);
-    }
+    PANELS.lastPanelID = SDL_max(PANELS.lastPanelID, id);
 }
 
 SHUResult ECSIPanel_Save(ECSPanel panel, ECSValue *retSaved)

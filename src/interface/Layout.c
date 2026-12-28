@@ -2342,7 +2342,7 @@ void ECSILayout_Reopen(void)
     const ECSValue *state = ECSValue_GetTableField(closed.saved, "state");
     ECSPanel panel = nullptr;
 
-    if (ECSIPanel_Create(&panel, ECSValue_GetString(ECSValue_GetTableField(closed.saved, "type"), ""), state, version >= 0 && version <= SDL_MAX_UINT32 ? (u32)version : 0) ||
+    if (ECSIPanel_Create(&panel, ECSValue_GetString(ECSValue_GetTableField(closed.saved, "type"), ""), state, version >= 0 && version <= SDL_MAX_UINT32 ? (u32)version : 0, 0) ||
         ECSILayout_Add(workspace, group, panel, ECSIZone_Center))
     {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Out of memory while reopening a panel.");
@@ -2558,7 +2558,7 @@ SHUResult ECSLayout_Open(ECSPlugin plugin, ECSPanel *retPanel, const char *type,
     }
 
     ECSPanel panel = nullptr;
-    SHU_ReturnResult(ECSIPanel_Create(&panel, type, state, state == nullptr ? 0 : ECSIPanels_GetStateVersion(type)));
+    SHU_ReturnResult(ECSIPanel_Create(&panel, type, state, state == nullptr ? 0 : ECSIPanels_GetStateVersion(type), 0));
     SHU_ReturnResult(ECSILayout_Add(workspace, group, panel, ECSILayout_ConvertZone(zone)), ECSIPanel_Destroy(&panel););
     ECSIPanel_Emit("ecs.panelOpened", panel);
     *retPanel = panel;

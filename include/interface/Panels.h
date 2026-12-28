@@ -152,8 +152,13 @@ void ECSIPanels_Terminate(void);
 /// @param typeName Name of the panel's type.
 /// @param savedState Saved state to create the panel from, or nullptr for a new panel. The panel keeps a copy.
 /// @param stateVersion Version of the saved state.
+/// @param id The id that a saved session names for it, which no other panel has, or 0 for a new one.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
-SHUWUR SHUResult ECSIPanel_Create(ECSPanel *retPanel, const char *typeName, const ECSValue *savedState, u32 stateVersion);
+SHUWUR SHUResult ECSIPanel_Create(ECSPanel *retPanel, const char *typeName, const ECSValue *savedState, u32 stateVersion, u32 id);
+
+/// @brief Makes every new id from now on higher than an id, so a new panel does not take one that a saved session names for a later panel.
+/// @param id The highest id that the session names.
+void ECSIPanels_ReserveIDs(u32 id);
 
 /// @brief Destroys a panel at once and sets the handle to nullptr. Use ECSIPanel_Close for a panel that may still have queued events.
 /// @param panel Panel to destroy.
@@ -169,11 +174,6 @@ void ECSIPanel_Close(ECSPanel *panel);
 
 /// @brief Destroys the closed panels. Call it after the queued events are delivered, so no handler meets a destroyed panel.
 void ECSIPanels_DestroyClosed(void);
-
-/// @brief Gives a panel the id it had in a saved session. Later panels get higher ids.
-/// @param panel The panel.
-/// @param id The saved id. 0 keeps the panel's new id.
-void ECSIPanel_SetID(ECSPanel panel, u32 id);
 
 /// @brief Describes a panel for a session: its id, type, saved state and the state's version. A working panel saves its state through its type; a placeholder writes back the state it kept.
 /// @param panel The panel.
