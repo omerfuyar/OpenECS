@@ -1750,6 +1750,11 @@ bool ECSIPlugin_Leave(ECSICallback *callback)
     return true;
 }
 
+ECSPlugin ECSIPlugin_GetRunning(void)
+{
+    return PLUGINS_THREAD.callback == nullptr ? nullptr : PLUGINS_THREAD.callback->plugin;
+}
+
 /// @brief Logs a misuse in the name of the plugin whose callback runs on this thread, with the Lua stack trace when Lua made the call, and charges it to that callback.
 static void ECSIPlugin_ReportMisuse(ECSPlugin checker, const char *message, lua_State *caller)
 {
