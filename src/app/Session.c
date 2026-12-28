@@ -114,7 +114,9 @@ typedef struct ECSISessionReader
     i64 focusID;                          // of the workspace being read
     ECSPanel focus;
     ECSINode *maximized;
-    bool valid; // while the file is checked: no problem is found yet
+    bool newIDs; // the panels get new ids, not those that the file names
+    u32 *ids;    // the ids that the file's panels have so far
+    bool valid;  // while the file is checked: no problem is found yet
 } ECSISessionReader;
 
 /// @brief Reports a problem at the part of the file being read.
@@ -382,23 +384,63 @@ static f32 ECSISession_GetNumber(const ECSValue *node, const char *name, f32 fal
     return (f32)ECSValue_GetNumber(ECSValue_GetTableField(node, name), fallback);
 }
 
-/// @brief Gives the id that a file names for a panel, or 0, which keeps the panel's new id, when the file names none, one that another panel has,
-/// or one too large for the ids after it. A refused id is reported.
-static u32 ECSISession_CheckPanelID(i64 id)
+/// @brief Gets the id that a file names for a panel, or 0 when it names none.
+static i64 ECSISession_GetPanelID(const ECSValue *saved)
 {
-    if (id == 0)
+    return ECSValue_GetInteger(ECSValue_GetTableField(saved, "id"), 0);
+}
+
+/// @brief Whether a panel can have an id: a positive one, with room for the ids after it.
+static bool ECSISession_IsPanelID(i64 id)
+{
+    return id > 0 && id < SDL_MAX_UINT32;
+}
+
+/// @brief Finds the highest id that a file names for the panels of a layout node, or 0.
+static u32 ECSISession_FindLastID(const ECSValue *node)
+{
+    const ECSValue *panels = ECSValue_GetTableField(node, "panels");
+    u32 last = 0;
+
+    for (usz i = 0; i < ECSValue_GetListCount(panels); i++)
+    {
+        i64 id = ECSISession_GetPanelID(ECSValue_GetListItem(panels, i));
+        last = ECSISession_IsPanelID(id) ? SDL_max(last, (u32)id) : last;
+    }
+
+    for (usz i = 0; panels == nullptr && i < ECSValue_GetListCount(node); i++)
+    {
+        u32 child = ECSISession_FindLastID(ECSValue_GetListItem(node, i));
+        last = SDL_max(last, child);
+    }
+
+    return last;
+}
+
+/// @brief Gives a panel the id that its file names, or 0, a new id, when the file names none, one that an earlier panel of the file has, or one that
+/// no panel can have. A refused id is reported.
+static u32 ECSISession_TakePanelID(ECSISessionReader *reader, i64 id)
+{
+    if (id == 0 || reader->newIDs)
     {
         return 0;
     }
 
-    bool taken = id < 0 || id >= SDL_MAX_UINT32 || ECSLayout_FindPanel((u32)id) != nullptr;
+    bool refused = !ECSISession_IsPanelID(id);
 
-    if (taken)
+    for (usz i = 0; !refused && i < arrlenu(reader->ids); i++)
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The panel id %lld is taken or out of range, so the panel gets a new id.", (long long)id);
+        refused = reader->ids[i] == (u32)id;
     }
 
-    return taken ? 0 : (u32)id;
+    if (refused)
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The panel id %lld is taken or out of range, so the panel gets a new id.", (long long)id);
+        return 0;
+    }
+
+    arrput(reader->ids, (u32)id);
+    return (u32)id;
 }
 
 /// @brief Creates the panel that a table describes and adds it to a group.
@@ -408,14 +450,15 @@ static SHUResult ECSISession_ReadPanel(ECSISessionReader *reader, const ECSValue
 
     const ECSValue *state = ECSValue_GetTableField(saved, "state");
     i64 version = ECSValue_GetInteger(ECSValue_GetTableField(saved, "stateVersion"), 0);
-    i64 id = ECSValue_GetInteger(ECSValue_GetTableField(saved, "id"), 0);
+    i64 named = ECSISession_GetPanelID(saved);
+    u32 id = ECSISession_TakePanelID(reader, named);
     ECSPanel panel = nullptr;
 
-    SHU_ReturnResult(ECSIPanel_Create(&panel, type, state, version >= 0 && version <= SDL_MAX_UINT32 ? (u32)version : 0));
-    ECSIPanel_SetID(panel, ECSISession_CheckPanelID(id));
+    SHU_ReturnResult(ECSIPanel_Create(&panel, type, state, version >= 0 && version <= SDL_MAX_UINT32 ? (u32)version : 0, id));
     ECSILayout_GroupAdd(group, panel);
 
-    if (id != 0 && id == reader->focusID)
+    // the first panel of the id, as a second one gets another
+    if (named != 0 && named == reader->focusID && reader->focus == nullptr)
     {
         reader->focus = panel;
     }
@@ -534,19 +577,33 @@ static SHUResult ECSISession_ReadWorkspace(ECSISessionReader *reader, const ECSV
 }
 
 /// @brief Builds the workspaces of a checked preset or session.
-static SHUResult ECSISession_ReadWorkspaces(const char *path, const ECSValue *file)
+/// @param newIDs Whether the panels get new ids, not those that a session names.
+static SHUResult ECSISession_ReadWorkspaces(const char *path, const ECSValue *file, bool newIDs)
 {
-    ECSISessionReader reader = {.file = path, .path = "workspaces"};
+    ECSISessionReader reader = {.file = path, .path = "workspaces", .newIDs = newIDs};
     const ECSValue *workspaces = ECSValue_GetTableField(file, "workspaces");
+    SHUResult result = SHUResult_Ok;
 
-    for (usz i = 0; i < ECSValue_GetListCount(workspaces); i++)
+    // a panel without an id, such as one that the preset added since (DESIGN 13.5), may stand before the panel whose id is the next free one
+    for (usz i = 0; !newIDs && i < ECSValue_GetListCount(workspaces); i++)
+    {
+        const ECSValue *windows = ECSValue_GetTableField(ECSValue_GetListItem(workspaces, i), "windows");
+
+        for (usz j = 0; j < ECSValue_GetListCount(windows); j++)
+        {
+            ECSIPanels_ReserveIDs(ECSISession_FindLastID(ECSValue_GetListItem(windows, j)));
+        }
+    }
+
+    for (usz i = 0; !result && i < ECSValue_GetListCount(workspaces); i++)
     {
         usz length = ECSISession_Enter(&reader, nullptr, i);
-        SHU_ReturnResult(ECSISession_ReadWorkspace(&reader, ECSValue_GetListItem(workspaces, i)));
+        result = ECSISession_ReadWorkspace(&reader, ECSValue_GetListItem(workspaces, i));
         ECSISession_Leave(&reader, length);
     }
 
-    return SHUResult_Ok;
+    arrfree(reader.ids);
+    return result;
 }
 
 /// @brief Gets the position of the workspace a preset or session shows first, starting at 0.
@@ -582,7 +639,8 @@ static void ECSISession_ResetBound(void)
 
     ECSILayout_Clear();
 
-    if (ECSISession_ReadWorkspaces(SESSION.origin, info.file))
+    // new ids, as the news of the closed panels, which name them by id, reaches the plugins after the new panels are there
+    if (ECSISession_ReadWorkspaces(SESSION.origin, info.file, true))
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The layout cannot be built again from '%s'.", SESSION.origin);
     }
@@ -1314,7 +1372,7 @@ SHUResult ECSISession_Apply(const char *path, const ECSIPresetInfo *info)
         return SHUResult_Ok;
     }
 
-    SHU_ReturnResult(ECSISession_ReadWorkspaces(path, info->file));
+    SHU_ReturnResult(ECSISession_ReadWorkspaces(path, info->file, false));
     ECSILayout_ShowFirst(ECSISession_GetCurrentWorkspace(info->file));
     return SHUResult_Ok;
 }

@@ -234,7 +234,7 @@ After every operation:
 - A split with one child is replaced by that child.
 - A split inside a split of the same direction is merged into it. Its children share its place in proportion to their shares. A fixed-size split is not merged, so its children's shares keep their meaning.
 - An empty group is removed.
-- Node and panel ids stay stable and unique within a session.
+- Node and panel ids stay stable and unique within a session. A panel has its id before its type creates it, the one that the session names (13.2) or a new one, and keeps it, so a plugin may keep what belongs to a panel by its id, also from `Create` on. No id is given again while the program runs.
 
 ### 6.3 Sizes
 
@@ -266,7 +266,7 @@ After every operation:
 ### 6.5 Operations
 
 - Besides dragging panels (6.7), maximizing and popping out (6.10), there are cycling tabs, reopening the last closed panel, and moving a panel to another workspace or to a new one.
-- `ecs.layout.reset` builds the layout again from the preset or session the tool started from, which is read again, a session with the keys of its preset's workspaces (13.5): it asks about unsaved work, closes every panel and opens the file's panels in every workspace.
+- `ecs.layout.reset` builds the layout again from the preset or session the tool started from, which is read again, a session with the keys of its preset's workspaces (13.5): it asks about unsaved work, closes every panel and opens the file's panels in every workspace, with new ids, as the news of the closed ones names them by theirs (8.4).
 - The core remembers the last `ecs.reopenLimit` closed panels with their type and saved state. `ecs.layout.reopen` opens the last one again next to a panel that stayed in its group, wherever that panel is now, or else in the focused group, and shows its workspace.
 - A workspace keeps its number, from 1 to 10, as i3's and Hyprland's do, and the numbers may have gaps: workspace 5 is there while 4 is not. `ecs.workspace.switch5` switches to workspace 5, and makes it, empty and named "Workspace 5", when no workspace has the number. A workspace left without panels goes once another is shown, so it is never out of reach: an empty one made by a switch goes again when the user switches away without putting a panel in it, and one whose last panel moved or closed goes as soon as it is not shown. The others keep their numbers, and their keys (7.8) stay with them.
 - `ecs.layout.moveToWorkspace1` to `ecs.layout.moveToWorkspace10` move the focused panel into that workspace's focused group, making the workspace, named after the panel's title, when no workspace has the number; the current workspace stays shown.

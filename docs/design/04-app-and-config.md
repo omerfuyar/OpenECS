@@ -145,7 +145,7 @@ return {
 - A layout node is a split (`split` plus its children) or a group (`panels`, and optionally `shown` and `locked`). A split's child has a fixed `size` in layout units or a `share`.
 - A workspace can have its own `keys`, a keys table (7.8).
 - A panel's saved state is its `state` field, and the state's version is `stateVersion`.
-- A panel's `id` that another panel has, or that is out of range, is reported, and the panel gets a new one.
+- A panel's `id` that an earlier panel of the file has, or that is out of range, is reported, and the panel gets a new one. A new id is higher than every one that the file names, so a panel without one, such as one that the preset added since (13.5), takes none of a later panel's.
 - Sessions also store each panel's `id`, each workspace's `focus` (a panel id), each group's `shown` panel and `maximized` mark, the `currentWorkspace`, `pluginState`: for each plugin's name, its `state` and `stateVersion`, and `preset`: the preset the session came from, by its name or its path (13.4).
 - `enabled` and `disabled` are lists of plugins' names, which enabling and disabling plugins write (9.10).
 - A plugin saves state of its own, apart from its panels', with the `SaveState` and `RestoreState` functions of its description (9.4). The state of a plugin that is not loaded stays in the session.
