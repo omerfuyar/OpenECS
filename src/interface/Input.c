@@ -450,6 +450,21 @@ static bool ECSIInput_DragFromPopup(const SDL_Event *event)
     }
 }
 
+/// @brief Closes the popup whose own window the system takes away, as a Wayland compositor may when another window gets the focus.
+/// @return true if the event's window is a popup's.
+static bool ECSIInput_DismissPopup(void)
+{
+    ECSPopup popup = ECSIPopupViews_GetEventPopup();
+
+    if (popup == nullptr)
+    {
+        return false;
+    }
+
+    ECSPopup_Close(&popup);
+    return true;
+}
+
 /// @brief Handles a pointer or key event for the popups: one under the pointer, or the one that got the press, gets it. A press outside every popup, while a menu
 /// is open, closes them and does nothing else.
 /// @return true if the popups used the event.
@@ -478,6 +493,9 @@ static bool ECSIInput_HandlePopups(const SDL_Event *event)
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         return ECSIInput_SendMenuKey(&event->key);
+
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        return ECSIInput_DismissPopup();
 
     default:
         return false;
@@ -870,6 +888,12 @@ static bool ECSIInput_ConfirmLocked(const ECSPanel *panels, usz count)
 /// @return false if the program quits.
 static bool ECSIInput_CloseWindow(SDL_WindowID windowID)
 {
+    // a window that is gone already, such as a popup's that closed since the system asked, is not the main one
+    if (SDL_GetWindowFromID(windowID) == nullptr)
+    {
+        return true;
+    }
+
     const ECSIOSWindow *osWindow = ECSIWindow_FindByID(windowID);
 
     if (osWindow == nullptr || osWindow == ECSIWindow_GetMain())
