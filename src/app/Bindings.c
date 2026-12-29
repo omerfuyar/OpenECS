@@ -3676,8 +3676,10 @@ SHUResult ECSIBindings_StartPlugin(ECSPlugin plugin, const char *folder, const c
         return SHUResult_ErrFile;
     }
 
-    // the plugin's environment has its own require, which gives the plugin's ecs table and modules; it reads other globals from the shared global table
+    // the plugin's environment has its own require, which gives the plugin's ecs table and modules; it reads other globals from the shared global table,
+    // and tells the services whose code a callback is
     lua_newtable(state);
+    ECSIServices_NoteEnvironment(state, plugin);
     ECSIBindings_PushEcs(state, plugin);
     lua_pushvalue(state, -2);
     lua_pushstring(state, folder);

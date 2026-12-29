@@ -241,6 +241,10 @@ void ECSIPlugin_Enter(ECSICallback *callback, ECSPlugin plugin, ECSPanel panel, 
 /// @return true if it misused a function.
 bool ECSIPlugin_Leave(ECSICallback *callback);
 
+/// @brief Gets the plugin whose callback runs on this thread.
+/// @return The plugin, or nullptr when no callback runs, or one of the core's own does.
+ECSPlugin ECSIPlugin_GetRunning(void);
+
 /// @brief Notes a misuse: logs it in the name of the plugin whose callback runs on this thread, with the Lua stack trace when Lua made the call, and charges it to that callback.
 /// @param checker The plugin whose check failed, or nullptr for the core.
 /// @param message What the check says.

@@ -120,7 +120,9 @@ typedef struct ECSIFunction
     ECSPlugin giver;      // a callback: the plugin that gave it, or nullptr if it is not known
     u32 generation;       // a callback that C gave to Lua: its giver's generation then; once the giver's differs, its code is gone and nothing runs
     bool inert;           // a callback whose giver was removed: C may still call it, and nothing runs
+    bool kept;            // a callback that its function keeps, so it is called later, from any plugin's code
     int lua;              // registry reference of the Lua function, or LUA_NOREF for a C function
+    int guarding;         // registry reference of what Lua code calls for a Lua function that keeps callbacks, which guards them (DESIGN 10.4), or LUA_NOREF until it is asked for
     bool direct;          // a core function that runs no Lua, which Lua calls through the FFI, as a handle's method
     int anchors;          // registry reference of a table that keeps the strings and buffers a Lua function last gave C
     ECSValue *result;     // the value a Lua function last returned to C, or nullptr
@@ -139,6 +141,9 @@ SHUWUR SHUResult ECSIServices_Initialize(void);
 /// @param result The function's result, not SHUResult_Ok.
 /// @param format printf-style format of the misuse, as lua_pushfstring takes it, for a result that the function did not note.
 [[noreturn]] void ECSIServices_Raise(lua_State *state, SHUResult result, const char *format, ...);
+
+/// @brief Notes the environment of a plugin's Lua code, the table on the top of the stack, which stays there: it tells whose code a callback is (DESIGN 9.6).
+void ECSIServices_NoteEnvironment(lua_State *state, ECSPlugin plugin);
 
 /// @brief Declares the services' setting, ecs.logServiceErrors, once settings are read.
 /// @return SHUResult_Ok, or the error of the declaration.
