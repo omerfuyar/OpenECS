@@ -936,7 +936,7 @@ static void Shuild_OpenECS(void)
         else
         {
             // SDL's and SDL_ttf's, and the Start menu's shortcuts and "Open with" of --install, and the app id of the taskbar (DESIGN 13.9)
-            SHU_ModuleLinkLibraries("user32", "gdi32", "winmm", "imm32", "ole32", "oleaut32", "version", "uuid", "setupapi", "shell32", "advapi32", "usp10", "rpcrt4");
+            SHU_ModuleLinkLibraries("user32", "gdi32", "dwmapi", "winmm", "imm32", "ole32", "oleaut32", "version", "uuid", "setupapi", "shell32", "advapi32", "usp10", "rpcrt4");
         }
     }
 

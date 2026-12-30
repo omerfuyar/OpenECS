@@ -1194,6 +1194,13 @@ function ecs.dialog.show(desc, done) end
 ---@return string? message Why it cannot be shown.
 function ecs.dialog.showMessage(title, message, buttons) end
 
+---Lets the user pick a colour from anywhere on the screen with the next click, also from another program's window. Where the desktop allows no program to do that, the user picks from the tool's own windows.
+---It does not wait: done gets the answer later.
+---@param done fun(color: string?) Gets the colour on the main thread, as "#RRGGBB", or nil if the user cancelled, another pick began, or the plugin's code stops meanwhile.
+---@return true|nil ok true if the user can pick.
+---@return string? message Why not.
+function ecs.dialog.pickColor(done) end
+
 -- Files: the shapes of manifests, presets, sessions and settings files, for editors. Write ---@type ecs.Manifest, for example, above the file's return.
 
 ---A plugin's manifest.lua.

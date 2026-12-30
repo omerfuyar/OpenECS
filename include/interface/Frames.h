@@ -28,8 +28,12 @@ void ECSIFrames_Render(u64 nowTicks);
 /// @brief Draws every shown OS window, so what each keeps of its last frame, such as the parts of its title bar, is what it shows now; for tests.
 void ECSIFrames_RenderAll(void);
 
-/// @brief Draws and presents the OS window that shows a message dialog, from the panels' last pixels: no panel draws while a dialog waits.
+/// @brief Draws and presents the OS windows that changed while the core waits for the user, such as the one that shows a message dialog, from the panels' last pixels: no panel draws meanwhile.
 void ECSIFrames_RenderDialog(void);
+
+/// @brief Reads what an OS window shows, from the panels' last pixels and without popups, while the core waits for the user.
+/// @return The picture, to destroy with SDL_DestroySurface, or nullptr if it cannot be read.
+SDL_Surface *ECSIFrames_ReadWindow(ECSIOSWindow *osWindow);
 
 /// @brief Finds an OS window of the current workspace by its number, for tests. A root made since the last frame gets its window first.
 /// @param number The number, as ECSIWindow_FindByNumber counts them.

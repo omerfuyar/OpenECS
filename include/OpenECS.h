@@ -659,6 +659,11 @@ typedef struct ECSDialogFilter
 /// @param count Number of paths.
 typedef void (*ECSDialogDoneFunction)(void *data, const char *const *files, usz count);
 
+/// @brief Gets the colour that the user picked, on the main thread.
+/// @param data The data given with the pick.
+/// @param color The colour, opaque, valid during the call, or nullptr if the user cancelled, another pick began, or the plugin's code stops meanwhile.
+typedef void (*ECSDialogColorFunction)(void *data, const ECSColor *color);
+
 /// @brief Describes a file dialog. Passed to ECSDialog_Show.
 typedef struct ECSDialogDesc
 {
@@ -1460,6 +1465,15 @@ OPENECS_EXPORT SHUWUR SHUResult ECSDialog_Show(ECSPlugin plugin, const ECSDialog
 /// @return SHUResult_Ok, SHUResult_ErrPrivileges in a headless run, which shows no dialogs, or SHUResult_ErrInternal if it cannot be shown, such as while another dialog waits.
 /// @lua ecs.dialog.showMessage
 OPENECS_EXPORT SHUWUR SHUResult ECSDialog_ShowMessage(const char *title, const char *message, const char *const *buttons, usz buttonCount, usz *retButton);
+
+/// @brief Lets the user pick a colour from anywhere on the screen, also from another program's window, with the next click. Where the desktop allows no program to do that, the user picks from the
+/// tool's own windows. It does not wait: Done gets the answer later. Main thread only.
+/// @param plugin The plugin that asks.
+/// @param Done Gets the colour. It runs once for each call.
+/// @param data Passed to Done.
+/// @return SHUResult_Ok, SHUResult_ErrPrivileges in a headless run, which shows no windows, SHUResult_ErrInternal while the plugin's code stops, or SHUResult_ErrAllocation.
+/// @lua ecs.dialog.pickColor
+OPENECS_EXPORT SHUWUR SHUResult ECSDialog_PickColor(ECSPlugin plugin, ECSDialogColorFunction Done, void *data);
 
 /// @brief Declares a named event that a plugin emits. Main thread only.
 /// @param plugin The plugin that emits the event.

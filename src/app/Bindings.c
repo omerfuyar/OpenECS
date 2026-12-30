@@ -1314,12 +1314,24 @@ static const luaL_Reg OPENECS_BINDINGS_PATH[] = {
 /// @brief Names of the dialog types in Lua, in the order of ECSDialogType.
 static const char *const OPENECS_BINDINGS_DIALOG_TYPES[] = {"openFile", "saveFile", "openFolder", nullptr};
 
-/// @brief A Lua function waiting for a file dialog's answer.
+/// @brief A Lua function waiting for the answer of a file dialog, or for a colour that the user picks.
 typedef struct ECSILuaDialog
 {
     ECSPlugin plugin;
     int function; // registry reference
 } ECSILuaDialog;
+
+/// @brief Calls a waiting function, which is below its argument on the stack, and frees what waited.
+static void ECSIBindings_AnswerDialog(lua_State *state, ECSILuaDialog *dialog)
+{
+    if (ECSILua_Call(state, 1, 0))
+    {
+        ECSIBindings_ReportError(state, dialog->plugin);
+    }
+
+    luaL_unref(state, LUA_REGISTRYINDEX, dialog->function);
+    SDL_free(dialog);
+}
 
 static void ECSIBindings_DialogDone(void *data, const char *const *files, usz count)
 {
@@ -1343,13 +1355,28 @@ static void ECSIBindings_DialogDone(void *data, const char *const *files, usz co
         }
     }
 
-    if (ECSILua_Call(state, 1, 0))
+    ECSIBindings_AnswerDialog(state, dialog);
+}
+
+static void ECSIBindings_ColorDone(void *data, const ECSColor *color)
+{
+    ECSILuaDialog *dialog = data;
+    lua_State *state = ECSILua_GetState();
+    char text[OPENECS_COLOR_TEXT_SIZE];
+    lua_rawgeti(state, LUA_REGISTRYINDEX, dialog->function);
+
+    if (color == nullptr)
     {
-        ECSIBindings_ReportError(state, dialog->plugin);
+        lua_pushnil(state);
+    }
+    else
+    {
+        // as "#RRGGBB", since a picked colour is opaque
+        ECSIColor_Format(*color, text);
+        lua_pushlstring(state, text, sizeof("#RRGGBB") - 1);
     }
 
-    luaL_unref(state, LUA_REGISTRYINDEX, dialog->function);
-    SDL_free(dialog);
+    ECSIBindings_AnswerDialog(state, dialog);
 }
 
 /// @brief ecs.dialog.show({ type, filters = { { name, pattern } }, location, many }, function(files) end)
@@ -1450,9 +1477,39 @@ static int ECSIBindings_DialogShowMessage(lua_State *state)
     return 1;
 }
 
+/// @brief ecs.dialog.pickColor(function(color) end) gives true, or nil and why.
+static int ECSIBindings_DialogPickColor(lua_State *state)
+{
+    ECSILua_CheckType(state, 1, LUA_TFUNCTION);
+    ECSILuaDialog *dialog = SDL_malloc(sizeof(ECSILuaDialog));
+
+    if (dialog == nullptr)
+    {
+        return luaL_error(state, "out of memory");
+    }
+
+    lua_pushvalue(state, 1);
+    dialog->function = luaL_ref(state, LUA_REGISTRYINDEX);
+    dialog->plugin = ECSIBindings_GetPlugin(state);
+    SHUResult result = ECSDialog_PickColor(dialog->plugin, ECSIBindings_ColorDone, dialog);
+
+    if (result)
+    {
+        luaL_unref(state, LUA_REGISTRYINDEX, dialog->function);
+        SDL_free(dialog);
+        lua_pushnil(state);
+        lua_pushfstring(state, "no colour can be picked (%s)", ECSIBindings_GetOpenFailure(result));
+        return 2;
+    }
+
+    lua_pushboolean(state, true);
+    return 1;
+}
+
 static const luaL_Reg OPENECS_BINDINGS_DIALOG[] = {
     {"show", ECSIBindings_DialogShow},
     {"showMessage", ECSIBindings_DialogShowMessage},
+    {"pickColor", ECSIBindings_DialogPickColor},
     {nullptr, nullptr},
 };
 

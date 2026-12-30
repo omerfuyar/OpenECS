@@ -18,6 +18,15 @@ typedef struct ECSIFileDialogView
     bool many;
 } ECSIFileDialogView;
 
+/// @brief Something of the core's that waits for the user in place of the main loop, such as a message dialog (DESIGN 7.7).
+typedef struct ECSIDialogWaiter
+{
+    const char *title;                                 // names it in the log
+    void (*Draw)(void *data);                          // draws and presents what shows, before each wait for events
+    bool (*Event)(void *data, const SDL_Event *event); // handles an event; true once the user has answered
+    void *data;                                        // passed to the functions
+} ECSIDialogWaiter;
+
 /// @brief Lets Panels ask about unsaved work with a message dialog.
 void ECSIDialogs_Initialize(void);
 
@@ -34,6 +43,19 @@ void ECSIDialogs_StopPlugin(ECSPlugin plugin);
 /// @param desc Description of the dialog.
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIDialogs_Show(ECSPlugin plugin, const ECSDialogDesc *desc);
+
+/// @brief Waits until the user answers. No plugin code runs meanwhile, but a running test goes on, so it can answer.
+/// @return false when a running test cannot answer.
+SHUWUR bool ECSIDialogs_WaitForUser(const ECSIDialogWaiter *waiter);
+
+/// @brief Keeps an event that came while the core waits for the user: the main loop gets it after the answer.
+void ECSIDialogs_KeepEvent(const SDL_Event *event);
+
+/// @brief Keeps an event as ECSIDialogs_KeepEvent does if the main loop needs it whatever the user answers: one of the OS windows, such as a resize, and of the system's theme and keyboard layout.
+void ECSIDialogs_KeepWindowEvent(const SDL_Event *event);
+
+/// @brief Tells whether a running test answers the dialogs, so none reaches the system.
+bool ECSIDialogs_HasTest(void);
 
 /// @brief Moves a running test on while a message dialog waits, so the test can read and answer it.
 /// @return false when the test cannot answer: it has ended, or the dialog opened while the test's own code runs.
