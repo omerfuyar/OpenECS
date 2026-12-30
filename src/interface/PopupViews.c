@@ -327,6 +327,11 @@ void ECSIPopupViews_SetEventWindow(SDL_WindowID id)
     }
 }
 
+ECSPopup ECSIPopupViews_GetEventPopup(void)
+{
+    return POPUPVIEWS.eventPopup;
+}
+
 void ECSIPopupViews_EventToWindow(f32 *x, f32 *y)
 {
     SDL_assert(x != nullptr && y != nullptr);

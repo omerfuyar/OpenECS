@@ -28,6 +28,7 @@ typedef struct ECSIDialog
 static struct
 {
     const ECSIDialogView *dialog;    // the message dialog that waits for an answer, or nullptr
+    SDL_Event *kept;                 // stb_ds array of the events that the main loop gets after the user's answer
     ECSIDialogStepFunction TestStep; // a running test's step while a dialog waits, or nullptr
     ECSIDialogWaitFunction TestWait;
     ECSIDialog **open;    // stb_ds array of the file dialogs without an answer, the oldest first
@@ -327,14 +328,21 @@ static i32 ECSIDialogs_Key(ECSIDialogView *dialog, const SDL_KeyboardEvent *key)
     return -1;
 }
 
-/// @brief Handles an event while a message dialog waits.
-/// @param window The SDL id of the dialog's OS window.
-/// @param pressedButton The button the left button was pressed on, or -1; a click is a press and a release on the same button.
-/// @param keptEvents stb_ds array of the events of the OS windows, such as resizes, and of the system's theme and keyboard layout, which the main loop gets after the answer; the
-/// rest of the input is for the dialog only, so it is dropped.
-/// @return The pressed button, or -1 while the dialog waits.
-static i32 ECSIDialogs_Event(ECSIDialogView *dialog, const SDL_Event *event, SDL_WindowID window, i32 *pressedButton, SDL_Event **keptEvents)
+/// @brief A message dialog that waits for its answer.
+typedef struct ECSIDialogQuestion
 {
+    ECSIDialogView view;
+    SDL_WindowID window; // the dialog's OS window
+    i32 pressed;         // the button the left button was pressed on, or -1; a click is a press and a release on the same button
+    i32 answer;          // the button that answered, or -1 while the dialog waits
+} ECSIDialogQuestion;
+
+/// @brief Finds the button that an event presses. The main loop gets the events of the OS windows after the answer; the rest of the input is for the dialog only, so it is dropped.
+/// @return The pressed button, or -1 while the dialog waits.
+static i32 ECSIDialogs_ButtonOf(ECSIDialogQuestion *question, const SDL_Event *event)
+{
+    ECSIDialogView *dialog = &question->view;
+    SDL_WindowID window = question->window;
     i32 last = (i32)dialog->count - 1;
 
     switch (event->type)
@@ -347,14 +355,14 @@ static i32 ECSIDialogs_Event(ECSIDialogView *dialog, const SDL_Event *event, SDL
         return -1;
 
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        *pressedButton = event->button.windowID == window && event->button.button == SDL_BUTTON_LEFT ? ECSIDialogViews_ButtonAt(event->button.x, event->button.y) : -1;
+        question->pressed = event->button.windowID == window && event->button.button == SDL_BUTTON_LEFT ? ECSIDialogViews_ButtonAt(event->button.x, event->button.y) : -1;
         return -1;
 
     case SDL_EVENT_MOUSE_BUTTON_UP:
     {
-        bool click = event->button.windowID == window && event->button.button == SDL_BUTTON_LEFT && *pressedButton >= 0 && ECSIDialogViews_ButtonAt(event->button.x, event->button.y) == *pressedButton;
-        i32 button = click ? *pressedButton : -1;
-        *pressedButton = -1;
+        bool click = event->button.windowID == window && event->button.button == SDL_BUTTON_LEFT && question->pressed >= 0 && ECSIDialogViews_ButtonAt(event->button.x, event->button.y) == question->pressed;
+        i32 button = click ? question->pressed : -1;
+        question->pressed = -1;
         return button;
     }
 
@@ -365,19 +373,89 @@ static i32 ECSIDialogs_Event(ECSIDialogView *dialog, const SDL_Event *event, SDL
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         return event->window.windowID == window ? last : -1;
 
-    case SDL_EVENT_SYSTEM_THEME_CHANGED:
-    case SDL_EVENT_KEYMAP_CHANGED:
-        arrput(*keptEvents, *event);
-        return -1;
-
     default:
-        if (event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST)
-        {
-            arrput(*keptEvents, *event);
-        }
-
+        ECSIDialogs_KeepWindowEvent(event);
         return -1;
     }
+}
+
+/// @brief Handles an event while a message dialog waits, for ECSIDialogs_WaitForUser.
+static bool ECSIDialogs_Event(void *data, const SDL_Event *event)
+{
+    ECSIDialogQuestion *question = data;
+    question->answer = ECSIDialogs_ButtonOf(question, event);
+    return question->answer >= 0;
+}
+
+/// @brief Draws the message dialog, for ECSIDialogs_WaitForUser.
+static void ECSIDialogs_Draw(void *data)
+{
+    (void)data;
+    ECSIFrames_RenderDialog();
+}
+
+void ECSIDialogs_KeepEvent(const SDL_Event *event)
+{
+    SDL_assert(event != nullptr);
+
+    arrput(DIALOGS.kept, *event);
+}
+
+void ECSIDialogs_KeepWindowEvent(const SDL_Event *event)
+{
+    SDL_assert(event != nullptr);
+
+    bool ofWindow = event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST;
+
+    if (ofWindow || event->type == SDL_EVENT_SYSTEM_THEME_CHANGED || event->type == SDL_EVENT_KEYMAP_CHANGED)
+    {
+        ECSIDialogs_KeepEvent(event);
+    }
+}
+
+bool ECSIDialogs_WaitForUser(const ECSIDialogWaiter *waiter)
+{
+    SDL_assert(waiter != nullptr && waiter->Draw != nullptr && waiter->Event != nullptr);
+
+    bool answered = false;
+    bool stepped = true;
+
+    while (!answered && stepped)
+    {
+        waiter->Draw(waiter->data);
+
+        // a running test goes on, so it can read a dialog with test.dialog and answer with keys or clicks
+        stepped = DIALOGS.TestStep == nullptr || DIALOGS.TestStep();
+
+        if (!stepped)
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The test cannot answer the dialog '%s', so it is cancelled.", waiter->title);
+            break;
+        }
+
+        // every waiting event is handled before the next step, as in the main loop: a wait without time stops at the end of SDL's poll cycle. What comes after the answer is the main loop's
+        SDL_Event event;
+        bool waiting = SDL_WaitEventTimeout(&event, DIALOGS.TestWait != nullptr ? DIALOGS.TestWait() : -1);
+
+        while (waiting)
+        {
+            answered = waiter->Event(waiter->data, &event);
+            waiting = !answered && SDL_PollEvent(&event);
+        }
+    }
+
+    for (usz i = 0; i < arrlenu(DIALOGS.kept); i++)
+    {
+        SDL_PushEvent(&DIALOGS.kept[i]);
+    }
+
+    arrfree(DIALOGS.kept);
+    return stepped;
+}
+
+bool ECSIDialogs_HasTest(void)
+{
+    return DIALOGS.TestStep != nullptr;
 }
 
 void ECSIDialogs_SetTest(ECSIDialogStepFunction Step, ECSIDialogWaitFunction Wait)
@@ -440,53 +518,28 @@ static i32 ECSIDialogs_Ask(const char *title, const char *message, const char *c
         return -1;
     }
 
-    ECSIDialogView dialog = {.title = title, .message = message, .buttons = buttons, .count = count, .hover = -1};
-    const ECSIOSWindow *osWindow = ECSIDialogViews_Show(&dialog);
+    ECSIDialogQuestion question = {.view = {.title = title, .message = message, .buttons = buttons, .count = count, .hover = -1}, .pressed = -1, .answer = -1};
+    const ECSIOSWindow *osWindow = ECSIDialogViews_Show(&question.view);
 
     if (osWindow == nullptr)
     {
         return -1;
     }
 
-    SDL_WindowID window = SDL_GetWindowID(osWindow->window);
+    question.window = SDL_GetWindowID(osWindow->window);
 
     // the core draws the dialog and waits here, as a system dialog would, but needs no other program: on Wayland, SDL's system dialogs need zenity, whose window a compositor may never show
-    DIALOGS.dialog = &dialog;
-    SDL_Event *keptEvents = nullptr; // stb_ds array of the events that the main loop gets after the answer
-    i32 answer = -1;
-    i32 pressedButton = -1;
+    DIALOGS.dialog = &question.view;
+    ECSIDialogWaiter waiter = {.title = title, .Draw = ECSIDialogs_Draw, .Event = ECSIDialogs_Event, .data = &question};
 
-    while (answer < 0)
+    if (!ECSIDialogs_WaitForUser(&waiter))
     {
-        ECSIFrames_RenderDialog();
-
-        // a running test goes on, so it can read the dialog with test.dialog and answer it with keys or clicks
-        if (DIALOGS.TestStep != nullptr && !DIALOGS.TestStep())
-        {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "The test cannot answer the dialog '%s', so it is answered with '%s'.", title, buttons[count - 1]);
-            answer = (i32)count - 1;
-            break;
-        }
-
-        // every waiting event is handled before the next step, as in the main loop: a wait without time stops at the end of SDL's poll cycle
-        SDL_Event event;
-
-        for (bool waiting = SDL_WaitEventTimeout(&event, DIALOGS.TestWait != nullptr ? DIALOGS.TestWait() : -1); waiting && answer < 0; waiting = SDL_PollEvent(&event))
-        {
-            answer = ECSIDialogs_Event(&dialog, &event, window, &pressedButton, &keptEvents);
-        }
+        question.answer = (i32)count - 1;
     }
 
     ECSIDialogViews_Hide();
     DIALOGS.dialog = nullptr;
-
-    for (usz i = 0; i < arrlenu(keptEvents); i++)
-    {
-        SDL_PushEvent(&keptEvents[i]);
-    }
-
-    arrfree(keptEvents);
-    return answer;
+    return question.answer;
 }
 
 SHUResult ECSDialog_ShowMessage(const char *title, const char *message, const char *const *buttons, usz buttonCount, usz *retButton)

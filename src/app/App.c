@@ -14,6 +14,7 @@
 #include "base/Sanitizers.h"
 #include "base/Timers.h"
 #include "interface/Clipboard.h"
+#include "interface/ColorPick.h"
 #include "interface/Dialogs.h"
 #include "interface/Frames.h"
 #include "interface/Gpu.h"
@@ -206,6 +207,7 @@ static void ECSIApp_StopPluginCode(ECSPlugin plugin)
     ECSITasks_ForgetPlugin(plugin);
     ECSIOffers_EndCallsOf(plugin);
     ECSIDialogs_StopPlugin(plugin);
+    ECSIColorPick_StopPlugin(plugin);
 }
 
 /// @brief Stops a failed or disabled plugin's code, then removes everything it registered: its panel types, functions, settings, timers, events,
@@ -1848,6 +1850,8 @@ int ECSIApp_Run(void)
             ECSIFrames_Render(SDL_GetTicksNS());
         }
 
+        // after the frame, so the user picks a colour of what the callback that asked for it left, such as without the menu it was chosen in
+        ECSIColorPick_Start();
         ECSIProfile_EndPass();
 
         // a session opened in this pass replaces the program once it stops, and a call ends the run with it
@@ -1876,6 +1880,7 @@ ECSIRestart ECSIApp_Stop(void)
 
     // popups close before their panels; panels are destroyed before the renderer that made their textures and before their types, handles' objects before their plugins shut down, and plugins before they are unloaded
     ECSIInput_Terminate();
+    ECSIColorPick_Terminate();
     ECSIDialogs_Terminate();
     ECSIClipboard_Terminate();
     ECSITooltips_Terminate();

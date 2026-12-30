@@ -71,6 +71,10 @@ bool ECSIPointer_Move(f32 x, f32 y);
 /// @brief Handles a release of the main button: a dragged panel or group lands where the pointer is.
 void ECSIPointer_Release(void);
 
+/// @brief Notes what of the core's own interface is under the pointer: a part of the title bar or a button of a card, and nothing while a panel is dragged.
+/// @param osWindow The OS window under the pointer, or nullptr when a menu or a popup is over it, or none is.
+void ECSIPointer_MoveOver(ECSIOSWindow *osWindow, f32 x, f32 y);
+
 /// @brief Notes that the pointer left the event window, so nothing in it stays under the pointer.
 void ECSIPointer_Leave(void);
 

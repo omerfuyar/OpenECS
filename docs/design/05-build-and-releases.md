@@ -106,6 +106,7 @@ Part of [OpenECS Design](../DESIGN.md). Principles and section map are in [DESIG
 - `match` leaves out fields that `expected` does not name, so a test checks only what it is about. A difference raises an error that names its path, such as `workspaces[1].windows[1].panels`.
 - A Lua error fails the test and logs it with its stack trace. So does a misuse (1.4) by any plugin that `misuses` did not take, while the test goes on to its end. When `run` returns, the program quits without asking about unsaved work.
 - While a message dialog waits (7.7), the test goes on, so it can read and answer the dialog. A dialog that the test's own step opens, as `call` can, cannot wait for the test, so it is answered with its last button, and so is one that waits when the test ends.
+- While the user picks a colour (7.7), the test goes on too: a `click` in one of the tool's windows takes the colour there, and Escape cancels.
 - The exit status is 0 when the test passes, and not 0 when it fails or cannot start.
 - OpenECS's build runs the tests with `-t`, `--test`: it builds with the examples, in Debug unless `-b` names another type, then runs every test in `bin/examples/`, or only the tests of the examples named after it, such as `-t c12_sketch`. It runs as many tests at once as the computer has processors, or as `-j`, `--jobs` names, up to 64. The tests of one example run one after another, in order, since they share the example's folder; those of different examples share nothing, as each uses its own files and its own network port. Each test's output goes to its own log, `tests/<example>/<test>.log` in the build's folder, such as `tests/c3_ui/test_c.log`. It prints `pass` or `FAIL` for each test, and fails when one fails. A test fails when the program fails, when its output has a sanitizer's report, `Sanitizer` or `runtime error:`, or when it runs longer than `-l`, `--limit` allows, 300 seconds unless it names another number, 0 for no limit: then it is stopped with all that it started, its process group on Linux and macOS and its job on Windows, so a test that hangs does not hold the checks until their own time runs out. The output of a test that fails is printed with the path of its log. The tests are printed in order, each once it and those before it have ended.
 - The checks (19.3) also run them on Wayland, in headless sways that tile the windows. There, popups and pop-out windows are windows of their own. Tests in one compositor would share its screen and its focus, so with the environment variable `TEST_DISPLAYS`, Wayland displays separated by spaces, each test that runs at once gets one of its own as its `WAYLAND_DISPLAY`: `test-wayland.sh` starts as many sways as tests run at once.
@@ -144,13 +145,14 @@ Part of [OpenECS Design](../DESIGN.md). Principles and section map are in [DESIG
 
 ## 18. Platform notes
 
-The core provides the clipboard (text and other typed data), drag and drop with other applications, file and message dialogs (7.6, 7.7, 7.9), and adds a tool to the system's application launcher, with the file types it opens (13.9). Plugins provide a tray icon and desktop notifications.
+The core provides the clipboard (text and other typed data), drag and drop with other applications, file and message dialogs, a colour picked from the screen (7.6, 7.7, 7.9), and adds a tool to the system's application launcher, with the file types it opens (13.9). Plugins provide a tray icon and desktop notifications.
 
 - OpenECS supports X11 and Wayland, through SDL3.
 - OpenECS runs on x86_64 and aarch64 processors (17.2).
 - On Wayland, a panel dropped outside its window lands where the pointer enters another of the program's windows, and its drop place is not marked there (6.10). The position of a new window cannot be chosen.
 - Some Wayland desktops draw no window frames; OpenECS draws its own (6.11).
 - Popups are positioned relative to their parent window, which Wayland supports.
+- On Linux, a colour is picked from the whole screen only where the desktop portal offers it, as GNOME's, KDE's and Hyprland's do; elsewhere, the user picks in the tool's windows (7.7). libdbus is loaded when the first colour is picked, and OpenECS runs without it.
 
 ## 19. Versions and releases
 

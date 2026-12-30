@@ -235,6 +235,7 @@ static void ECSIFrames_Compose(ECSIOSWindow *osWindow)
     ECSILayout_ForEachGroup(ECSIWindow_RootOf(osWindow), ECSIFrames_ShowGroup, osWindow->renderer);
     ECSIDrawing_Draw(osWindow);
     ECSIPopupViews_ShowIn(osWindow);
+    ECSIDialogViews_DrawLensIn(osWindow);
 }
 
 /// @brief Draws a frame of an OS window without presenting it. The layout is updated before.
@@ -278,10 +279,9 @@ static void ECSIFrames_Draw(u64 nowTicks, bool all)
     ECSIFrames_Sync();
     bool requested = ECSILayout_IsFrameRequested();
     ECSILayout_Update();
-    ECSIOSWindow *dialogWindow = nullptr;
 
-    // the popups are off the screen while a message dialog waits, also in the picture that a test takes then
-    if (ECSIDialogViews_Get(&dialogWindow) == nullptr)
+    // the popups are off the screen while the core waits for the user, also in the picture that a test takes then
+    if (!ECSIDialogViews_IsWaiting())
     {
         ECSIPopupViews_Update();
     }
@@ -362,10 +362,8 @@ static bool SDLCALL ECSIFrames_WatchLiveResize(void *data, SDL_Event *event)
         return true;
     }
 
-    ECSIOSWindow *dialogWindow = nullptr;
-
-    // a message dialog waits in its own loop, and draws only itself over the last frame
-    if (ECSIDialogViews_Get(&dialogWindow) != nullptr)
+    // the core waits for the user in a loop of its own, and draws only a dialog or a lens over the last frame
+    if (ECSIDialogViews_IsWaiting())
     {
         ECSIFrames_RenderDialog();
     }
@@ -490,18 +488,45 @@ void ECSIFrames_RenderAll(void)
 
 void ECSIFrames_RenderDialog(void)
 {
-    ECSIOSWindow *osWindow = nullptr;
-
-    if (ECSIDialogViews_Get(&osWindow) == nullptr || osWindow == nullptr)
+    if (!ECSIDialogViews_IsWaiting())
     {
         return;
     }
 
+    ECSIOSWindow *dialogWindow = nullptr;
+
+    if (ECSIDialogViews_Get(&dialogWindow) != nullptr && dialogWindow != nullptr)
+    {
+        dialogWindow->changed = true;
+    }
+
     // a popup, such as the one that asks, is above its OS window, so it would cover the dialog; an open one shows again at the first frame after the answer
+    ECSIPopups_HideAll();
+    usz count = 0;
+    ECSIOSWindow *const *windows = ECSIWindow_GetAll(&count);
+
+    for (usz i = 0; i < count; i++)
+    {
+        if (windows[i]->changed && ECSIWindow_IsShown(windows[i]))
+        {
+            ECSIWindow_ReadSize(windows[i]);
+            ECSIFrames_Compose(windows[i]);
+            SDL_RenderPresent(windows[i]->renderer);
+        }
+
+        windows[i]->changed = false;
+    }
+}
+
+SDL_Surface *ECSIFrames_ReadWindow(ECSIOSWindow *osWindow)
+{
+    SDL_assert(osWindow != nullptr);
+
     ECSIPopups_HideAll();
     ECSIWindow_ReadSize(osWindow);
     ECSIFrames_Compose(osWindow);
-    SDL_RenderPresent(osWindow->renderer);
+    osWindow->changed = true;
+    return SDL_RenderReadPixels(osWindow->renderer, nullptr);
 }
 
 ECSIOSWindow *ECSIFrames_FindWindow(usz number)

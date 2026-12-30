@@ -150,12 +150,14 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 |           | MenuViews   | How the core's menus show (6.8): their places, their rows, and the entry at a point.                                                                           |
 |           | Cards       | The buttons of the card in a panel's place (14.2).                                                                                                             |
 |           | Pointer     | What the pointer does with the core's own interface: dividers, tabs and grips, dragging them (6.3, 6.7), and locking it (4.6).                                 |
-|           | DialogViews | How a message dialog shows (7.7).                                                                                                                              |
+|           | DialogViews | How a message dialog shows, and the lens while the user picks a colour (7.7).                                                                                  |
 |           | Drawing     | The core's own interface, laid out and drawn (6.9). The only module that calls Clay.                                                                           |
 |           | Frames      | The frames (3.1): opening and closing the OS windows as the workspace's roots ask, drawing and presenting those that changed, and how long until the next one. |
 |           | Tooltips    | The tool's one tooltip, which the core draws for its own parts and for the plugins (4.7).                                                                      |
 |           | Clipboard   | Texts and typed data on the system's clipboard.                                                                                                                |
 |           | Dialogs     | The system's file dialogs, and the message dialogs that the core draws (7.7).                                                                                  |
+|           | Screen      | The system's own picker of a colour, and the pictures of the displays (7.7).                                                                                   |
+|           | ColorPick   | The colour that the user picks from the screen for a plugin (7.7).                                                                                             |
 |           | Menus       | The core's bindable functions, and the menus that offer them (6.8).                                                                                            |
 |           | Input       | SDL's input events, focus, pointer routing, key dispatch, the event of the prefix, text input.                                                                 |
 | app       | Session     | Reading presets and sessions, applying them, writing them.                                                                                                     |
@@ -192,7 +194,7 @@ In order: a module includes only the modules above it (1.5). The modules are in 
 
 1. Ask about unsaved work (4.5). The user may cancel.
 2. Save the session for the next start (13.4).
-3. Tell who asked for a file dialog that is still open that nothing was chosen (7.7). Destroy the panels, then the objects of handles (10.6).
+3. Tell who asked for a colour, or for a file dialog that is still open, that nothing was chosen (7.7). Destroy the panels, then the objects of handles (10.6).
 4. Stop the background work (3.3): running work finishes, waiting work is dropped, and their `done` functions run. Then the calls of offered functions that have not ended end with an error (10.12), and the objects of the handles that all these functions made are destroyed.
 5. Destroy the plugins in reverse load order: each plugin's `Destroy` function runs (9.4). Timers, events and the functions of other plugins still work then. Then the functions that the plugins' own threads sent to the main thread until then run (3.3, 9.4).
 6. Stop the Lua workers (3.4) and wait for their threads. Forget the handles that plugins made while they shut down, and free the services.

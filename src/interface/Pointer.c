@@ -584,14 +584,6 @@ static void ECSIPointer_PressGroup(const ECSINode *group, bool whole, f32 x, f32
     }
 }
 
-/// @brief Notes what is under the pointer in the event window: a part of the title bar or a button of a card, and nothing while a panel is dragged.
-static void ECSIPointer_Hover(ECSIOSWindow *osWindow, f32 x, f32 y)
-{
-    osWindow = POINTER.drag.panel == nullptr ? osWindow : nullptr;
-    ECSITitleBar_Hover(osWindow, x, y);
-    ECSICards_Hover(osWindow, x, y);
-}
-
 #pragma endregion Tabs and Grips
 
 #pragma endregion Source Only
@@ -732,7 +724,7 @@ bool ECSIPointer_Press(f32 x, f32 y)
 bool ECSIPointer_Move(f32 x, f32 y)
 {
     ECSIOSWindow *eventWindow = ECSIWindow_GetEventWindow();
-    ECSIPointer_Hover(eventWindow, x, y);
+    ECSIPointer_MoveOver(eventWindow, x, y);
 
     // a panel released outside its OS window lands where the pointer enters another one
     if (POINTER.pending.panel != nullptr && eventWindow != POINTER.pending.from)
@@ -791,9 +783,16 @@ void ECSIPointer_Release(void)
     ECSIPanels_ShowCursor(ECSCursor_Default);
 }
 
+void ECSIPointer_MoveOver(ECSIOSWindow *osWindow, f32 x, f32 y)
+{
+    osWindow = POINTER.drag.panel == nullptr ? osWindow : nullptr;
+    ECSITitleBar_Hover(osWindow, x, y);
+    ECSICards_Hover(osWindow, x, y);
+}
+
 void ECSIPointer_Leave(void)
 {
-    ECSIPointer_Hover(nullptr, 0.0f, 0.0f);
+    ECSIPointer_MoveOver(nullptr, 0.0f, 0.0f);
 
     // what is dragged stays marked, also outside the window
     if (!ECSIPointer_IsDragging() && (POINTER.grip.group != nullptr || POINTER.under.count > 0))

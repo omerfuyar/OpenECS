@@ -450,6 +450,21 @@ static bool ECSIInput_DragFromPopup(const SDL_Event *event)
     }
 }
 
+/// @brief Closes the popup whose own window the system takes away, as a Wayland compositor may when another window gets the focus.
+/// @return true if the event's window is a popup's.
+static bool ECSIInput_DismissPopup(void)
+{
+    ECSPopup popup = ECSIPopupViews_GetEventPopup();
+
+    if (popup == nullptr)
+    {
+        return false;
+    }
+
+    ECSPopup_Close(&popup);
+    return true;
+}
+
 /// @brief Handles a pointer or key event for the popups: one under the pointer, or the one that got the press, gets it. A press outside every popup, while a menu
 /// is open, closes them and does nothing else.
 /// @return true if the popups used the event.
@@ -478,6 +493,9 @@ static bool ECSIInput_HandlePopups(const SDL_Event *event)
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         return ECSIInput_SendMenuKey(&event->key);
+
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        return ECSIInput_DismissPopup();
 
     default:
         return false;
@@ -870,6 +888,12 @@ static bool ECSIInput_ConfirmLocked(const ECSPanel *panels, usz count)
 /// @return false if the program quits.
 static bool ECSIInput_CloseWindow(SDL_WindowID windowID)
 {
+    // a window that is gone already, such as a popup's that closed since the system asked, is not the main one
+    if (SDL_GetWindowFromID(windowID) == nullptr)
+    {
+        return true;
+    }
+
     const ECSIOSWindow *osWindow = ECSIWindow_FindByID(windowID);
 
     if (osWindow == nullptr || osWindow == ECSIWindow_GetMain())
@@ -1333,6 +1357,17 @@ static void ECSIInput_LeavePanels(bool left)
     }
 }
 
+/// @brief Notes what of the core's own interface is under a move that the open menus or a popup take: nothing when it is over one of them, so the title of a menu is not lit any more once the
+/// menu closes. Another event changes nothing.
+static void ECSIInput_PassMove(const SDL_Event *event, bool menusTake)
+{
+    if (event->type == SDL_EVENT_MOUSE_MOTION)
+    {
+        bool beside = menusTake && !ECSIMenuViews_Contains(event->motion.x, event->motion.y);
+        ECSIPointer_MoveOver(beside ? ECSIWindow_GetEventWindow() : nullptr, event->motion.x, event->motion.y);
+    }
+}
+
 /// @brief Reads the keys that the bindings name again when the user's keyboard layout changed (DESIGN 7.3).
 static void ECSIInput_ChangeLayout(void)
 {
@@ -1648,6 +1683,7 @@ bool ECSIInput_Handle(const SDL_Event *event)
     // a move that the menus or a popup take leaves the panels
     if (menusTake || ECSIInput_IsOtherPress(event) || ECSIInput_HandlePopups(event))
     {
+        ECSIInput_PassMove(event, menusTake);
         ECSIInput_LeavePanels(event->type == SDL_EVENT_MOUSE_MOTION);
         return true;
     }

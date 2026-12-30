@@ -29,6 +29,9 @@ void ECSIPopupViews_ReleaseIn(const ECSIOSWindow *osWindow);
 /// @param id SDL's id of the window; an unknown id, and a popup's window, make the main window the event window.
 void ECSIPopupViews_SetEventWindow(SDL_WindowID id);
 
+/// @brief Gives the popup whose own window has the event being handled, or nullptr.
+ECSPopup ECSIPopupViews_GetEventPopup(void);
+
 /// @brief Turns a point of the event being handled into a point of its OS window, which becomes the event window: a popup window's events are in the popup's positions, as a drag from a
 /// popup needs them in the window's (DESIGN 7.9).
 /// @param x The point's x, which it changes.
