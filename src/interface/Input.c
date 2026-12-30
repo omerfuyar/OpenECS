@@ -1357,6 +1357,17 @@ static void ECSIInput_LeavePanels(bool left)
     }
 }
 
+/// @brief Notes what of the core's own interface is under a move that the open menus or a popup take: nothing when it is over one of them, so the title of a menu is not lit any more once the
+/// menu closes. Another event changes nothing.
+static void ECSIInput_PassMove(const SDL_Event *event, bool menusTake)
+{
+    if (event->type == SDL_EVENT_MOUSE_MOTION)
+    {
+        bool beside = menusTake && !ECSIMenuViews_Contains(event->motion.x, event->motion.y);
+        ECSIPointer_MoveOver(beside ? ECSIWindow_GetEventWindow() : nullptr, event->motion.x, event->motion.y);
+    }
+}
+
 /// @brief Reads the keys that the bindings name again when the user's keyboard layout changed (DESIGN 7.3).
 static void ECSIInput_ChangeLayout(void)
 {
@@ -1672,6 +1683,7 @@ bool ECSIInput_Handle(const SDL_Event *event)
     // a move that the menus or a popup take leaves the panels
     if (menusTake || ECSIInput_IsOtherPress(event) || ECSIInput_HandlePopups(event))
     {
+        ECSIInput_PassMove(event, menusTake);
         ECSIInput_LeavePanels(event->type == SDL_EVENT_MOUSE_MOTION);
         return true;
     }
