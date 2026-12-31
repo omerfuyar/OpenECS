@@ -433,6 +433,12 @@ bool ECSIDialogs_WaitForUser(const ECSIDialogWaiter *waiter)
             break;
         }
 
+        // what a step of the test ran may have ended what waits, such as a plugin that stopped
+        if (waiter->IsOver != nullptr && waiter->IsOver(waiter->data))
+        {
+            break;
+        }
+
         // every waiting event is handled before the next step, as in the main loop: a wait without time stops at the end of SDL's poll cycle. What comes after the answer is the main loop's
         SDL_Event event;
         bool waiting = SDL_WaitEventTimeout(&event, DIALOGS.TestWait != nullptr ? DIALOGS.TestWait() : -1);
@@ -512,8 +518,8 @@ static i32 ECSIDialogs_Ask(const char *title, const char *message, const char *c
 {
     SDL_assert(title != nullptr && message != nullptr && buttons != nullptr);
 
-    // one dialog shows at a time
-    if (count == 0 || DIALOGS.dialog != nullptr)
+    // one dialog shows at a time, and none while the user picks a colour
+    if (count == 0 || ECSIDialogViews_IsWaiting())
     {
         return -1;
     }

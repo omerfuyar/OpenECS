@@ -31,6 +31,7 @@ static struct
     ECSIColorPick **open;   // stb_ds array of the picks whose plugins were not told yet
     ECSIColorPick *waiting; // the one that the user answers, the last that was asked for, or nullptr
     bool asked;             // the waiting one starts at the end of this pass of the main loop
+    bool inWindows;         // the desktop has no picker, so it starts in the tool's windows
     bool stopped;           // the program exits, so no pick starts any more
 } COLORPICK = {0};
 
@@ -47,13 +48,15 @@ typedef struct ECSIPickWindow
 /// @brief A pick in windows of the program, while the core waits for the user.
 typedef struct ECSIPicking
 {
-    ECSIPickWindow *windows; // stb_ds array: the covers, or those of the tool's windows that the pointer came to
+    const ECSIColorPick *pick; // only to compare: it ends the wait when it is no longer the one that the user answers
+    ECSIPickWindow *windows;   // stb_ds array: the covers, or those of the tool's windows that the pointer came to
     ECSILens lens;
     SDL_WindowID pointed; // the window under the pointer, which shows the lens, or 0
     u8 button;            // the button that is held since its press, or 0
     bool covers;
     bool changed; // the covers are drawn again
     bool picked;
+    bool left; // the user went to another program, which keeps the keyboard
     ECSColor color;
 } ECSIPicking;
 
@@ -137,13 +140,6 @@ static ECSIPickWindow *ECSIColorPick_FindWindow(const ECSIPicking *picking, SDL_
     return nullptr;
 }
 
-/// @brief Gives the OS window with an SDL id, or nullptr if it is not one of the tool's, such as a popup's.
-static ECSIOSWindow *ECSIColorPick_FindOSWindow(SDL_WindowID id)
-{
-    ECSIOSWindow *osWindow = ECSIWindow_FindByID(id);
-    return osWindow != nullptr && SDL_GetWindowID(osWindow->window) == id ? osWindow : nullptr;
-}
-
 /// @brief Hides the lens, as the pointer is in no window of the pick.
 static void ECSIColorPick_HideLens(ECSIPicking *picking)
 {
@@ -155,7 +151,7 @@ static void ECSIColorPick_HideLens(ECSIPicking *picking)
 /// @brief Shows the lens at the pointer's place in a window.
 static void ECSIColorPick_Point(ECSIPicking *picking, SDL_WindowID id, f32 x, f32 y)
 {
-    ECSIOSWindow *osWindow = picking->covers ? nullptr : ECSIColorPick_FindOSWindow(id);
+    ECSIOSWindow *osWindow = picking->covers ? nullptr : ECSIWindow_FindByID(id);
     ECSIPickWindow *window = ECSIColorPick_FindWindow(picking, id);
 
     // one of the tool's windows is read when the pointer first comes to it; nothing draws in it meanwhile
@@ -165,7 +161,8 @@ static void ECSIColorPick_Point(ECSIPicking *picking, SDL_WindowID id, f32 x, f3
         window = &arrlast(picking->windows);
     }
 
-    if (window == nullptr || window->picture == nullptr)
+    // a window that is minimized has no size
+    if (window == nullptr || window->picture == nullptr || (osWindow != nullptr && (osWindow->width <= 0.0f || osWindow->height <= 0.0f)))
     {
         ECSIColorPick_HideLens(picking);
         return;
@@ -279,12 +276,26 @@ static bool ECSIColorPick_Event(void *data, const SDL_Event *event)
         break;
     }
 
-    if (!picking->covers || ECSIColorPick_FindWindow(picking, event->window.windowID) == nullptr)
+    bool ofCover = picking->covers && event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST && ECSIColorPick_FindWindow(picking, event->window.windowID) != nullptr;
+
+    if (!ofCover)
     {
         ECSIDialogs_KeepWindowEvent(event);
+        return false;
     }
 
-    return false;
+    // the user went to another program, such as with Alt+Tab, so the covers do not stay in its way
+    SDL_Window *focused = SDL_GetKeyboardFocus();
+    picking->left = event->type == SDL_EVENT_WINDOW_FOCUS_LOST && (focused == nullptr || ECSIColorPick_FindWindow(picking, SDL_GetWindowID(focused)) == nullptr);
+    picking->picked = picking->picked && !picking->left;
+    return picking->left;
+}
+
+/// @brief Tells whether the pick ended without the user, for ECSIDialogs_WaitForUser: its plugin stopped, or another pick took its place, as a running test can do.
+static bool ECSIColorPick_IsOver(void *data)
+{
+    const ECSIPicking *picking = data;
+    return picking->pick != COLORPICK.waiting;
 }
 
 /// @brief Draws what changed while the user picks, for ECSIDialogs_WaitForUser.
@@ -314,13 +325,27 @@ static void ECSIColorPick_Draw(void *data)
     picking->changed = false;
 }
 
-/// @brief Covers a display with its picture.
+/// @brief Covers a display with its picture. The window is hidden, with the picture in it.
 /// @return false if the window cannot be made.
 static bool ECSIColorPick_Cover(ECSIPickWindow *window, SDL_DisplayID display)
 {
     SDL_Rect bounds = {0};
-    SDL_GetDisplayBounds(display, &bounds);
-    window->cover = SDL_CreateWindow(ECSIWindow_GetTitle(), bounds.w, bounds.h, SDL_WINDOW_BORDERLESS | SDL_WINDOW_ALWAYS_ON_TOP | SDL_WINDOW_UTILITY | SDL_WINDOW_HIDDEN);
+
+    if (!SDL_GetDisplayBounds(display, &bounds))
+    {
+        return false;
+    }
+
+    // it is made on its display, whose scale it then has from the start
+    SDL_PropertiesID properties = SDL_CreateProperties();
+    SDL_SetStringProperty(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, ECSIWindow_GetTitle());
+    SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_X_NUMBER, bounds.x);
+    SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_Y_NUMBER, bounds.y);
+    SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, bounds.w);
+    SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, bounds.h);
+    SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, SDL_WINDOW_BORDERLESS | SDL_WINDOW_ALWAYS_ON_TOP | SDL_WINDOW_UTILITY | SDL_WINDOW_HIDDEN);
+    window->cover = SDL_CreateWindowWithProperties(properties);
+    SDL_DestroyProperties(properties);
     window->renderer = window->cover == nullptr ? nullptr : ECSIWindow_CreateRenderer(window->cover);
     window->texture = window->renderer == nullptr ? nullptr : SDL_CreateTextureFromSurface(window->renderer, window->picture);
 
@@ -329,8 +354,10 @@ static bool ECSIColorPick_Cover(ECSIPickWindow *window, SDL_DisplayID display)
         return false;
     }
 
+    // it shows its picture from its first moment on
     window->id = SDL_GetWindowID(window->cover);
-    SDL_SetWindowPosition(window->cover, bounds.x, bounds.y);
+    SDL_RenderTexture(window->renderer, window->texture, nullptr, nullptr);
+    SDL_RenderPresent(window->renderer);
     return true;
 }
 
@@ -382,16 +409,18 @@ static bool ECSIColorPick_CoverDisplays(ECSIPicking *picking)
     return covered;
 }
 
-/// @brief Lets the user pick in windows of the program, and waits: over pictures of the displays, or else in the tool's windows.
-/// @param displays Whether the displays are covered, where the system lets a program read them.
-static void ECSIColorPick_PickInWindows(ECSIColorPick *pick, bool displays)
+/// @brief Lets the user pick in windows of the program, and waits: over pictures of the displays, where the system lets a program read them, or else in the
+/// tool's windows, as a test always does, so it never reaches the user's screen.
+static void ECSIColorPick_PickInWindows(void)
 {
-    ECSIPicking picking = {0};
-    ECSIDialogWaiter waiter = {.title = "Pick a colour", .Draw = ECSIColorPick_Draw, .Event = ECSIColorPick_Event, .data = &picking};
+    ECSIPicking picking = {.pick = COLORPICK.waiting};
+    ECSIDialogWaiter waiter = {.title = "Pick a colour", .Draw = ECSIColorPick_Draw, .Event = ECSIColorPick_Event, .IsOver = ECSIColorPick_IsOver, .data = &picking};
     const ECSIOSWindow *osWindow = ECSIWindow_GetEventWindow();
     ECSIDialogViews_SetPicking(true);
+    // the popups go off the screen before the displays are read
+    ECSIFrames_RenderDialog();
 
-    if (displays && ECSIColorPick_CoverDisplays(&picking))
+    if (!ECSIDialogs_HasTest() && ECSIColorPick_CoverDisplays(&picking))
     {
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "The user picks a colour over pictures of the displays.");
     }
@@ -409,13 +438,12 @@ static void ECSIColorPick_PickInWindows(ECSIColorPick *pick, bool displays)
     arrfree(picking.windows);
 
     // the covers had the keyboard
-    if (picking.covers && osWindow != nullptr)
+    if (picking.covers && !picking.left && osWindow != nullptr)
     {
         SDL_RaiseWindow(osWindow->window);
     }
 
-    // its plugin may have stopped meanwhile, as a running test can make it
-    if (pick == COLORPICK.waiting)
+    if (!ECSIColorPick_IsOver(&picking))
     {
         ECSIColorPick_Answer(answered && picking.picked ? &picking.color : nullptr);
     }
@@ -423,12 +451,10 @@ static void ECSIColorPick_PickInWindows(ECSIColorPick *pick, bool displays)
 
 #pragma endregion Picking in windows of the program
 
-/// @brief Gets the answer of the system's own picker; where the desktop has none, the user picks in the tool's windows.
+/// @brief Gets the answer of the system's own picker; where the desktop has none, the user picks in the tool's windows from the end of this pass on.
 static void ECSIColorPick_GetSystemPick(ECSIScreenPick result, ECSColor color)
 {
-    ECSIColorPick *pick = COLORPICK.waiting;
-
-    if (pick == nullptr)
+    if (COLORPICK.waiting == nullptr)
     {
         return;
     }
@@ -436,7 +462,8 @@ static void ECSIColorPick_GetSystemPick(ECSIScreenPick result, ECSColor color)
     if (result == ECSIScreenPick_Unable)
     {
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "The desktop has no colour picker, so the user picks in the tool's windows.");
-        ECSIColorPick_PickInWindows(pick, false);
+        COLORPICK.asked = true;
+        COLORPICK.inWindows = true;
         return;
     }
 
@@ -454,7 +481,9 @@ static void ECSIColorPick_Ask(void *data)
 void ECSIColorPick_Start(void)
 {
     bool asked = COLORPICK.asked;
+    bool inWindows = COLORPICK.inWindows || ECSIDialogs_HasTest();
     COLORPICK.asked = false;
+    COLORPICK.inWindows = false;
 
     // its plugin may have stopped in this pass
     if (!asked || COLORPICK.waiting == nullptr)
@@ -462,12 +491,11 @@ void ECSIColorPick_Start(void)
         return;
     }
 
-    // a test picks in the tool's windows, so it never reaches the user's screen
-    if (ECSIDialogs_HasTest() || ECSIScreen_PickColor(ECSIColorPick_GetSystemPick))
+    if (inWindows || ECSIScreen_PickColor(ECSIColorPick_GetSystemPick))
     {
         // the pass may have left its frame for later, as frames are paced
         ECSIFrames_RenderAll();
-        ECSIColorPick_PickInWindows(COLORPICK.waiting, !ECSIDialogs_HasTest());
+        ECSIColorPick_PickInWindows();
         // the popups, which were off the screen, and what the answer changed
         ECSIFrames_RenderAll();
     }

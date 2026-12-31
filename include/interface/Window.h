@@ -101,7 +101,7 @@ ECSIOSWindow *ECSIWindow_FindByPanel(ECSPanel panel);
 ECSIOSWindow *ECSIWindow_GetPanelWindow(ECSPanel panel);
 
 /// @brief Finds an OS window by SDL's id.
-/// @return The window; the main window if it is none of them, such as a popup's own window, or nullptr when none is open.
+/// @return The window, or nullptr if it is none of them, such as a popup's own window, also one that closed since.
 ECSIOSWindow *ECSIWindow_FindByID(SDL_WindowID id);
 
 /// @brief Finds the OS window of the current workspace with a number: 1 for the main window, then the pop-out windows in the order of ECSILayout_GetRoots.

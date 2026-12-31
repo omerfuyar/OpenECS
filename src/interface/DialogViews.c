@@ -75,7 +75,8 @@ const ECSIOSWindow *ECSIDialogViews_Show(const ECSIDialogView *dialog)
 
 void ECSIDialogViews_Hide(void)
 {
-    SDL_zero(DIALOGVIEWS);
+    DIALOGVIEWS.dialog = nullptr;
+    DIALOGVIEWS.window = nullptr;
     ECSILayout_RequestFrame();
 }
 
@@ -120,7 +121,7 @@ bool ECSIDialogViews_GetButtonRect(usz index, SDL_FRect *retRect)
 
 void ECSIDialogViews_ShowLens(ECSIOSWindow *osWindow, const ECSILens *lens)
 {
-    SDL_assert((osWindow == nullptr) == (lens == nullptr));
+    SDL_assert((osWindow == nullptr) == (lens == nullptr) && (lens == nullptr || (lens->width > 0.0f && lens->height > 0.0f)));
 
     // the window that it leaves is drawn again without it
     if (DIALOGVIEWS.lensWindow != nullptr)

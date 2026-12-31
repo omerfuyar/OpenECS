@@ -264,7 +264,7 @@ ECSIOSWindow *ECSIWindow_FindByID(SDL_WindowID id)
         }
     }
 
-    return ECSIWindow_GetMain();
+    return nullptr;
 }
 
 ECSIOSWindow *ECSIWindow_FindByNumber(usz number)

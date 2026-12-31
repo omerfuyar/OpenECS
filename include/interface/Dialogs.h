@@ -24,6 +24,7 @@ typedef struct ECSIDialogWaiter
     const char *title;                                 // names it in the log
     void (*Draw)(void *data);                          // draws and presents what shows, before each wait for events
     bool (*Event)(void *data, const SDL_Event *event); // handles an event; true once the user has answered
+    bool (*IsOver)(void *data);                        // whether the wait ends without the user, or nullptr when only the user ends it
     void *data;                                        // passed to the functions
 } ECSIDialogWaiter;
 

@@ -2300,15 +2300,25 @@ static void ECSIBindings_MenuClick(void *data)
 }
 
 /// @brief Forgets the onClick functions of the last Lua menu.
-static void ECSIBindings_ForgetMenuClicks(lua_State *state)
+/// @param plugin The plugin whose functions go, or nullptr for all: a menu of the title bar can hold entries of several.
+static void ECSIBindings_ForgetMenuClicks(lua_State *state, ECSPlugin plugin)
 {
-    for (usz i = 0; i < arrlenu(OPENECS_LUA_MENU_CLICKS); i++)
+    for (usz i = arrlenu(OPENECS_LUA_MENU_CLICKS); i-- > 0;)
     {
-        luaL_unref(state, LUA_REGISTRYINDEX, OPENECS_LUA_MENU_CLICKS[i]->function);
-        SDL_free(OPENECS_LUA_MENU_CLICKS[i]);
+        ECSILuaMenuClick *click = OPENECS_LUA_MENU_CLICKS[i];
+
+        if (plugin == nullptr || click->plugin == plugin)
+        {
+            luaL_unref(state, LUA_REGISTRYINDEX, click->function);
+            SDL_free(click);
+            arrdel(OPENECS_LUA_MENU_CLICKS, i);
+        }
     }
 
-    arrfree(OPENECS_LUA_MENU_CLICKS);
+    if (arrlenu(OPENECS_LUA_MENU_CLICKS) == 0)
+    {
+        arrfree(OPENECS_LUA_MENU_CLICKS);
+    }
 }
 
 /// @brief Checks a Lua menu's entries, the list at an index, and their submenus', before anything is made of them, as a misuse raises an error.
@@ -2410,7 +2420,7 @@ static int ECSIBindings_OpenPanelMenu(lua_State *state, bool atPlace)
     ECSIBindings_CheckMenuEntries(state, 2);
 
     // the last menu's functions go: opening this one closes it
-    ECSIBindings_ForgetMenuClicks(state);
+    ECSIBindings_ForgetMenuClicks(state, nullptr);
     ECSMenuEntry **arrays = nullptr;
     ECSMenuEntry *entries = ECSIBindings_ReadMenuEntries(state, 2, panel->type->plugin, &arrays);
     SHUResult result = atPlace ? ECSPanel_OpenMenuAt(panel, entries, arrlenu(entries), x, y) : ECSPanel_OpenMenu(panel, entries, arrlenu(entries));
@@ -2607,7 +2617,7 @@ static usz ECSIBindings_ItemEntries(ECSPanel panel, void *data, const ECSMenuEnt
     // the onClick functions of an earlier menu's entries go once another menu opens; this menu's stay until then, as an entry runs after it closes
     if (OPENECS_LUA_MENU_GENERATION != ECSIMenus_GetGeneration())
     {
-        ECSIBindings_ForgetMenuClicks(state);
+        ECSIBindings_ForgetMenuClicks(state, nullptr);
         OPENECS_LUA_MENU_GENERATION = ECSIMenus_GetGeneration();
     }
 
@@ -3702,11 +3712,8 @@ void ECSIBindings_RemovePlugin(ECSPlugin plugin)
         }
     }
 
-    // the menu is one plugin's, and closed as its plugin stops
-    if (arrlenu(OPENECS_LUA_MENU_CLICKS) > 0 && (plugin == nullptr || OPENECS_LUA_MENU_CLICKS[0]->plugin == plugin))
-    {
-        ECSIBindings_ForgetMenuClicks(state);
-    }
+    // the menu that they are of closed as the plugin stopped
+    ECSIBindings_ForgetMenuClicks(state, plugin);
 }
 
 void ECSIBindings_Terminate(void)
