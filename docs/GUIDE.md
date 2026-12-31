@@ -76,7 +76,7 @@ OpenECS global commands use a **prefix** key (default `Alt+W`) followed by one k
 | Shift+N          | Move panel to a new workspace     |
 | W                | Open workspaces menu              |
 | A                | Open title bar menus              |
-| ,                | Open Settings window              |
+| Comma            | Open Settings window              |
 | K                | Open the Keys panel               |
 | .                | Open panels list                  |
 | ;                | Open plugins list                 |

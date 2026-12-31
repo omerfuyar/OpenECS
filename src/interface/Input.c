@@ -450,7 +450,8 @@ static bool ECSIInput_DragFromPopup(const SDL_Event *event)
     }
 }
 
-/// @brief Closes the popup whose own window the system takes away, as a Wayland compositor may when another window gets the focus.
+/// @brief Closes the popup whose own window the system takes away, as a Wayland compositor may when another window gets the focus. Data that is dragged from it,
+/// or from one that closes with it, is dropped nowhere, as the release may never come.
 /// @return true if the event's window is a popup's.
 static bool ECSIInput_DismissPopup(void)
 {
@@ -461,7 +462,14 @@ static bool ECSIInput_DismissPopup(void)
         return false;
     }
 
+    bool dragged = INPUT.dragType != nullptr && ECSIInput_PointerPopup() != nullptr;
     ECSPopup_Close(&popup);
+
+    if (dragged && ECSIInput_PointerPopup() == nullptr)
+    {
+        ECSIInput_EndDataDrag();
+    }
+
     return true;
 }
 
@@ -470,6 +478,11 @@ static bool ECSIInput_DismissPopup(void)
 /// @return true if the popups used the event.
 static bool ECSIInput_HandlePopups(const SDL_Event *event)
 {
+    if (event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+    {
+        return ECSIInput_DismissPopup();
+    }
+
     // data that a popup drags moves over the panels, lands at the release, which the popup still gets, and Escape cancels it (4.6)
     if (INPUT.dragType != nullptr && ECSIInput_PointerPopup() != nullptr)
     {
@@ -493,9 +506,6 @@ static bool ECSIInput_HandlePopups(const SDL_Event *event)
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         return ECSIInput_SendMenuKey(&event->key);
-
-    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-        return ECSIInput_DismissPopup();
 
     default:
         return false;
@@ -888,15 +898,15 @@ static bool ECSIInput_ConfirmLocked(const ECSPanel *panels, usz count)
 /// @return false if the program quits.
 static bool ECSIInput_CloseWindow(SDL_WindowID windowID)
 {
-    // a window that is gone already, such as a popup's that closed since the system asked, is not the main one
-    if (SDL_GetWindowFromID(windowID) == nullptr)
+    const ECSIOSWindow *osWindow = ECSIWindow_FindByID(windowID);
+
+    // a window that is gone already, such as a popup's that closed since the system asked
+    if (osWindow == nullptr)
     {
         return true;
     }
 
-    const ECSIOSWindow *osWindow = ECSIWindow_FindByID(windowID);
-
-    if (osWindow == nullptr || osWindow == ECSIWindow_GetMain())
+    if (osWindow == ECSIWindow_GetMain())
     {
         return !ECSILayout_ConfirmCloseAll(true);
     }
@@ -1451,9 +1461,14 @@ static bool ECSIInput_HandleEvent(const SDL_Event *event)
 
     // another window has the keyboard now, so it needs the pointer; when the pointer is locked in another window of the tool, that one got the keyboard and keeps it
     case SDL_EVENT_WINDOW_FOCUS_LOST:
-        if (INPUT.lockPanel != nullptr && ECSIWindow_FindByID(event->window.windowID) == ECSIWindow_FindByPanel(INPUT.lockPanel))
+        if (INPUT.lockPanel != nullptr)
         {
-            ECSIInput_EndLock();
+            const ECSIOSWindow *left = ECSIWindow_FindByID(event->window.windowID);
+
+            if (left != nullptr && left == ECSIWindow_FindByPanel(INPUT.lockPanel))
+            {
+                ECSIInput_EndLock();
+            }
         }
 
         break;

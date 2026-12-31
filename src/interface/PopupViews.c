@@ -49,6 +49,15 @@ static void ECSIPopupViews_Release(ECSPopup popup)
         SDL_DestroyWindow(view->window);
     }
 
+    // one that is drawn inside its OS window is gone once that one is drawn again, also while a dialog waits, when only what changed is
+    usz count = 0;
+    ECSIOSWindow *const *windows = ECSIWindow_GetAll(&count);
+
+    for (usz i = 0; view->window == nullptr && i < count; i++)
+    {
+        windows[i]->changed = windows[i]->changed || windows[i]->rootID == view->rootID;
+    }
+
     SDL_free(view);
     popup->view = nullptr;
 }
@@ -309,7 +318,9 @@ void ECSIPopupViews_ReleaseIn(const ECSIOSWindow *osWindow)
 
 void ECSIPopupViews_SetEventWindow(SDL_WindowID id)
 {
-    ECSIWindow_SetEventWindow(ECSIWindow_FindByID(id));
+    // what is of no window, or of a popup's own, counts as the main window's
+    ECSIOSWindow *osWindow = ECSIWindow_FindByID(id);
+    ECSIWindow_SetEventWindow(osWindow != nullptr ? osWindow : ECSIWindow_GetMain());
     POPUPVIEWS.eventPopup = nullptr;
 
     // a popup window's events go to its popup, with positions in it

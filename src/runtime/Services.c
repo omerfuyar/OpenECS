@@ -135,8 +135,9 @@ static struct
     int ffiHelpers;          // registry reference of the helpers of Lua's wrappers of C functions, made with the first wrapper
     int handleHelpers;       // registry reference of the Lua functions that make handles' FFI types and tell a handle's type
     int environments;        // registry reference of the weak table that maps the environment of each running plugin's Lua code to the plugin
+    int owners;              // registry reference of the weak table that maps each function that the core made for a plugin to the plugin
     int guard;               // registry reference of the Lua function that guards a callback which Lua code gives another plugin's Lua function to keep
-    int forgetGuarded;       // registry reference of the Lua function that takes the callbacks of an environment out of their guards
+    int forgetGuarded;       // registry reference of the Lua function that takes the callbacks of a plugin out of their guards
     struct
     {
         ECSPlugin key;
@@ -676,7 +677,7 @@ static ECSPlugin ECSIFunction_GetOwner(const ECSIFunction *function)
 static void ECSIFunction_Enter(ECSIFunctionScope *scope, const ECSIFunction *function)
 {
     ECSPlugin owner = ECSIFunction_GetOwner(function);
-    scope->given = function->kept && function->giver != nullptr && function->giver != ECSIPlugin_GetRunning();
+    scope->given = function->kept && function->giver != nullptr && function->giver != ECSIPlugin_GetCalling();
 
     if (scope->given)
     {
@@ -1333,16 +1334,33 @@ static int ECSIServices_NewAnchors(lua_State *state, const ECSISignature *signat
     return luaL_ref(state, LUA_REGISTRYINDEX);
 }
 
-/// @brief Finds the plugin whose code a Lua function is, by the environment that the code runs in. The caller of the function that gets it does not
-/// tell it: a handle's method is one function for every plugin, and a plugin may pass on a function that another gave it.
+/// @brief Notes the plugin that the core made the function on the top of the stack for, as its environment tells no plugin. The function stays there.
+static void ECSIServices_NoteOwner(lua_State *state, ECSPlugin plugin)
+{
+    if (plugin != nullptr)
+    {
+        lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.owners);
+        lua_pushvalue(state, -2);
+        lua_pushlightuserdata(state, plugin);
+        lua_rawset(state, -3);
+        lua_pop(state, 1);
+    }
+}
+
+/// @brief Finds the plugin whose code a Lua function is, by the environment that the code runs in, or for which the core made it. The caller of the
+/// function that gets it does not tell it: a handle's method is one function for every plugin, and a plugin may pass on a function that another gave it.
 /// @param caller The plugin that calls, for a function of no plugin's, such as one of Lua's own.
 static ECSPlugin ECSIServices_FindGiver(lua_State *state, int index, ECSPlugin caller)
 {
     lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.environments);
     lua_getfenv(state, index);
     lua_rawget(state, -2);
-    ECSPlugin giver = lua_touserdata(state, -1);
-    lua_pop(state, 2);
+    lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.owners);
+    lua_pushvalue(state, index);
+    lua_rawget(state, -2);
+    ECSPlugin giver = lua_touserdata(state, -3);
+    giver = giver != nullptr ? giver : lua_touserdata(state, -1);
+    lua_pop(state, 4);
     return giver != nullptr ? giver : caller;
 }
 
@@ -1486,6 +1504,13 @@ static int ECSIServices_CallC(lua_State *state)
 {
     ECSIFunction *function = lua_touserdata(state, lua_upvalueindex(1));
     ECSPlugin caller = lua_touserdata(state, lua_upvalueindex(2));
+
+    // a callback that C gave, whose function went with its plugin since: a plugin that got it from that one may still hold it, and nothing runs
+    if (function->borrows && function->plugin != nullptr && ECSIPlugin_GetGeneration(function->plugin) != function->lender)
+    {
+        return 0;
+    }
+
     ECSISignature *signature = &function->signature;
     usz count = arrlenu(signature->parameters);
 
@@ -2140,12 +2165,14 @@ static void ECSIServices_PushCallback(lua_State *state, const ECSIFunction *serv
         return;
     }
 
-    // the record borrows the service's name and the callback's signature, which live as long as the service; one that is not kept is never used after the call
+    // the record borrows the service's name and the callback's signature, which live as long as the service, so it notes the load of the service's plugin
     ECSIFunction *callback = lua_newuserdata(state, sizeof(ECSIFunction));
     *callback = (ECSIFunction){.name = service->name, .plugin = service->plugin, .signature = *parameter.callback, .pointer = pointer, .lua = LUA_NOREF, .anchors = LUA_NOREF};
     callback->giver = giver;
     callback->kept = parameter.keep;
     callback->generation = giver == nullptr ? 0 : ECSIPlugin_GetGeneration(giver);
+    callback->borrows = true;
+    callback->lender = service->plugin == nullptr ? 0 : ECSIPlugin_GetGeneration(service->plugin);
 
     if (!parameter.keep)
     {
@@ -2154,6 +2181,12 @@ static void ECSIServices_PushCallback(lua_State *state, const ECSIFunction *serv
     }
 
     lua_pushcclosure(state, ECSIServices_CallC, 1);
+
+    // whoever gets one that is kept from the service's plugin must know whose it is
+    if (parameter.keep)
+    {
+        ECSIServices_NoteOwner(state, giver != nullptr ? giver : service->plugin);
+    }
 }
 
 /// @brief Makes the callbacks that C passed to a Lua function invalid, now that the call returned.
@@ -2415,29 +2448,30 @@ static bool ECSIFunction_KeepsCallbacks(const ECSIFunction *function)
 
 /// @brief The Lua functions that guard what a plugin's Lua code gives another plugin's Lua function to keep, as the core does what C keeps.
 /// guard(callback) gives what the function keeps in the callback's place: it calls the callback until the callback's plugin goes, and then does nothing.
-/// What is no function, or no plugin's, it gives back. forget(environment) takes the callbacks of a plugin's environment out of their guards, so none of
-/// its code runs, or stays in memory for a guard that is still kept.
+/// What is no function, or no plugin's, it gives back. forget(plugin) takes the callbacks of a plugin out of their guards, so none of its code runs, or
+/// stays in memory for a guard that is still kept. A guard is its callback's plugin's too, so one that is passed on is guarded again.
 static const char OPENECS_GUARD_HELPERS[] =
-    "local environments = ...\n"
+    "local environments, owners = ...\n"
     "local getfenv, pairs, setmetatable, type = getfenv, pairs, setmetatable, type\n"
-    // each callback's guard, and the callbacks that the guards of each environment hold: these tables keep neither alive
-    "local guards, held = setmetatable({}, { __mode = 'kv' }), setmetatable({}, { __mode = 'k' })\n"
+    // each callback's guard, and the callbacks that the guards of each plugin hold: these tables keep neither alive
+    "local guards, held = setmetatable({}, { __mode = 'kv' }), {}\n"
     "local function guard(callback)\n"
     "  if type(callback) ~= 'function' then return callback end\n"
-    "  local made, environment = guards[callback], getfenv(callback)\n"
-    "  if made or not environments[environment] then return made or callback end\n"
+    "  local made, plugin = guards[callback], environments[getfenv(callback)] or owners[callback]\n"
+    "  if made or not plugin then return made or callback end\n"
     "  local kept = { callback = callback }\n"
     "  made = function(...)\n"
     "    local call = kept.callback\n"
     "    if call then return call(...) end\n"
     "  end\n"
-    "  guards[callback] = made\n"
-    "  held[environment] = held[environment] or setmetatable({}, { __mode = 'k' })\n"
-    "  held[environment][kept] = true\n"
+    "  guards[callback], owners[made] = made, plugin\n"
+    "  held[plugin] = held[plugin] or setmetatable({}, { __mode = 'k' })\n"
+    "  held[plugin][kept] = true\n"
     "  return made\n"
     "end\n"
-    "local function forget(environment)\n"
-    "  for kept in pairs(held[environment] or {}) do kept.callback = nil end\n"
+    "local function forget(plugin)\n"
+    "  for kept in pairs(held[plugin] or {}) do kept.callback = nil end\n"
+    "  held[plugin] = nil\n"
     "end\n"
     "return guard, forget\n";
 
@@ -2504,6 +2538,7 @@ static SHUResult ECSIServices_PushGuarding(lua_State *state, ECSIFunction *funct
         return SHUResult_ErrInternal;
     }
 
+    ECSIServices_NoteOwner(state, function->plugin);
     lua_pushvalue(state, -1);
     function->guarding = luaL_ref(state, LUA_REGISTRYINDEX);
     return SHUResult_Ok;
@@ -3660,21 +3695,32 @@ SHUResult ECSIServices_Initialize(void)
 
     SERVICES.handleHelpers = luaL_ref(state, LUA_REGISTRYINDEX);
 
-    // the environments are weak keys, so the table keeps no plugin's code
-    lua_newtable(state);
-    lua_newtable(state);
-    lua_pushliteral(state, "k");
-    lua_setfield(state, -2, "__mode");
-    lua_setmetatable(state, -2);
-    lua_pushvalue(state, -1);
-    SERVICES.environments = luaL_ref(state, LUA_REGISTRYINDEX);
-    int loaded = luaL_loadbuffer(state, OPENECS_GUARD_HELPERS, sizeof(OPENECS_GUARD_HELPERS) - 1, "=ecs.guards");
-    lua_insert(state, -2);
+    // the environments, and the functions that the core makes for plugins, are weak keys, so the tables keep no plugin's code
+    int *const tables[] = {&SERVICES.environments, &SERVICES.owners};
 
-    if (loaded != LUA_OK || ECSILua_Call(state, 1, 2))
+    for (usz i = 0; i < SDL_arraysize(tables); i++)
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The Lua functions that guard callbacks do not start: %s", lua_tostring(state, loaded != LUA_OK ? -2 : -1));
-        lua_pop(state, loaded != LUA_OK ? 2 : 1);
+        lua_newtable(state);
+        lua_newtable(state);
+        lua_pushliteral(state, "k");
+        lua_setfield(state, -2, "__mode");
+        lua_setmetatable(state, -2);
+        *tables[i] = luaL_ref(state, LUA_REGISTRYINDEX);
+    }
+
+    int loaded = luaL_loadbuffer(state, OPENECS_GUARD_HELPERS, sizeof(OPENECS_GUARD_HELPERS) - 1, "=ecs.guards");
+
+    if (loaded == LUA_OK)
+    {
+        lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.environments);
+        lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.owners);
+        loaded = ECSILua_Call(state, 2, 2) ? LUA_ERRRUN : LUA_OK;
+    }
+
+    if (loaded != LUA_OK)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The Lua functions that guard callbacks do not start: %s", lua_tostring(state, -1));
+        lua_pop(state, 1);
         return SHUResult_ErrInternal;
     }
 
@@ -4103,18 +4149,18 @@ static void ECSIServices_ForgetEnvironments(ECSPlugin plugin)
             lua_pushvalue(state, -1);
             lua_pushnil(state);
             lua_rawset(state, -4);
-            lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.forgetGuarded);
-            lua_pushvalue(state, -2);
-
-            if (ECSILua_Call(state, 1, 0))
-            {
-                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The callbacks that plugin '%s' gave are not taken back: %s", ECSIPlugin_GetName(plugin), lua_tostring(state, -1));
-                lua_pop(state, 1);
-            }
         }
     }
 
     lua_pop(state, 1);
+    lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.forgetGuarded);
+    lua_pushlightuserdata(state, plugin);
+
+    if (ECSILua_Call(state, 1, 0))
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The callbacks that plugin '%s' gave are not taken back: %s", ECSIPlugin_GetName(plugin), lua_tostring(state, -1));
+        lua_pop(state, 1);
+    }
 }
 
 void ECSIServices_RemovePlugin(ECSPlugin plugin)
@@ -4313,6 +4359,7 @@ SHUResult ECSIServices_PushFunction(ECSPlugin plugin, const char *name, const ch
             ECSIServices_PushCall(state, function, plugin);
         }
 
+        ECSIServices_NoteOwner(state, plugin);
         hmput(function->callers, plugin, luaL_ref(state, LUA_REGISTRYINDEX));
     }
 

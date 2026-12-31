@@ -119,6 +119,8 @@ typedef struct ECSIFunction
     } *stubs;             // stb_ds hash map, for a Lua function that keeps callbacks: for each plugin whose C code asked for it, the code that calls it for that plugin
     ECSPlugin giver;      // a callback: the plugin that gave it, or nullptr if it is not known
     u32 generation;       // a callback that C gave to Lua: its giver's generation then; once the giver's differs, its code is gone and nothing runs
+    u32 lender;           // a callback that C gave to Lua: the generation then of plugin, whose function lends it its name and its signature, which go with it
+    bool borrows;         // it is such a callback
     bool inert;           // a callback whose giver was removed: C may still call it, and nothing runs
     bool kept;            // a callback that its function keeps, so it is called later, from any plugin's code
     int lua;              // registry reference of the Lua function, or LUA_NOREF for a C function
@@ -143,6 +145,7 @@ SHUWUR SHUResult ECSIServices_Initialize(void);
 [[noreturn]] void ECSIServices_Raise(lua_State *state, SHUResult result, const char *format, ...);
 
 /// @brief Notes the environment of a plugin's Lua code, the table on the top of the stack, which stays there: it tells whose code a callback is (DESIGN 9.6).
+/// What the core makes for a plugin, such as the Lua function that calls another plugin's C function, has no such environment, so the core notes each.
 void ECSIServices_NoteEnvironment(lua_State *state, ECSPlugin plugin);
 
 /// @brief Declares the services' setting, ecs.logServiceErrors, once settings are read.

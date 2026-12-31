@@ -150,6 +150,7 @@ static bool ECSIScreen_LoadDBus(void)
 }
 
 /// @brief Makes the call that asks the portal for a colour, with the token that names its answer.
+/// @return The message, or nullptr without memory for it.
 static void *ECSIScreen_MakeCall(void)
 {
     void *message = DBUS.MessageNewMethodCall(OPENECS_PORTAL_NAME, OPENECS_PORTAL_PATH, "org.freedesktop.portal.Screenshot", "PickColor");
@@ -167,15 +168,19 @@ static void *ECSIScreen_MakeCall(void)
     ECSIDBusPlace entry;
     ECSIDBusPlace value;
     DBUS.MessageIterInitAppend(message, &arguments);
-    DBUS.MessageIterAppendBasic(&arguments, ECSIDBusType_Text, (const void *)&parent);
-    DBUS.MessageIterOpenContainer(&arguments, ECSIDBusType_Array, "{sv}", &options);
-    DBUS.MessageIterOpenContainer(&options, ECSIDBusType_Entry, nullptr, &entry);
-    DBUS.MessageIterAppendBasic(&entry, ECSIDBusType_Text, (const void *)&key);
-    DBUS.MessageIterOpenContainer(&entry, ECSIDBusType_Variant, "s", &value);
-    DBUS.MessageIterAppendBasic(&value, ECSIDBusType_Text, (const void *)&token);
-    DBUS.MessageIterCloseContainer(&entry, &value);
-    DBUS.MessageIterCloseContainer(&options, &entry);
-    DBUS.MessageIterCloseContainer(&arguments, &options);
+
+    // each fails only without memory, which leaves the message of no use
+    bool made = DBUS.MessageIterAppendBasic(&arguments, ECSIDBusType_Text, (const void *)&parent) != 0 && DBUS.MessageIterOpenContainer(&arguments, ECSIDBusType_Array, "{sv}", &options) != 0;
+    made = made && DBUS.MessageIterOpenContainer(&options, ECSIDBusType_Entry, nullptr, &entry) != 0 && DBUS.MessageIterAppendBasic(&entry, ECSIDBusType_Text, (const void *)&key) != 0;
+    made = made && DBUS.MessageIterOpenContainer(&entry, ECSIDBusType_Variant, "s", &value) != 0 && DBUS.MessageIterAppendBasic(&value, ECSIDBusType_Text, (const void *)&token) != 0;
+    made = made && DBUS.MessageIterCloseContainer(&entry, &value) != 0 && DBUS.MessageIterCloseContainer(&options, &entry) != 0 && DBUS.MessageIterCloseContainer(&arguments, &options) != 0;
+
+    if (!made)
+    {
+        DBUS.MessageUnref(message);
+        return nullptr;
+    }
+
     return message;
 }
 
@@ -186,6 +191,13 @@ static bool ECSIScreen_ReadColor(ECSIDBusPlace *place, ECSColor *retColor)
 {
     ECSIDBusPlace value;
     ECSIDBusPlace part;
+
+    // libdbus ends the program when it is asked for what is not there, so each type is checked before it is read
+    if (DBUS.MessageIterGetArgType(place) != ECSIDBusType_Variant)
+    {
+        return false;
+    }
+
     DBUS.MessageIterRecurse(place, &value);
 
     if (DBUS.MessageIterGetArgType(&value) != ECSIDBusType_Struct)
@@ -245,6 +257,12 @@ static ECSIScreenPick ECSIScreen_ReadAnswer(void *message, ECSColor *retColor)
         ECSIDBusPlace entry;
         const char *name = "";
         DBUS.MessageIterRecurse(&results, &entry);
+
+        if (DBUS.MessageIterGetArgType(&entry) != ECSIDBusType_Text)
+        {
+            return ECSIScreenPick_Unable;
+        }
+
         DBUS.MessageIterGetBasic(&entry, (void *)&name);
 
         if (SDL_strcmp(name, "color") == 0 && DBUS.MessageIterNext(&entry) && ECSIScreen_ReadColor(&entry, retColor))
@@ -262,7 +280,7 @@ typedef struct ECSIPortalCall
     void *connection;
     u32 serial;    // the call's
     char *path;    // of the request, whose signal is the answer
-    u64 started;   // when the portal took the call, or 0
+    u64 started;   // when it was sent, and then when the portal took it, which may tell so only after its answer
     bool answered; // pick and color are the answer
     ECSIScreenPick pick;
     ECSColor color;
@@ -339,7 +357,7 @@ static void ECSIScreen_WaitForPortal(ECSIPortalCall *call)
 static char *ECSIScreen_GetRequestPath(void *connection)
 {
     const char *unique = DBUS.BusGetUniqueName(connection);
-    char *name = unique == nullptr ? nullptr : SDL_strdup(unique + 1);
+    char *name = unique == nullptr || unique[0] != ':' ? nullptr : SDL_strdup(unique + 1);
     char *path = nullptr;
 
     if (name == nullptr)
@@ -375,6 +393,8 @@ static void ECSIScreen_CallPortal(ECSIPortalCall *call)
         message = ECSIScreen_MakeCall();
         SDL_free(rule);
     }
+
+    call->started = SDL_GetTicks();
 
     if (message != nullptr && DBUS.ConnectionSend(call->connection, message, &call->serial))
     {

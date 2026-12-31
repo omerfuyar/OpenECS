@@ -172,7 +172,7 @@ void ECSIPlugin_StopWork(ECSPlugin plugin);
 /// @brief Tells whether a plugin may start background work: its code runs and it is not being disabled.
 bool ECSIPlugin_TakesWork(ECSPlugin plugin);
 
-/// @brief Gets the plugin whose callback runs now on this thread, or nullptr for the core's own code.
+/// @brief Gets the plugin whose callback runs now on this thread, or nullptr when none does, or one of the core's own does.
 ECSPlugin ECSIPlugin_GetCalling(void);
 
 /// @brief Gets the panel whose callback, or whose popup's, runs now on this thread, also while it runs other plugins' code, or nullptr if none does.
@@ -240,10 +240,6 @@ void ECSIPlugin_Enter(ECSICallback *callback, ECSPlugin plugin, ECSPanel panel, 
 /// @param callback The callback.
 /// @return true if it misused a function.
 bool ECSIPlugin_Leave(ECSICallback *callback);
-
-/// @brief Gets the plugin whose callback runs on this thread.
-/// @return The plugin, or nullptr when no callback runs, or one of the core's own does.
-ECSPlugin ECSIPlugin_GetRunning(void);
 
 /// @brief Notes a misuse: logs it in the name of the plugin whose callback runs on this thread, with the Lua stack trace when Lua made the call, and charges it to that callback.
 /// @param checker The plugin whose check failed, or nullptr for the core.
