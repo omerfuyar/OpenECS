@@ -81,7 +81,7 @@ What would grow it most:
 
 ## Review
 
-Recommendations from reviews of the code (updated 2026-12-27 at `9d65e06` / `std` `83bf35e` / `examples` `a9a5139` / `template` `215ca17`), by area, the most important first. P1 is a bug, or a design flaw that gets harder to fix with each plugin; P2 is worth doing soon; P3 when the code is touched. Each was checked at the lines it names. An item marked Design is a choice for the owner, who makes it when the item is built: it names the ways to settle it, so ask then, before writing code. An item says when a run proved it or measured it: times are of a Release build, run offscreen, unless they say Debug, whose sanitizers slow C and allocations. Paths under `std/` are OpenECS-std's and under `examples/` are OpenECS-examples'.
+Recommendations from reviews of the code (updated 2026-12-31 at `85814e3` / `std` `80fcc1e` / `examples` `f29b8d1` / `template` `6fa56af`), by area, the most important first. P1 is a bug, or a design flaw that gets harder to fix with each plugin; P2 is worth doing soon; P3 when the code is touched. Each was checked at the lines it names. An item marked Design is a choice for the owner, who makes it when the item is built: it names the ways to settle it, so ask then, before writing code. An item says when a run proved it or measured it: times are of a Release build, run offscreen, unless they say Debug, whose sanitizers slow C and allocations. Paths under `std/` are OpenECS-std's and under `examples/` are OpenECS-examples'.
 
 ### std: ui, with draw
 
