@@ -1064,6 +1064,13 @@ function ecs.service.register(functions) end
 ---@return string? message Why the function is not available.
 function ecs.service.get(name, signature) end
 
+---Tells whether a function that another plugin gave to keep, for a parameter "keep fn<...>", runs nothing any more, as that plugin was disabled or
+---reloaded, or failed. What kept it then takes away what it was for, such as a menu's entry, and drops it. The event "ecs.pluginsChanged" tells when to
+---ask. The function may be one of Lua's or of C's.
+---@param callback function The function, as the parameter gave it.
+---@return boolean isGone false for one that still runs, and for a function that came another way, such as in a table.
+function ecs.service.isGone(callback) end
+
 ---A parameter or a result of an offered function, or a field of its struct. A field that says nothing is missing.
 ---@class ecs.OfferedParameter
 ---@field name string The name in the signature; "result" for the function's own result.

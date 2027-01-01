@@ -138,6 +138,7 @@ static struct
     int owners;              // registry reference of the weak table that maps each function that the core made for a plugin to the plugin
     int guard;               // registry reference of the Lua function that guards a callback which Lua code gives another plugin's Lua function to keep
     int forgetGuarded;       // registry reference of the Lua function that takes the callbacks of a plugin out of their guards
+    int gone;                // registry reference of the weak table of the guards whose callback was taken out
     struct
     {
         ECSPlugin key;
@@ -2450,11 +2451,13 @@ static bool ECSIFunction_KeepsCallbacks(const ECSIFunction *function)
 /// guard(callback) gives what the function keeps in the callback's place: it calls the callback until the callback's plugin goes, and then does nothing.
 /// What is no function, or no plugin's, it gives back. forget(plugin) takes the callbacks of a plugin out of their guards, so none of its code runs, or
 /// stays in memory for a guard that is still kept. A guard is its callback's plugin's too, so one that is passed on is guarded again.
+/// gone has every guard whose callback was taken out.
 static const char OPENECS_GUARD_HELPERS[] =
     "local environments, owners = ...\n"
     "local getfenv, pairs, setmetatable, type = getfenv, pairs, setmetatable, type\n"
     // each callback's guard, and the callbacks that the guards of each plugin hold: these tables keep neither alive
     "local guards, held = setmetatable({}, { __mode = 'kv' }), {}\n"
+    "local gone = setmetatable({}, { __mode = 'k' })\n"
     "local function guard(callback)\n"
     "  if type(callback) ~= 'function' then return callback end\n"
     "  local made, plugin = guards[callback], environments[getfenv(callback)] or owners[callback]\n"
@@ -2470,10 +2473,14 @@ static const char OPENECS_GUARD_HELPERS[] =
     "  return made\n"
     "end\n"
     "local function forget(plugin)\n"
-    "  for kept in pairs(held[plugin] or {}) do kept.callback = nil end\n"
+    "  for kept in pairs(held[plugin] or {}) do\n"
+    "    local made = guards[kept.callback]\n"
+    "    if made then gone[made] = true end\n"
+    "    kept.callback = nil\n"
+    "  end\n"
     "  held[plugin] = nil\n"
     "end\n"
-    "return guard, forget\n";
+    "return guard, forget, gone\n";
 
 /// @brief Pushes what Lua code calls for a Lua function that keeps callbacks: Lua code written from the signature, once, that calls it with each callback guarded.
 /// @return SHUResult_Ok, or why it could not be made, and nothing is pushed.
@@ -3714,7 +3721,7 @@ SHUResult ECSIServices_Initialize(void)
     {
         lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.environments);
         lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.owners);
-        loaded = ECSILua_Call(state, 2, 2) ? LUA_ERRRUN : LUA_OK;
+        loaded = ECSILua_Call(state, 2, 3) ? LUA_ERRRUN : LUA_OK;
     }
 
     if (loaded != LUA_OK)
@@ -3724,6 +3731,7 @@ SHUResult ECSIServices_Initialize(void)
         return SHUResult_ErrInternal;
     }
 
+    SERVICES.gone = luaL_ref(state, LUA_REGISTRYINDEX);
     SERVICES.forgetGuarded = luaL_ref(state, LUA_REGISTRYINDEX);
     SERVICES.guard = luaL_ref(state, LUA_REGISTRYINDEX);
     ECSILua_SetValueFunctions(ECSIServices_ReadHandle, ECSIServices_PushValueHandle, ECSIServices_PushStructFields);
@@ -4985,6 +4993,40 @@ void ECSService_ReleaseCallback(ECSFunction callback)
         (void)hmdel(SERVICES.kept, code);
         ECSIServices_FreeCallback(&kept);
     }
+}
+
+bool ECSService_IsGone(ECSFunction callback)
+{
+    ECSILog_CheckMainThread(false);
+
+    void *code = nullptr;
+    SDL_memcpy(&code, &callback, sizeof(code));
+
+    // a C function's pointer is not in the map, so nothing is known of it
+    const ECSIFunction *kept = callback == nullptr || SERVICES.kept == nullptr ? nullptr : hmget(SERVICES.kept, code);
+    return kept != nullptr && kept->inert;
+}
+
+bool ECSIServices_IsGone(lua_State *state, int index)
+{
+    SDL_assert(state != nullptr && lua_isfunction(state, index));
+
+    // what C code gave knows the load of the plugin that gave it, and what Lua code gave is in a guard
+    if (lua_tocfunction(state, index) == ECSIServices_CallC)
+    {
+        (void)lua_getupvalue(state, index, 1);
+        const ECSIFunction *callback = lua_touserdata(state, -1);
+        lua_pop(state, 1);
+        return callback->giver != nullptr && ECSIPlugin_GetGeneration(callback->giver) != callback->generation;
+    }
+
+    lua_pushvalue(state, index);
+    lua_rawgeti(state, LUA_REGISTRYINDEX, SERVICES.gone);
+    lua_insert(state, -2);
+    lua_rawget(state, -2);
+    bool gone = lua_toboolean(state, -1);
+    lua_pop(state, 2);
+    return gone;
 }
 
 /// @brief Sets the function on top of the stack into a table by its local name, whose parts before dots are nested tables, such as json.read; pops the function.

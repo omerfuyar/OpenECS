@@ -138,6 +138,11 @@ typedef struct ECSIFunction
 /// @return SHUResult_Ok, or SHUResult_ErrAllocation.
 SHUWUR SHUResult ECSIServices_Initialize(void);
 
+/// @brief Tells whether a function that Lua code keeps for another plugin runs nothing any more, as that plugin was disabled or reloaded, or failed.
+/// @param state The Lua state.
+/// @param index Where on the stack the function is.
+bool ECSIServices_IsGone(lua_State *state, int index);
+
 /// @brief Raises the Lua error of a core function that Lua called and that failed (DESIGN 1.4): out of memory raises as Lua's own allocations do; a misuse that the function noted stops the Lua code with its message; any other result is a misuse of the call, noted now.
 /// @param state The state whose code called.
 /// @param result The function's result, not SHUResult_Ok.
