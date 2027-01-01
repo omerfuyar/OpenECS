@@ -91,7 +91,6 @@ Recommendations from reviews of the code (updated 2026-12-31 at `e47b47b` / `std
 ### std: other plugins
 
 - **P1 · Design · Windows `ProcessKeepHandles` handle scan is racy, probes invalid handles, can miss handles past a gap, and still leaks redirected stdio.** `std/plugins/process/Process.c:426-457`, `std/include/Common.h:129-140` Scanning `value = 4` up to a 4096-slot gap races with background threads opening files/sockets, misses open handles above a gap, fires ≥4096 invalid-handle syscalls per spawn (trapping under strict handle checks / Application Verifier), and leaves redirected stdout/stderr inheritable on detached launches. Ways: (A, recommended) on Windows, spawn with `CreateProcessW` + `EXTENDED_STARTUPINFO_PRESENT` + `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` (exact pipe handles for `ProcessCreate`, `bInheritHandles = FALSE` for `Launch`/`Explore`) plus `L'N'` (`_O_NOINHERIT`) in `CommonOpenFile`; or (B) keep SDL process creation, add `L'N'` and `WSA_FLAG_NO_HANDLE_INHERIT`, and use `bInheritHandles = FALSE` only for `Launch`/`Explore` (still leaks third-party/CRT handles from other threads during piped spawns). Size: M.
-- **P3 · Without git on the computer, each reading of a folder's repository logs a warning for each of its commands.** `std/plugins/git/init.lua:585` The panel says that git is not found, but `read` starts its commands each time, and process warns of each that no program 'git' is on the PATH. Ask `git --version` alone while the last reading found no git. Size: S.
 
 ### Examples and the build
 
