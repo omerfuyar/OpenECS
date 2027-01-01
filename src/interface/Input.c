@@ -229,7 +229,7 @@ static ECSPanelEvent ECSIInput_MakeKeyEvent(ECSPanelEventType type, const SDL_Ke
     return (ECSPanelEvent){
         .type = type,
         .modifiers = ECSIInput_ConvertModifiers(key->mod),
-        .key = {.name = ECSIInput_GetKeyName(key->key)},
+        .key = {.name = ECSIInput_GetKeyName(key->key), .place = SDL_GetScancodeName(key->scancode)},
     };
 }
 
@@ -1261,6 +1261,7 @@ static bool ECSIInput_GiveNextKey(const SDL_Event *event)
     if (button)
     {
         keyDown.key.name = event->button.button == SDL_BUTTON_X1 ? "MouseBack" : "MouseForward";
+        keyDown.key.place = "";
     }
     else
     {

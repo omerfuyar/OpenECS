@@ -44,6 +44,11 @@ bool ECSIKeyboard_ReadLayout(void);
 /// @return true, or false if there is no such key or the text is not one character.
 bool ECSIKeyboard_ReplaceKey(const char *name, const char *character);
 
+/// @brief Gives the place of the key that has a code, for a test's events.
+/// @param code The code, as ECSIKeyboard_Read gives it.
+/// @return Its scancode, or SDL_SCANCODE_UNKNOWN if no key has the code.
+i32 ECSIKeyboard_GetPlace(u32 code);
+
 /// @brief Frees what was read.
 void ECSIKeyboard_Terminate(void);
 

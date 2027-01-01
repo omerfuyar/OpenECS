@@ -212,8 +212,8 @@ function ecs.worker.send(value) end
 ---@field windowHeight number The window's height.
 
 ---A shape of the pointer, as ECSCursor names it in C: the arrow, the I-beam over typed text, the hand over a link, four arrows while something moves,
----two arrows across or up and down, a cross, and a stroked circle where a drop cannot go.
----@alias ecs.Cursor "default"|"text"|"pointer"|"move"|"resizeX"|"resizeY"|"crosshair"|"notAllowed"
+---two arrows across or up and down, a cross, a stroked circle where a drop cannot go, and no pointer, over a panel that draws its own.
+---@alias ecs.Cursor "default"|"text"|"pointer"|"move"|"resizeX"|"resizeY"|"crosshair"|"notAllowed"|"none"
 
 ---A panel: a handle of type ecs.panel. Its data are fields, and what it does are methods.
 ---@class ecs.Panel
@@ -481,6 +481,7 @@ function Popup:setItems(items) end
 ---@field scrollX? number For wheel events: positive is to the right; Shift turns a wheel's up and down into it (DESIGN 7.2).
 ---@field scrollY? number For wheel events: positive is away from the user.
 ---@field key? string The key's name, such as "Return" or "A", for keyDown and keyUp, or "MouseBack" or "MouseForward", the buttons of the mouse that Panel:takeNextKey gives.
+---@field place? string For keyDown and keyUp: the key at its place on a US keyboard, such as "W" for the key that types Z on a French one, so W, A, S and D lie together on every layout; "" when the system does not say, as for the buttons of the mouse.
 ---@field width? number For shown and resized.
 ---@field height? number For shown and resized.
 ---@field dataType? string For dragOver and drop: the type of the data, such as "color" or "file-list".
