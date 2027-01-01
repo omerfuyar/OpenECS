@@ -20,7 +20,7 @@ One of:
 1. **A document says X, the code does Y.**
 2. **The code does X that no document says:** a setting, key, function, event, field, test function or misuse message.
 3. **A document says X, and nothing does it**, or it exists under another name.
-4. **Documents disagree:** DESIGN, GUIDE, README, std's DESIGN, the comments of ecs.lua, OpenECS.h, `resources/settings.lua`, the manifests and the examples.
+4. **Documents disagree:** DESIGN, GUIDE, README, std's DESIGN, the comments of ecs.lua, OpenECS.h, `resources/settings.lua`, the manifests and the examples. A chapter that breaks a principle of DESIGN's section 0 disagrees with it, also when it says that it keeps it: hold each chapter against them, one by one, and report these first.
 
 Recommend the side that keeps one rule: when the code breaks a rule, the code changes; never recommend writing an exception into a document (AGENTS.md, "Recommend no exceptions").
 

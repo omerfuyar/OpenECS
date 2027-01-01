@@ -1772,7 +1772,7 @@ OPENECS_EXPORT void ECSPanel_GetPlace(ECSPanel panel, ECSPanelPlace *retPlace);
 /// @brief Finds where the title bar of a panel's OS window shows the button that runs a function, a registered item of "ecs.titleBar", as its last frame drew it,
 /// from the panel's corner, in its surface pixels, so a popup can open below the button (DESIGN 6.11). Main thread only.
 /// @param panel The panel.
-/// @param function Name of the function, such as "onlr.palette".
+/// @param function Name of the function, such as "paint.palette".
 /// @param retX Gets the button's left edge, from the panel's; negative when the button is to the panel's left.
 /// @param retY Gets the button's top, from the panel's; negative above the panel.
 /// @param retWidth Gets the button's width.

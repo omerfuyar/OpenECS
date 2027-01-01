@@ -51,6 +51,7 @@ The implementation has started. Build it in small milestones, and keep `docs/DES
 12. **Fix the cause.** When the owner reports a problem, find its cause and every place that shares it. When the cause is foundational, say so and propose the larger change, rather than a fix in one place.
 13. **Go on once a plan is agreed.** Go from one agreed milestone to the next without asking whether to start. Ask only about the choices that are still open.
 14. **Think of feedback generically.** When the owner points to a specific file or example, search the entire codebase (and companion repositories) for the same pattern and apply or record it consistently everywhere.
+15. **Hold a design against the principles before you show it.** Take the principles of the repository's DESIGN.md, section 0, one by one, and say in the plan what each part would come to know of the others. Change a design that breaks one; when what the owner asks for breaks one, say so before anything is built. What is built already, or was agreed for one case, is no permission for the next: check it too, and do not stretch an answer of the owner's beyond what was asked.
 
 ## Boundaries
 
@@ -124,6 +125,6 @@ The implementation has started. Build it in small milestones, and keep `docs/DES
 
 - Keep tooltips, setting descriptions, notices, placeholders, and public `---` doc comments plain, concise, and natural. Write directly for the user who is reading that control.
 - Avoid AI-looking filler, archaic phrasing, or colon-riddle definitions (such as "The X: how...", "Empty: ...", "Without, ...", or "is told").
-- Omit out-of-context details: do not cite internal library/LÖVE function names, unrelated sibling methods, or implementation internals in tooltips or setting descriptions unless the user needs them.
+- Omit out-of-context details: do not cite internal function names, unrelated sibling methods, or implementation internals in tooltips or setting descriptions unless the user needs them.
 - Match phrasing across sibling controls (for example `left`/`top`, `column`/`row`, `width`/`height`).
 - Keep `---` doc summaries to one short sentence and put parameter/return specifics in `---@param` and `---@return`.

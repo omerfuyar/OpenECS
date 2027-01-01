@@ -273,7 +273,7 @@ function Panel:setControls(rects) end
 
 ---Finds where the title bar of the panel's OS window shows the button that runs a function, an item of ecs.menu.add("ecs.titleBar", ...), as its last frame drew it,
 ---from the panel's corner, in its surface pixels, so a popup can open below the button.
----@param functionName string The function, such as "onlr.palette".
+---@param functionName string The function, such as "paint.palette".
 ---@return { x: number, y: number, width: number, height: number }? rect The button's rectangle, negative when it is above or to the left of the panel; nil while the panel is not shown, or the title bar does not show the button: it has no title bar, is too narrow, or has no such button.
 function Panel:findTitleButton(functionName) end
 

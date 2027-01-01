@@ -152,7 +152,7 @@ OPENECS_PLUGIN SHUResult ECSPlugin_Init(ECSPlugin plugin);
 - A plugin declares each of them by its local name, and the core adds the plugin's name and a dot: `ecs.setting.declare({ name = "grid", ... })` declares `canvas.grid`. A local name must not start with the plugin's own name and a dot.
 - A function's local name may have dots: its parts before the last dot are namespaces, such as `json` in `parse.json.read`. Lua's table of the plugin holds each namespace as a table, so `require("parse").json.read(text)` calls it; C looks it up by its full name, and the plugin's header (10.10) names it `json_read`. A plugin cannot have a function whose name is a namespace of another, such as `parse.json` beside `parse.json.read`.
 - Everything else takes full names, because it may name what another plugin declared: looking up, emitting, subscribing, binding keys, presets and settings files.
-- Core code never checks a plugin's name to decide what to do. First-party plugins get no special treatment.
+- Core code never checks a plugin's name to decide what to do, nor asks for what a single plugin has, which is its name in other words: whatever the core asks of a plugin, any other plugin can give, with no change in the core. First-party plugins get no special treatment.
 
 ### 9.10 Enabling and disabling plugins
 
