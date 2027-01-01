@@ -422,7 +422,7 @@ static int ECSITest_Key(lua_State *state)
 
     SDL_Event event = ECSITest_Event(SDL_EVENT_KEY_DOWN);
     event.key.key = key.code;
-    event.key.scancode = SDL_GetScancodeFromKey(key.code, nullptr);
+    event.key.scancode = (SDL_Scancode)ECSIKeyboard_GetPlace(key.code);
     event.key.mod = sdlModifiers;
     event.key.down = true;
     ECSITest_Send(event);
@@ -451,7 +451,7 @@ static int ECSITest_KeyEvent(lua_State *state)
     SDL_Event event = ECSITest_Event(down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP);
     event.key.timestamp = (Uint64)(SDL_max(milliseconds, 0.0) * (lua_Number)SDL_NS_PER_MS);
     event.key.key = key.code;
-    event.key.scancode = SDL_GetScancodeFromKey(key.code, nullptr);
+    event.key.scancode = (SDL_Scancode)ECSIKeyboard_GetPlace(key.code);
     event.key.down = down;
     event.key.repeat = repeat;
     ECSITest_Send(event);

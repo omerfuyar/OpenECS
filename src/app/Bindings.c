@@ -1902,6 +1902,8 @@ static void ECSIBindings_PushEvent(lua_State *state, const ECSPanelEvent *event)
     case ECSPanelEventType_KeyUp:
         lua_pushstring(state, event->key.name);
         lua_setfield(state, -2, "key");
+        lua_pushstring(state, event->key.place);
+        lua_setfield(state, -2, "place");
         break;
     case ECSPanelEventType_Shown:
     case ECSPanelEventType_Resized:
@@ -3299,7 +3301,7 @@ static void ECSIBindings_PanelSetUnsaved(void *panel, bool unsaved)
 }
 
 /// @brief The names of ECSCursor in Lua, in its order.
-static const char *const OPENECS_BINDINGS_CURSORS[ECSCursor_Count] = {"default", "text", "pointer", "move", "resizeX", "resizeY", "crosshair", "notAllowed"};
+static const char *const OPENECS_BINDINGS_CURSORS[ECSCursor_Count] = {"default", "text", "pointer", "move", "resizeX", "resizeY", "crosshair", "notAllowed", "none"};
 
 static const char *ECSIBindings_PanelCursor(void *panel)
 {
@@ -3318,7 +3320,7 @@ static void ECSIBindings_PanelSetCursor(void *panel, const char *name)
         }
     }
 
-    ECS_Check(nullptr, false, "a panel's cursor is \"default\", \"text\", \"pointer\", \"move\", \"resizeX\", \"resizeY\", \"crosshair\" or \"notAllowed\", not '%s'",
+    ECS_Check(nullptr, false, "a panel's cursor is \"default\", \"text\", \"pointer\", \"move\", \"resizeX\", \"resizeY\", \"crosshair\", \"notAllowed\" or \"none\", not '%s'",
               name != nullptr ? name : "nil");
 }
 

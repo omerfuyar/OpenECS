@@ -53,6 +53,7 @@ static SDL_SystemCursor ECSIPanels_SystemCursorOf(ECSCursor cursor)
         SDL_SYSTEM_CURSOR_NS_RESIZE,
         SDL_SYSTEM_CURSOR_CROSSHAIR,
         SDL_SYSTEM_CURSOR_NOT_ALLOWED,
+        SDL_SYSTEM_CURSOR_DEFAULT,
     };
 
     return SHAPES[cursor];
@@ -308,9 +309,21 @@ void ECSIPanels_ShowCursor(ECSCursor cursor)
         return;
     }
 
+    if (cursor == ECSCursor_None)
+    {
+        PANELS.cursor = SDL_HideCursor() ? cursor : PANELS.cursor;
+        return;
+    }
+
     if (PANELS.cursors[cursor] == nullptr)
     {
         PANELS.cursors[cursor] = SDL_CreateSystemCursor(ECSIPanels_SystemCursorOf(cursor));
+    }
+
+    if (PANELS.cursor == ECSCursor_None)
+    {
+        (void)SDL_ShowCursor();
+        PANELS.cursor = ECSCursor_Count; // whatever shape it had before, the new one is set
     }
 
     if (PANELS.cursors[cursor] != nullptr && SDL_SetCursor(PANELS.cursors[cursor]))

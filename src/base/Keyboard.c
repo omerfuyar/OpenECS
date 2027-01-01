@@ -230,6 +230,19 @@ bool ECSIKeyboard_ReplaceKey(const char *name, const char *character)
     return true;
 }
 
+i32 ECSIKeyboard_GetPlace(u32 code)
+{
+    for (i32 i = 0; code != SDLK_UNKNOWN && i < (i32)hmlen(KEYBOARD.replaced); i++)
+    {
+        if (KEYBOARD.replaced[i].value == code)
+        {
+            return KEYBOARD.replaced[i].key;
+        }
+    }
+
+    return (i32)SDL_GetScancodeFromKey(code, nullptr);
+}
+
 void ECSIKeyboard_Terminate(void)
 {
     ECSIKeyboard_FreeKeys();

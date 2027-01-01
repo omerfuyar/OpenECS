@@ -277,6 +277,7 @@ typedef enum ECSCursor
     ECSCursor_ResizeY,     // two arrows up and down, as over a divider between stacked panels
     ECSCursor_Crosshair,   // a cross, to point at a place exactly
     ECSCursor_NotAllowed,  // a circle with a stroke, where what is dragged cannot go
+    ECSCursor_None,        // no pointer, over a panel that draws its own
     ECSCursor_Count,
 } ECSCursor;
 
@@ -336,7 +337,8 @@ typedef struct ECSPanelEvent
         // KeyDown and KeyUp
         struct
         {
-            const char *name; // the key's name, as Lua's events give it, such as "Return" or "A", or a button of the mouse that ECSPanel_TakeNextKey gives; valid until the program exits
+            const char *name;  // the key's name, as Lua's events give it, such as "Return" or "A", or a button of the mouse that ECSPanel_TakeNextKey gives; valid until the program exits
+            const char *place; // the key at its place on a US keyboard, such as "W" for the key that types Z on a French one, or "" when the system does not say; valid until the program exits
         } key;
 
         // Shown and Resized
@@ -1537,7 +1539,7 @@ OPENECS_EXPORT void ECSPanel_SetUnsaved(ECSPanel panel, bool unsaved);
 /// @brief Sets the shape of the pointer that a panel shows while the pointer is over it, or while it holds a press, such as ECSCursor_ResizeX over a
 /// number that a drag changes. Elsewhere, and over the core's own parts, the core chooses. It stays until the panel sets another. Main thread only.
 /// @param panel The panel.
-/// @param cursor The shape, from ECSCursor_Default to ECSCursor_NotAllowed.
+/// @param cursor The shape, from ECSCursor_Default to ECSCursor_None.
 /// @lua panel.cursor
 OPENECS_EXPORT void ECSPanel_SetCursor(ECSPanel panel, ECSCursor cursor);
 
