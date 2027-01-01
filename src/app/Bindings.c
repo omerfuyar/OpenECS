@@ -1693,6 +1693,14 @@ static int ECSIBindings_ServiceRegister(lua_State *state)
     return 0;
 }
 
+/// @brief ecs.service.isGone(callback)
+static int ECSIBindings_ServiceIsGone(lua_State *state)
+{
+    ECSILua_CheckType(state, 1, LUA_TFUNCTION);
+    lua_pushboolean(state, ECSIServices_IsGone(state, 1));
+    return 1;
+}
+
 /// @brief ecs.service.listOffered()
 static int ECSIBindings_ServiceListOffered(lua_State *state)
 {
@@ -1745,6 +1753,7 @@ static int ECSIBindings_ServiceCallOffered(lua_State *state)
 static const luaL_Reg OPENECS_BINDINGS_SERVICE[] = {
     {"register", ECSIBindings_ServiceRegister},
     {"get", ECSIBindings_ServiceGet},
+    {"isGone", ECSIBindings_ServiceIsGone},
     {"listOffered", ECSIBindings_ServiceListOffered},
     {"callOffered", ECSIBindings_ServiceCallOffered},
     {nullptr, nullptr},

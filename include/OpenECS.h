@@ -1071,6 +1071,12 @@ OPENECS_EXPORT SHUWUR SHUResult ECSService_GetFunction(ECSPlugin plugin, ECSFunc
 /// @lua none: Lua's garbage collector frees the callbacks that Lua keeps
 OPENECS_EXPORT void ECSService_ReleaseCallback(ECSFunction callback);
 
+/// @brief Tells whether a callback that a function kept runs nothing any more, as the plugin whose Lua code gave it was disabled or reloaded, or failed. What kept it then takes away what it was for, such as a menu's entry, and releases it. The event "ecs.pluginsChanged" tells when to ask. Main thread only.
+/// @param callback The callback, or nullptr.
+/// @return true if it is gone. false for one that still runs, for nullptr, and for a C function, whose pointer the core cannot guard: the plugin that gave it takes it back in its Destroy.
+/// @lua ecs.service.isGone
+OPENECS_EXPORT bool ECSService_IsGone(ECSFunction callback);
+
 /// @brief Offers a registered function of the plugin outside the tool, such as to a script, whose arguments the plugin does not choose: the function checks what they mean, and says why it fails. OpenECS --call calls it from the command line, ECSService_ListOffered lists it, and ECSService_CallOffered calls it. Main thread only.
 /// What it takes and gives is data with names: no parameter or output is a handle or a function, but for one. A function whose work ends after it returns takes a last parameter keep fn<void(...)> done, before out string error if it has one, and calls it once with all that it gives: the parameters of done are data with names, and a last string error says why it failed.
 /// A parameter that is a path is a string<path>: a relative path from outside starts at the folder where OpenECS was started, and the function gets the full one.
