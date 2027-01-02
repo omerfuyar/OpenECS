@@ -1056,23 +1056,26 @@ static void DeleteOldDefinition(const char *path, SHUFileType type, void *data)
     }
 }
 
-// the built program writes the plugin interface and the definition files of every plugin it finds, which go to include/ (DESIGN 10.10);
+// the built program writes the plugin interface and the definition files of every plugin it finds, which go to include/ (DESIGN 10.10). A program built for
+// another system cannot run here, so this system's build of the same type writes them, whose plugins have the same interface;
 // the .luarc.json files, which git ignores, point LuaLS at them from OpenECS, std/ and examples/
 static void Shuild_Definitions(void)
 {
     char *definitions = SHU_UtilFormat("%sinclude/", CONFIG.DIRS.output);
 
-    // a program built for another system cannot run here to write them
-    if (!SHUM_PLATFORM_IS_HOST(SHU_CompilerGetTarget()))
+    const bool host = SHUM_PLATFORM_IS_HOST(SHU_CompilerGetTarget());
+    char *program = host ? SHU_UtilFormat("%sbin/OpenECS", CONFIG.DIRS.output) : SHU_UtilFormat("%s%s/bin/OpenECS", CONFIG.FLAGS.output, BuildType_String(CONFIG.FLAGS.type));
+
+    if (!host && SHU_UtilFileExists(program) != SHUFileType_Regular)
     {
-        SHU_UtilWarn("the definition files are not written, as OpenECS is built for another system.");
+        SHU_UtilWarn("the definition files are not written, as OpenECS is built for another system, and there is no " SHUM_LOG_PATH("%s") " to write them.", program);
         return;
     }
 
     // a program that fails to write them does not stop the build
     char *newDefinitions = SHU_UtilFormat("%sdefinitions/", CONFIG.DIRS.build);
     SHU_UtilDeleteFile(newDefinitions);
-    SHU_UtilRunTry("\"%s\" --definitions %s > %sdefinitions.log 2>&1", SHU_UtilGetPath(SHU_UtilFormat("%sbin/OpenECS", CONFIG.DIRS.output)), newDefinitions, CONFIG.DIRS.output);
+    SHU_UtilRunTry("\"%s\" --definitions %s > %sdefinitions.log 2>&1", SHU_UtilGetPath(program), newDefinitions, CONFIG.DIRS.output);
 
     if (SHU_UtilFileExists(newDefinitions) != SHUFileType_Directory)
     {
@@ -1087,6 +1090,12 @@ static void Shuild_Definitions(void)
     }
 
     SHU_UtilCopyFile(newDefinitions, definitions);
+
+    // a code editor reads this system's build
+    if (!host)
+    {
+        return;
+    }
 
     char *up = SHU_UtilFormat("../%s", definitions);
     WriteLuaConfig("", definitions, "\"std/plugins/*/types.lua\", \"include/ecs.lua\"");
